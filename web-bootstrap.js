@@ -7,13 +7,18 @@ async function startOnline() {
     total = 0
   try {
     if (!renderer) throw Error('请使用支持 WebGL 2 的浏览器')
-    const online = await openOnline((id, bytes) => {
-      if (!boot.isConnected) return
-      loaded += bytes
-      const ratio = Math.min(1, loaded / total)
-      label.textContent = '正在装载机库　' + Math.round(100 * ratio) + '%'
-      bar.style.width = ratio * 85 + '%'
-    })
+    const online = await openOnline(
+      (id, bytes) => {
+        if (!boot.isConnected) return
+        loaded += bytes
+        const ratio = Math.min(1, loaded / total)
+        label.textContent = '正在装载机库　' + Math.round(100 * ratio) + '%'
+        bar.style.width = ratio * 85 + '%'
+      },
+      (attempt) => {
+        if (boot.isConnected) label.textContent = '网络波动，重试未完成的资源　' + attempt + ' / 2'
+      },
+    )
     await $('#pack').onchange({ target: { files: [online], value: '' } })
     if (!room) throw Error('机库载入失败')
     const initial = [...room.team, 'map_0005']

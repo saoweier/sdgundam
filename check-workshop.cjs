@@ -10,7 +10,7 @@ const { chromium } = require('playwright'),
     console.error(e)
     errors.push(e.message)
   })
-  p.setDefaultTimeout(18000)
+  p.setDefaultTimeout(process.env.ORBIT_LIVE_URL ? 90000 : 18000)
   const shot = (name) => p.screenshot({ path: 'test-visual/' + name + '.png' })
   try {
     if (!process.env.ORBIT_LIVE_URL)
@@ -35,7 +35,8 @@ const { chromium } = require('playwright'),
           }),
         )
     }, key)
-    const boot = () => p.waitForSelector('#boot', { state: 'detached', timeout: 75000 })
+    const boot = () =>
+      p.waitForSelector('#boot', { state: 'detached', timeout: process.env.ORBIT_LIVE_URL ? 300000 : 75000 })
     await p.goto(process.env.ORBIT_LIVE_URL || 'https://orbit.test/')
     await boot()
     const state = () => p.evaluate((key) => JSON.parse(localStorage.getItem(key)), key)

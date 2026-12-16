@@ -3,13 +3,21 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),ass
  const b=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']})
  try{
  const p=await b.newPage({viewport:{width:900,height:430},hasTouch:true,isMobile:true})
- const errors=[],parts=new Set()
+ const errors=[],parts=new Set(),counts=new Map()
+ let interrupted
  p.on('pageerror',e=>errors.push(e.message))
  p.on('console',e=>{if(['error','warning'].includes(e.type()))console.log(e.text().slice(0,135))})
  await p.route('**/*',route=>{
  const name=new URL(route.request().url()).pathname.slice(1)||'index.html'
  if(!/^(index\.html|hangar\.bin|game\.js|parts\/[a-z0-9]+\.bin|portraits\/[a-z0-9_-]+\.webp)$/.test(name))return route.abort()
- if(name.startsWith('parts/'))parts.add(name)
+ if(name.startsWith('parts/')){
+   parts.add(name)
+   const count=(counts.get(name)||0)+1
+   counts.set(name,count)
+   interrupted??=name
+   if(name===interrupted&&count===1)return route.abort('connectionreset')
+   if(name===interrupted&&count===2)return route.fulfill({body:Buffer.from('partial')})
+ }
  return route.fulfill({path:path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/dist',name)})
  })
  await p.goto('https://orbit.test/')
@@ -21,6 +29,8 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),ass
  assert.equal(await p.locator('#stageSelect option').count(),19)
  assert.equal(await p.locator('#codes option').count(),473)
  console.log('initial',parts.size);assert.ok(parts.size<40)
+ assert.equal(counts.get(interrupted),3)
+ for(const [name,count] of counts)if(name!==interrupted)assert.equal(count,1)
  await p.screenshot({path:'test-visual/host-hangar.png'})
  await p.tap('#go')
  await p.tap('#cpuRoom')
