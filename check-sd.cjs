@@ -11,7 +11,7 @@ new Function(
     stdin: {
       resolveDir: process.cwd(),
       contents:
-        "export {applyReference} from './reference.js'; export {rules} from './room-rules.js';export {weaponSpec} from './catalog.js'",
+        "export {applyReference} from './reference.js'; export {rules} from './room-rules.js';export {weaponSpec,modifiers} from './catalog.js';export {kitOK,fitted,fitSkill,parts,chips} from './workshop.js'",
     },
     platform: 'node',
     bundle: true,
@@ -19,7 +19,9 @@ new Function(
     write: false,
   }).outputFiles[0].text,
 )(mod)
-const { applyReference, rules, weaponSpec } = mod.exports
+const { applyReference, rules, weaponSpec, modifiers, kitOK, fitted, fitSkill, parts, chips } = mod.exports
+for (const bad of [null, 0, '', '5000', '0700', '0160', '1106', '11111', '__proto__'])
+  assert.equal(kitOK(bad), false)
 const m = JSON.parse(require('zlib').gunzipSync(fs.readFileSync(dir + '/hangar.bin')))
 const catalog = new Map()
 for (const c of m.rows) if (!catalog.has(c.code)) catalog.set(c.code, c)
@@ -32,6 +34,26 @@ let matched = 0,
 for (const n of m.names) {
   const c = catalog.get(n)
   grades[c.rank]++
+  const base = fitted(c, {})
+  assert.equal(base.hp, c.hp)
+  for (const [i, part] of parts.entries()) {
+    for (const [j, chip] of chips.entries()) {
+      const code = String(i) + j + '15'
+      assert.ok(kitOK(code))
+      const u = fitted(c, {}, code)
+      assert.equal(u.hp, Math.round(base.hp * part[2]))
+      assert.equal(u.speed, base.speed * part[3])
+      assert.equal(u.boost, Math.round(base.boost * part[4]))
+      for (const sp of [0, 33, 100 / 3, 100, 0]) {
+        const mods = modifiers(c, c.hp, sp)
+        const expected = mods[chip.mod]
+        fitSkill(u, mods, sp)
+        const active = j > 0 && sp >= 100 / 3
+        assert.equal(mods.active.includes(chip), active)
+        if (j) assert.equal(mods[chip.mod], active ? expected * chip.rate : expected)
+      }
+    }
+  }
   if (c.reference) matched++
   else local++
 }

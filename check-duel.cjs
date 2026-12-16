@@ -16,9 +16,26 @@ const errors = []
     ],
   })
   const pages = []
+  const peers = new Map()
   async function load() {
     const p = await b.newPage({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true })
     pages.push(p)
+    if (process.argv.includes('--local-signaling')) {
+      // Relay only discovery and SDP locally. Game data still uses the real WebRTC channel.
+      await p.route('https://0.peerjs.com/**', (r) =>
+        r.fulfill({ body: 'guest-1', headers: { 'Access-Control-Allow-Origin': '*' } }),
+      )
+      await p.routeWebSocket('wss://0.peerjs.com/**', (ws) => {
+        const id = new URL(ws.url()).searchParams.get('id')
+        peers.set(id, ws)
+        ws.onClose(() => peers.delete(id))
+        ws.onMessage((msg) => {
+          const d = JSON.parse(msg)
+          peers.get(d.dst)?.send(JSON.stringify({ ...d, src: id }))
+        })
+        ws.send(JSON.stringify({ type: 'OPEN' }))
+      })
+    }
     p.setDefaultTimeout(22000)
     p.on('pageerror', (e) => {
       errors.push(e.message)
@@ -54,6 +71,8 @@ const errors = []
     await h.tap('#cpuRoom')
     await h.selectOption('[name=rank]', 'B')
     assert.equal(await h.locator('#selfPick option').count(), 94)
+    assert.ok(await h.isDisabled('#roomAction'))
+    await h.selectOption('#selfPick', { index: 0 })
     await h.selectOption('[name=mode]', 'stock')
     await h.selectOption('[name=map]', '3')
     await cap(h, 'table')
@@ -78,6 +97,10 @@ const errors = []
     await h.waitForFunction(() => document.querySelector('#rivalSeat h3')?.innerText.includes('风灵'))
     await h.selectOption('[name=mode]', 'duel')
     await g.waitForFunction(() => document.querySelector('[name=mode]').value === 'duel')
+    await g.tap('#roomFit')
+    await g.tap('#partChoices button[data-choice="1"]')
+    await g.tap('#fitSave')
+    await h.waitForFunction(() => document.querySelector('#rivalSeat').dataset.kit === '1000')
     await g.tap('#roomAction')
     await waitReady(g, '取消准备')
     await h.tap('#roomAction')

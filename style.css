@@ -3682,3 +3682,129 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
   padding:2px 5px;
   border-radius:4px;
 }
+
+/* Single-pilot hangar and workshop */
+#collection:has(#roomView:not([hidden])){width:min(970px,97vw);max-height:97dvh;padding-inline:2vw}
+.fleet{display:grid;grid-template-columns:32% 1fr;gap:14px;margin-top:12px;height:clamp(288px,calc(95dvh - 160px),480px)}
+.fleet *{min-width:0;min-height:0}
+#pilotCard{display:grid;grid-template-rows:1fr auto auto;border-radius:9px;overflow:hidden;background:#122f60;color:white}
+.pilotHero,.fitStage{position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 42%,#fff,#d6eaff 56%,#abc5eb)}
+#pilotArt,#paintView{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#pilotArt{filter:drop-shadow(0 8px 5px #0b33733b)}
+#favUnit,#pilotState{position:absolute;top:7px;z-index:1}
+#favUnit{right:6px}
+#pilotState{left:0;font-weight:bold;background:#1155de;padding:5px 12px;border-radius:0 5px 5px 0}
+.pilotText{padding:10px 13px;line-height:1.65}
+.pilotText>*{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pilotCode{color:#abc5eb;font-size:11px}
+#pilotStats,#pilotBuild{font-size:13px}
+#pilotBuild{color:#7ee9ff}
+.pilotButtons,.fleetPages,.fitHeader,.fitFoot,.fitRow,.hallPilot,.seatControls{display:flex;align-items:center;gap:8px}
+.pilotButtons{padding:0 10px 10px}
+.pilotButtons button,.fleetPages button,#factory button{border-radius:6px;background:#dfecff;color:#1546a0;font-size:14px;padding:9px 12px;font-weight:bold}
+.pilotButtons button{flex:1}
+#collection #saveTeam,#factory #fitSave{background:linear-gradient(125deg,#ff8c22,#f4520b);color:white;flex:1.7}
+#collection .depot{display:grid;grid-template-rows:auto 1fr auto;gap:10px}
+#collection #roomView .roomSearch{margin:0;display:grid;grid-template-columns:22% 1fr 20% 19%}
+#collection #roomView .roomSearch>*{min-width:0;width:100%;max-width:none;margin:0;padding:7px}
+#collection #roomView #album{max-height:none;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);overflow:hidden}
+#collection #roomView #album .unitTile img{height:0;flex:1}
+#collection #album .unitTile[aria-pressed=true]{border-color:#125ae4;outline:2px solid #125ae4;outline-offset:-3px;background:#125ae4;color:#fff}
+#collection #album .unitTile[aria-pressed=true] small{color:#cfefff}
+#album i{border:1px dashed #b7cbe8;border-radius:7px;background:repeating-linear-gradient(-45deg,#e3ecf9 0 3px,transparent 3px 10px)}
+.fleetPages{justify-content:flex-end;color:#34547e;font-size:13px}
+.fleetPages button{font:800 22px/1 Arial;padding:5px 17px;border:1px solid #bad1f6;background:white}
+.fleetPages #roomNote{margin-right:auto;font-size:12px}
+#factory{width:min(910px,96vw);max-height:96dvh;overflow:auto;background:#f2f7ff;color:#143361;border-radius:10px;padding:0;touch-action:pan-y}
+.fitHeader,.fitFoot{padding:12px 2.4%;background:white}
+.fitHeader{background:#15366d;color:white}
+.fitHeader strong{font-size:19px;flex-shrink:0}
+#fitName{margin-left:10px;color:#b5deff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#factory #fitClose{margin-left:auto;font:22px/1 Arial;padding:5px 11px}
+.fitGrid{display:grid;grid-template-columns:40% minmax(0,1fr)}
+#paintView{cursor:grab;touch-action:none}
+#paintTip{position:absolute;bottom:3%;left:50%;transform:translateX(-50%);white-space:nowrap;color:white;background:#123565da;border-radius:18px;padding:5px 14px;pointer-events:none}
+.fitPanel{padding:5%;font-size:14px}
+#fitValues{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:15px;color:#4f6a93;font-size:13px}
+#fitValues div{padding:7px 10px;border-radius:6px;background:#e1edff}
+#fitValues b{display:block;color:#16336b;font-size:18px}
+#fitValues .plus{color:#007b63}
+#fitValues .minus{color:#cd4025}
+.fitRow>b{width:3.2em;flex-shrink:0;text-align:left}
+.fitRow>div{flex:1;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+#factory .fitRow button{padding:9px 0}
+#factory .fitRow button[aria-pressed=true]{background:#1558df;color:white}
+.fitPanel>small{display:block;margin:5px 0 15px calc(3.2em + 12px);font-size:12px;color:#3b5c8a}
+.fitPaint{border-top:1px solid #c1d3ea;padding-top:15px;display:grid;gap:9px}
+#factory .fitPaint button{height:30px;border:1px solid #273b6240}
+#factory .fitPaint button[aria-pressed=true]{outline:2px solid #1453d6;outline-offset:1px}
+.fitPanel details{margin-top:15px;color:#204a91;font-size:13px;line-height:1.6}
+.fitPanel summary{cursor:pointer}
+.fitFoot small{margin-right:auto;color:#4c6890}
+#factory #fitSave{flex:0 1 140px}
+#factory button:disabled{opacity:.5}
+.hallPilot{margin-bottom:14px}
+.hallPilot img{width:68px;height:62px;object-fit:contain}
+.hallPilot div{min-width:0}
+.hallPilot small,.hallPilot b{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#hallConfig,.sideKit{color:#325789;font-size:12px}
+#hallChange{margin-left:auto;flex-shrink:0}
+#lounge .seatControls{align-items:stretch;gap:0}
+#lounge .seatControls select{flex:1;min-width:0}
+#lounge #roomFit{margin:5px 10px 10px 0;font-size:13px}
+#lounge #unready{margin-left:auto;background:#d9e7ff;color:#1446ac}
+#lounge .ineligible .sideState{color:#c23b14;font-weight:800}
+@media(max-height:580px),(max-width:720px){
+ .fleet{height:clamp(212px,calc(96dvh - 96px),420px);margin-top:7px;gap:8px;grid-template-columns:33% 1fr}
+ .pilotText{padding:4px 8px;font-size:14px;line-height:1.35}
+ #pilotStats,#pilotBuild,#pilotCode,#pilotState,#favUnit{font-size:11px}
+ #pilotState,#favUnit{padding:4px 6px;top:4px}
+ .pilotButtons{padding:0 6px 6px;gap:5px}
+ .pilotButtons button,#collection #roomView #saveTeam{padding:7px 4px;font-size:13px}
+ #collection #roomView .roomSearch>*{padding:6px 2px;font-size:12px}
+ #collection .depot,#collection #album{gap:6px}
+ #collection #album .unitTile{padding-bottom:3px}
+ #collection #album .unitTile b{font-size:12px;margin:2px 3px 0}
+ #collection #album small{display:none}
+ .fleetPages button{padding:2px 14px}
+ .fleetPages #roomNote{font-size:11px}
+ .fitHeader,.fitFoot{padding:6px 2%}
+ .fitHeader strong{font-size:16px}
+ #factory #fitClose{padding:3px 10px}
+ .fitPanel{padding:10px 4%;font-size:13px}
+ #fitValues{margin-bottom:8px;font-size:11px}
+ #fitValues div{padding:4px 6px}
+ #fitValues b{font-size:14px}
+ #factory button,#factory .fitRow button{padding:6px;font-size:13px}
+ #factory .fitPaint button{height:24px}
+ .fitPanel>small{margin:2px 0 5px 50px;font-size:11px}
+ .fitPaint{padding-top:7px;gap:6px}
+ .fitPanel details{margin-top:6px;font-size:12px}
+ .hallPilot{margin-bottom:6px}
+ .hallPilot img{width:48px;height:42px}
+ #lounge #roomFit{margin:2px 6px 5px 0}
+ #hall{padding:6px 3%}
+ #hall .hallModes button{gap:5px;padding:10px 7%}
+ #hubLog,.joinLine{margin-top:8px}
+ .sideKit{font-size:11px}
+}
+@media(max-width:650px),(max-height:350px){
+ #pilotCode{display:none}
+ #pilotStats{font-size:10px;letter-spacing:-.35px}
+ #collection #roomView .roomSearch{gap:3px;grid-template-columns:23% 1fr 21% 19%}
+ #collection #roomView .roomSearch>*{font-size:11px}
+ .fitGrid{grid-template-columns:34% 1fr}
+ .fitPanel{padding:6px 3%}
+ #factory .fitRow button{padding:4px 0}
+ #factory .fitPaint button{height:20px}
+ #fitValues b{display:inline;font-size:11px}
+ #fitValues div{padding:5px 1px;text-align:center}
+ #hallConfig{display:none}
+}
+@media(orientation:portrait) and (max-width:540px){
+ .fleet,.fitGrid{height:auto;grid-template-columns:1fr}
+ #pilotCard{height:260px}
+ .depot{height:310px}
+ .fitStage{height:220px}
+ .fitFoot small{display:none}
+}

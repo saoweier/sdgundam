@@ -1,3 +1,4 @@
+import { standard, kitOK, kitLabel, fitted } from './workshop.js'
 import { connectDuel, newCode } from './duel-link.js'
 import { grade } from './reference.js'
 import { stock, points } from './room-rules.js'
@@ -8,9 +9,9 @@ const node = (tag, cls, txt) => {
   e.textContent = txt
   return e
 }
-const modes = { points: '积分战', stock: '生存战', duel: '三分战' }
-const ranks = ['', 'S', 'A', 'B', 'C']
-export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
+const modes = { points: '常规战', stock: '死亡竞赛', duel: '三分战' }
+const ranks = ['', 'S', 'A', 'B', 'C', 'ABC', 'SAB', 'SA', 'AB', 'BC']
+export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back }) {
   const panel = $('#lounge'),
     hub = $('#hall'),
     table = $('#arenaTable')
@@ -20,7 +21,8 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
   const ids = pack.pilots,
     card = (id) => pack.catalog.get(id)
   const valid = (id) => ids.includes(id) && !!card(id)
-  let conf = { map: mapIndex, mode: 'points', seconds: 180, rank: '' }
+  let conf = { map: mapIndex, mode: 'points', seconds: 300, rank: '' }
+  let enemyKit = standard
   let me = own,
     them = '',
     role = '',
@@ -39,7 +41,7 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
   const host = () => role === 'host',
     solo = () => role === 'cpu'
   const status = (s) => (log.textContent = s)
-  const eligible = (id) => valid(id) && (!conf.rank || card(id).rank === conf.rank)
+  const eligible = (id) => valid(id) && (!conf.rank || conf.rank.includes(card(id).rank))
   const safeConfig = (c) =>
     c &&
     Number.isInteger(c.map) &&
@@ -49,7 +51,7 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
     ranks.includes(c.rank)
   function list(select, id, opposite) {
     const choices = ids.filter(eligible)
-    if (!choices.includes(id)) id = choices.find((v) => v !== opposite) || choices[0]
+    if (opposite && !choices.includes(id)) id = choices.find((v) => v !== opposite) || choices[0]
     select.replaceChildren(
       ...choices.map(
         (n) => new Option(grade(card(n)) + ' · ' + card(n).title + '  /  ' + n.toUpperCase(), n),
@@ -64,8 +66,12 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
       node('strong', 'sideState', done ? '已准备' : id ? '选择中' : '空位'),
       node('small', 'sideTitle', title),
     ]
+    e.classList.toggle('ineligible', !!id && !eligible(id))
     if (id) {
-      const c = card(id)
+      const c = card(id),
+        kit = side === 'self' ? room.kit(id) : enemyKit
+      if (!eligible(id)) children[0].textContent = '等级不符'
+      e.dataset.kit = kit
       const img = node('img', 'sidePortrait', '')
       img.alt = ''
       img.src = './portraits/' + id + '.webp'
@@ -77,7 +83,7 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
           'span',
           'sideMeta',
           'HP ' +
-            c.hp +
+            fitted(c, {}, kit).hp +
             '  /  ' +
             (conf.mode === 'stock'
               ? stock[c.rank].length + ' 次出击'
@@ -86,6 +92,7 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
                 : id.toUpperCase()),
         ),
       )
+      if (kit !== standard) children.push(node('small', 'sideKit', kitLabel(kit)))
     } else children.push(node('div', 'emptySeat', '等待对手'))
     e.replaceChildren(...children)
     e.classList.toggle('ready', !!done)
@@ -94,7 +101,7 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
     const guest = role === 'guest'
     if (rebuild) {
       for (const k of ['map', 'rank', 'mode', 'seconds']) settings.elements[k].value = String(conf[k])
-      me = list($('#selfPick'), me, them)
+      list($('#selfPick'), me)
       if (solo()) them = list($('#rivalPick'), them, me)
     }
     $('#rivalPick').hidden = !solo()
@@ -102,6 +109,9 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
     for (const e of settings.elements) e.disabled = guest || busy || ready
     $('#selfPick').disabled = busy || ready || (guest && !paired)
     $('#rivalPick').disabled = busy || ready
+    $('#roomFit').disabled = $('#selfPick').disabled
+    $('#unready').hidden = !ready || busy || (!solo() && !(host() && otherReady))
+
     seat(me, 'self', ready, guest ? '红方  /  我方' : '蓝方  /  房主')
     seat(
       them,
@@ -116,7 +126,7 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
           : '红方  /  挑战者',
     )
     table.classList.toggle('asGuest', guest)
-    main.disabled = busy || !eligible(me) || (!solo() && (!paired || !eligible(them)))
+    main.disabled = busy || !eligible(me) || !eligible(them) || (!solo() && !paired)
     main.textContent = busy
       ? '装载中…'
       : ready
@@ -134,10 +144,16 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
           : conf.mode === 'stock'
             ? '出击次数   S 2  /  A 2  /  B 3  /  C 4'
             : '先得 3 分获胜'
+    if (!eligible(me)) status('请重新选择符合等级的出击机')
+    else if (them && !eligible(them)) status('等待对方重选符合等级的机体')
   }
   function sync() {
     if (!paired) return
-    send(host() ? { t: 'config', rev, conf, id: me, ready } : { t: 'member', rev, id: me, ready })
+    send(
+      host()
+        ? { t: 'config', rev, conf, id: me, kit: room.kit(me), ready }
+        : { t: 'member', rev, id: me, kit: room.kit(me), ready },
+    )
   }
   function cancel() {
     instance++
@@ -154,7 +170,24 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
     cancel()
     active = false
   }
+  function refreshPilot() {
+    me = room.current
+    $('#hallPic').src = './portraits/' + me + '.webp'
+    $('#hallUnit').textContent = grade(card(me)) + ' · ' + card(me).title
+    $('#hallConfig').textContent = kitLabel(room.kit(me))
+  }
+  $('#hallChange').onclick = () => room.open(false, refreshPilot)
+  $('#roomFit').onclick = () =>
+    room.edit(me, () => {
+      if (dead || !role || active) return
+      if (host()) rev++
+      cancel()
+      status('整备已更新 · 请重新准备')
+      render(true)
+      sync()
+    })
   function lobby(msg = '') {
+    refreshPilot()
     stop()
     role = ''
     panel.classList.remove('tableOn')
@@ -166,12 +199,14 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
   }
   function terminate(msg) {
     if (dead) return
+    if ($('#factory').open) $('#factory').close()
     if (active) back()
     lobby(msg)
   }
   function enter(type, code) {
     stop()
     role = type
+    enemyKit = standard
     settings.elements.mode.querySelector('[value="range"]')?.remove()
     if (solo()) settings.elements.mode.add(new Option('多目标训练', 'range'))
     rev = 0
@@ -179,7 +214,7 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
     panel.classList.add('tableOn')
     hub.hidden = true
     table.hidden = false
-    conf = { map: mapIndex, mode: 'points', seconds: 180, rank: '' }
+    conf = { map: mapIndex, mode: 'points', seconds: 300, rank: '' }
     otherReady = solo()
     them = solo() ? ids.find((n) => n !== me && card(n).rank === card(me).rank && card(n).gear[1]) : ''
     $('#loungeName').textContent = solo() ? '练习房' : '好友房  ·  ' + code
@@ -207,6 +242,8 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
     })
   }
   function receive(d) {
+    if (!d || typeof d !== 'object') return
+    if ((d.t === 'config' || d.t === 'member') && !kitOK(d.kit)) return
     if (d.t === 'endMatch' && d.match === matchId) {
       return returnToRoom('对方返回了房间')
     }
@@ -222,21 +259,25 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
       safeConfig(d.conf) &&
       valid(d.id)
     ) {
-      const changed = rev !== d.rev || them !== d.id
+      const changed = rev !== d.rev || them !== d.id || enemyKit !== d.kit
+      enemyKit = d.kit
       if (changed) cancel()
       conf = d.conf
       rev = d.rev
       them = d.id
-      otherReady = !!d.ready
+      otherReady = !!d.ready && eligible(d.id)
+      if (changed) status('房间已更新 · 请重新准备')
       render(changed)
       if (changed) sync()
-    } else if (d.t === 'member' && host() && d.rev === rev && eligible(d.id)) {
-      if (them !== d.id) {
+    } else if (d.t === 'member' && host() && d.rev === rev && valid(d.id)) {
+      if (them !== d.id || enemyKit !== d.kit) {
+        enemyKit = d.kit
         cancel()
         them = d.id
+        status('出击机已更新 · 请重新准备')
         sync()
       }
-      otherReady = !!d.ready
+      otherReady = !!d.ready && eligible(d.id)
       if (ready) status(otherReady ? '双方就绪' : '等待对方准备')
       render()
     } else if (
@@ -281,23 +322,32 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
     status(message)
     if (!panel.open) panel.showModal()
   }
-  function revise() {
+  function revise(e) {
     if (busy || ready) return
     if (role !== 'guest') {
       for (const k of ['map', 'seconds']) conf[k] = +settings.elements[k].value
       for (const k of ['mode', 'rank']) conf[k] = settings.elements[k].value
       rev++
     }
-    me = $('#selfPick').value
+    if (e.target === $('#selfPick') && $('#selfPick').value) me = $('#selfPick').value
     if (solo()) them = $('#rivalPick').value
     cancel()
+    status('设置已更新 · 请准备')
     render(true)
     sync()
-    status('设置已更新 · 请准备')
   }
   settings.onchange = $('#selfPick').onchange = $('#rivalPick').onchange = revise
   settings.onsubmit = (e) => e.preventDefault()
   settings.elements.map.replaceChildren(...maps.map((m, i) => new Option(m.name, i)))
+  $('#unready').onclick = () => {
+    if (!ready || busy) return
+    ready = false
+    handle?.dispose()
+    handle = null
+    sync()
+    render()
+    status('已取消准备')
+  }
   main.onclick = async () => {
     if (busy) return
     if (ready) {
@@ -317,21 +367,17 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
           }
         }, 8000)
       } else {
-        ready = false
-        handle?.dispose()
-        handle = null
-        sync()
-        render()
-        status('已取消准备')
+        $('#unready').onclick()
       }
       return
     }
+    if (!eligible(me) || !eligible(them)) return
     const token = ++instance
     busy = true
     render()
     status('正在装配双方机体与场地…')
     try {
-      const next = await prepare(me, them, conf.map, solo(), conf.mode === 'range')
+      const next = await prepare(me, them, conf.map, solo(), conf.mode === 'range', enemyKit)
       if (token !== instance || dead) {
         next.dispose()
         return

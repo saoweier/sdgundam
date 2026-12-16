@@ -1,3 +1,4 @@
+import { fitted, paint, kitLabel } from './workshop.js'
 import { ultimateSpec, ultNames } from './ultimate.js'
 import { family, footprint, meleeShape, multiHits } from './collision.js'
 import { weaponIcon, drawWeapon } from './weapon-icons.js'
@@ -156,7 +157,7 @@ $('#help').onclick = () =>
   popup(
     'FIELD MANUAL',
     '操作指南',
-    '<p>90 秒内先得 3 分获胜。超时比较得分，同分则平局。横屏更方便双手操作。</p><p>左侧摇杆移动。手机默认持续锁定，点准星键换目标，长按切到自由瞄准，再点恢复锁定。点开火键直接射击，按住连射，向任意方向轻拖可修正落点，松开回中。电脑端准星靠近敌机自动跟随，拖开换目标或自由观察。轻按 F 开关自动索敌，按住右键临时辅助。各弹种跟踪强度相同，不预测目标移动。选择近击后按住攻击，可以突进连击。倒地值累计到 1000，目标倒地并暂时无敌。</p><p>点按推进短冲，长按持续推进。左摇杆可随时转向，推过外圈也能加速。按住跳跃爬升，空中按住推进平飞，沿推进键上滑爬升、下滑俯冲。共用蓝条，松开后落地恢复。拿到首分后，遇到红圈要及时移开或跳起。命中或受击积攒爆发，满槽后点击释放。</p><p>导入机体后，点武器栏或按 1 近击、2 主射、3 副射，Q 轮换。可变形机体按 R 切换形态。按住攻击键或 J 使用所选武器，K 快速近击，I 快速副射，L 释放满槽必杀。近战突进或远程弹命中后进入演出。范围必杀原地持续攻击，末段命中击倒。电脑用 WASD 移动，按住 Shift 推进，空格升空，C 下降，Esc 暂停。点击地图切换场地。</p>',
+    '<p>网页版默认 5 分钟常规战，按击破机体等级计分。死亡竞赛按出击次数决胜。离线版 90 秒内先得 3 分获胜。横屏更方便双手操作。</p><p>左侧摇杆移动。手机默认持续锁定，点准星键换目标，长按切到自由瞄准，再点恢复锁定。点开火键直接射击，按住连射，向任意方向轻拖可修正落点，松开回中。电脑端准星靠近敌机自动跟随，拖开换目标或自由观察。轻按 F 开关自动索敌，按住右键临时辅助。各弹种跟踪强度相同，不预测目标移动。选择近击后按住攻击，可以突进连击。倒地值累计到 1000，目标倒地并暂时无敌。</p><p>点按推进短冲，长按持续推进。左摇杆可随时转向，推过外圈也能加速。按住跳跃爬升，空中按住推进平飞，沿推进键上滑爬升、下滑俯冲。共用蓝条，松开后落地恢复。拿到首分后，遇到红圈要及时移开或跳起。命中或受击积攒爆发，满槽后点击释放。</p><p>导入机体后，点武器栏或按 1 近击、2 主射、3 副射，Q 轮换。可变形机体按 R 切换形态。按住攻击键或 J 使用所选武器，K 快速近击，I 快速副射，L 释放满槽必杀。近战突进或远程弹命中后进入演出。范围必杀原地持续攻击，末段命中击倒。电脑用 WASD 移动，按住 Shift 推进，空格升空，C 下降，Esc 暂停。点击地图切换场地。</p>',
     [['知道了']],
   )
 const columns = [
@@ -460,6 +461,7 @@ function select(i) {
   $('.loadout span').textContent = u.desc
   $('#details').hidden = !u.card
   $('#roster small').textContent = '0' + (i + 1) + ' / 03'
+  $('#hangar').dataset.kit = u.kit || '0000'
   $('#bars').innerHTML = [
     ['耐久', u.hp, u.card ? 19500 : 1800],
     ['机动', Math.round(u.speed * 8), 90],
@@ -501,7 +503,7 @@ $('#details').onclick = () => {
   add(
     '机动与索敌 · 试玩换算',
     '移动 ' +
-      c.mobility +
+      Math.round(u.speed * 8) +
       '　推进槽 ' +
       u.boost +
       '　推进倍率 ' +
@@ -512,6 +514,7 @@ $('#details').onclick = () => {
       u.lockRange +
       ' m',
   )
+  if (u.kit && u.kit !== '0000') add('整备方案', kitLabel(u.kit))
   if (c.other)
     add('形态切换　·　R', c.other.toUpperCase() + '　' + (c.reversible ? '双向变形' : '本次出击仅可切换一次'))
   for (const [index, p] of c.passives.entries()) add(p.name + '　·　' + skillRequirement(p, index), p.desc)
@@ -674,6 +677,7 @@ function preview(only) {
     b.onclick = () => {
       beep(380 + i * 110, 0.14, 730)
       select(i)
+      room?.remember(mechs[i].asset?.id)
     }
     if (only === undefined) $('#choices').append(b)
     else $('#choices').children[i].replaceWith(b)
@@ -726,6 +730,66 @@ async function renderPortrait(id) {
     } else asset.dispose()
   }
 }
+async function workshopModel(id) {
+  const source = pack
+  await source.preload?.(id)
+  const asset = await loadUnit(source, id, () => {})
+  let model
+  try {
+    model = imported(asset)
+  } catch (e) {
+    asset.dispose()
+    throw e
+  }
+  const cam = new T.PerspectiveCamera(29, 1, 0.1, 100)
+  cam.position.set(0, 3, 11.1)
+  cam.lookAt(0, 1.72, 0)
+  return {
+    draw(pic, code, angle) {
+      paint(asset, code)
+      model.preview(0, 0.15)
+      model.root.rotation.y = angle
+      mechs[selected].root.removeFromParent()
+      hangar.add(model.root)
+      try {
+        // Copy the live render directly, avoiding PNG encoding and resizing WebGL while dragging.
+        const size = Math.min(canvas.width, canvas.height, 640)
+        const edge = size / renderer.getPixelRatio()
+        renderer.setViewport(0, 0, edge, edge)
+        renderer.render(hangar, cam)
+        if (pic.width !== size || pic.height !== size) pic.width = pic.height = size
+        const ctx = pic.getContext('2d')
+        ctx.clearRect(0, 0, size, size)
+        ctx.drawImage(canvas, 0, canvas.height - size, size, size, 0, 0, size, size)
+      } finally {
+        model.root.removeFromParent()
+        hangar.add(mechs[selected].root)
+        renderer.setViewport(
+          0,
+          0,
+          canvas.width / renderer.getPixelRatio(),
+          canvas.height / renderer.getPixelRatio(),
+        )
+        renderer.render(hangar, camera)
+      }
+    },
+    dispose() {
+      model.dispose()
+    },
+  }
+}
+function refit(id, code) {
+  for (const [i, m] of mechs.entries()) {
+    if (m.asset?.id !== id) continue
+    paint(m.asset, code)
+    Object.assign(units[i], fitted(m.asset.card, defaults[i], code), {
+      name: id.toUpperCase(),
+      en: units[i].en,
+    })
+    preview(i)
+  }
+  select(selected)
+}
 async function assemble(ids, active) {
   const pending = new Map()
   let nextOpponent
@@ -746,7 +810,7 @@ async function assemble(ids, active) {
     const enemyId = pack.pilots.find(
       (n) => !ids.includes(n) && pack.catalog?.has(n) && pack.catalog.get(n).gear[1],
     )
-    if (enemyId) {
+    if (enemyId && !pack.online) {
       const enemy = await load(enemyId)
       nextOpponent = {
         model: enemy,
@@ -843,9 +907,11 @@ function equip(model, i = selected, finalize = true) {
   mechs[i].dispose?.()
   mechs[i] = model
   const a = model.asset
+  const kit = room?.kit(a?.id)
+  if (a) paint(a, kit)
   units[i] = a
     ? {
-        ...(a.card ? tune(a.card, defaults[i]) : defaults[i]),
+        ...(a.card ? fitted(a.card, defaults[i], kit) : defaults[i]),
         name: a.id.toUpperCase(),
         en: pack?.online ? 'ORBIT' : 'LOCAL',
         desc: a.card?.title || a.clips.size + ' 段动作 · ' + a.nodes.length + ' 个节点',
@@ -877,7 +943,7 @@ library.oncancel = (e) => {
   if (busy) e.preventDefault()
 }
 $('#import').onclick = () => {
-  $('#slot').textContent = '机位 0' + (selected + 1) + ' · ' + defaults[selected].role
+  $('#slot').textContent = '快捷位 0' + (selected + 1)
   $('#restore').hidden = !mechs[selected].asset
   if (pack) list()
   library.showModal()
@@ -903,6 +969,8 @@ $('#pack').onchange = async (e) => {
     room?.dispose()
     room = collection(pack, presets, {
       apply: assemble,
+      preview: workshopModel,
+      refit,
       portrait: renderPortrait,
       beep,
       home: () => {
@@ -929,6 +997,14 @@ install.onclick = async () => {
   feedback.textContent = '正在读取网格和贴图…'
   let asset
   try {
+    const existing = mechs.findIndex((model) => model.asset?.id === codes.value)
+    if (room && existing >= 0) {
+      select(existing)
+      room.remember(codes.value)
+      library.close()
+      beep()
+      return
+    }
     if (pack.online) {
       feedback.textContent = '下载中　' + codes.value.toUpperCase()
       await pack.preload(codes.value)
@@ -940,6 +1016,7 @@ install.onclick = async () => {
     )
     await expandStages()
     equip(imported(asset))
+    room?.remember(asset.id)
   } catch (err) {
     asset?.dispose()
     feedback.textContent = err.message || '导入失败，请检查资源包是否匹配。'
@@ -961,7 +1038,7 @@ function configureSquads() {
   for (const [i, ids] of squads.entries()) {
     const text = String(i + 1).padStart(2, '0') + '　' + ids.join(' / ').toUpperCase()
     $('#squads').add(new Option(text, i))
-    quick.add(new Option('编队 ' + text, i))
+    quick.add(new Option('快捷组 ' + text, i))
   }
 }
 quick.onchange = () => {
@@ -1171,7 +1248,9 @@ function start(arena = null) {
       const asset = await loadUnit(pack, alt.code, () => {}, alt)
       try {
         const model = imported(asset)
-        return { model, unit: { ...tune(alt, defaults[selected]), name: alt.code.toUpperCase() } }
+        const kit = units[selected].kit
+        paint(asset, kit)
+        return { model, unit: { ...fitted(alt, defaults[selected], kit), name: alt.code.toUpperCase() } }
       } catch (err) {
         asset.dispose()
         throw err

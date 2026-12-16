@@ -1,3 +1,4 @@
+import { fitSkill } from './workshop.js'
 import { targeting, persistentTargeting, fireTrim, detectable } from './aim.js'
 import { rules } from './room-rules.js'
 import { castUltimate, ultimateSpec, ultNames } from './ultimate.js'
@@ -1383,6 +1384,7 @@ export function battle({
     a.lastHP = a.hp
     const old = a.cap || a.u.boost
     a.mods = modifiers(a.u.card, a.u.card ? (a.hp * a.u.card.hp) / a.u.hp : a.hp, a.sp, a.lastLife)
+    const chip = fitSkill(a.u, a.mods, a.sp)
     a.cap = Math.round(a.u.boost * a.mods.fuel)
     a.en = Math.min(a.cap, a.en + Math.max(0, a.cap - old))
     a.reach = a.u.reach * a.mods.range
@@ -1404,18 +1406,24 @@ export function battle({
         burst(a)
       }
       list.replaceChildren()
-      for (const [index, s] of (a.u.card?.passives || []).entries()) {
+      const skills = [...(a.u.card?.passives || [])]
+      if (chip) skills.push(chip)
+      $('#field').dataset.kit = a.u.kit || '0000'
+      $('#field').dataset.chipActive = String(!!chip && a.litSkills.includes(chip))
+      for (const [index, s] of skills.entries()) {
         const active = a.litSkills.includes(s)
         const tag = document.createElement('span')
         tag.style.setProperty('--skill', '#' + skillTint(s, a.model.asset?.fx).getHexString())
         const glyph = document.createElement('i'),
           name = document.createElement('b'),
           state = document.createElement('em')
-        glyph.textContent = String(index + 1).padStart(2, '0')
+        glyph.textContent = s.chip ? '卡' : String(index + 1).padStart(2, '0')
         name.textContent = s.name
         state.textContent = active
           ? '已发动'
-          : skillRequirement(s, index, (100 * a.hp) / a.u.hp, a.sp, a.lastLife)
+          : s.chip
+            ? 'SP 1格'
+            : skillRequirement(s, index, (100 * a.hp) / a.u.hp, a.sp, a.lastLife)
         tag.append(glyph, name, state)
         tag.classList.toggle('on', active)
         tag.dataset.skill = s.id

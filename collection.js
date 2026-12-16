@@ -1,7 +1,8 @@
+import { workshop, fitted, kitOK, standard, kitLabel } from './workshop.js'
 import { grade, rating } from './reference.js'
 const $ = (s) => document.querySelector(s)
 const key = 'orbitRush.collection.v1'
-export function collection(pack, starter, { apply, portrait, beep, home }) {
+export function collection(pack, starter, { apply, portrait, beep, home, preview, refit }) {
   const dialog = $('#collection')
   const pool = Array.from(new Set(pack.pilots.filter((id) => pack.catalog?.has(id))))
   if (!starter.every((n) => pool.includes(n))) return null
@@ -20,14 +21,19 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
     Array.isArray(saved.team) &&
     saved.team.length === 3 &&
     new Set(saved.team).size === 3 &&
-    saved.team.every((id) => owned.has(id))
+    saved.team.every((id) => valid.has(id))
       ? saved.team
       : [...starter]
   let tickets = Number.isInteger(saved.tickets) && saved.tickets >= 0 ? saved.tickets : 12
   let recent = Array.isArray(saved.recent) ? saved.recent.filter((id) => owned.has(id)).slice(0, 5) : []
   let selected = Math.max(0, Math.min(2, Number(saved.selected) || 0)) | 0
-  let slot = selected,
-    draft = [...team],
+  const kits = Object.fromEntries(
+    Object.entries(saved.kits || {}).filter(([id, v]) => valid.has(id) && kitOK(v)),
+  )
+  const kit = (id) => (Object.hasOwn(kits, id) ? kits[id] : standard)
+  let focusId = team[selected],
+    page = 0,
+    afterClose = null,
     loading = false,
     drawing = false
   const stars = new Set((Array.isArray(saved.stars) ? saved.stars : []).filter((id) => owned.has(id)))
@@ -40,7 +46,16 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
     try {
       localStorage.setItem(
         key,
-        JSON.stringify({ team, owned: [...owned], tickets, recent, selected, stars: [...stars], stats }),
+        JSON.stringify({
+          team,
+          kits,
+          owned: [...owned],
+          tickets,
+          recent,
+          selected,
+          stars: [...stars],
+          stats,
+        }),
       )
       volatile = false
     } catch {
@@ -81,7 +96,7 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
     },
     { root: dialog },
   )
-  function tile(id, i = -1) {
+  function tile(id) {
     const g = card(id),
       el = document.createElement('button')
     el.type = 'button'
@@ -96,9 +111,9 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
     el.querySelector('strong').textContent = grade(g)
     el.querySelector('b').textContent = g.title || id
     el.querySelector('small').textContent = (stars.has(id) ? '★ ' : '') + id.toUpperCase()
-    const pos = draft.indexOf(id)
     el.querySelector('em').textContent =
-      i >= 0 ? '0' + (i + 1) : pos >= 0 ? '已入队' : recent.includes(id) ? 'NEW' : ''
+      id === team[selected] ? '出击中' : !owned.has(id) ? '试驾' : recent.includes(id) ? 'NEW' : ''
+    el.setAttribute('aria-pressed', focusId === id)
     el.title =
       (g.title || id) +
       '　耐久 ' +
@@ -108,37 +123,110 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
         .filter(Boolean)
         .map((w) => w.name)
         .join(' / ')
-    if (i >= 0) el.setAttribute('aria-pressed', i === slot)
-    el.onclick = () => {
-      if (loading) return
-      if (i >= 0) slot = i
-      else {
-        if (pos >= 0) draft[pos] = draft[slot]
-        draft[slot] = id
-        if (drawing) {
-          $('#findUnit').value = ''
-          $('#rankFilter').value = ''
-        }
-      }
-      beep()
-      render(false)
-    }
+    el.onclick = () => inspect(id)
     return el
   }
+  function inspect(id) {
+    if (loading) return
+    focusId = id
+    if (drawing) {
+      $('#findUnit').value = $('#rankFilter').value = ''
+      $('#poolScope').value = owned.has(id) ? 'owned' : 'all'
+      page = -1
+    }
+    beep()
+    render(false)
+  }
+  function pilot() {
+    const id = focusId,
+      g = card(id),
+      code = kit(id),
+      unit = fitted(g, {}, code)
+    const pinned = stars.has(id),
+      [games, wins] = stats[id] || [0, 0]
+    const img = $('#pilotArt')
+    img.dataset.unit = id
+    if (art.has(id)) img.src = art.get(id)
+    else {
+      img.removeAttribute('src')
+      watch.observe(img)
+    }
+    $('#pilotState').textContent = id === team[selected] ? '出击中' : owned.has(id) ? '预览' : '试驾'
+    $('#pilotName').textContent = grade(g) + ' · ' + g.title
+    $('#pilotCode').textContent = id.toUpperCase() + '　' + games + ' 战 ' + wins + ' 胜'
+    $('#pilotStats').textContent =
+      'HP ' + unit.hp + '　机动 ' + Math.round(unit.speed * 8) + '　推进 ' + unit.boost
+    $('#pilotBuild').textContent = kitLabel(code)
+    $('#favUnit').textContent = pinned ? '★' : '☆'
+    $('#favUnit').title = pinned ? '取消收藏' : '收藏'
+    $('#favUnit').setAttribute('aria-label', $('#favUnit').title)
+    $('#favUnit').setAttribute('aria-pressed', pinned)
+    $('#favUnit').hidden = !owned.has(id)
+    $('#saveTeam').textContent =
+      id === team[selected] ? (afterClose ? '返回大厅' : '返回机库') : owned.has(id) ? '设为出击' : '试驾出击'
+    $('#roomNote').textContent = volatile ? '进度仅本次有效' : '出击 · ' + team[selected].toUpperCase()
+  }
   function album() {
+    watch.disconnect()
+    queue.clear()
     const q = $('#findUnit').value.toLowerCase().trim(),
       rank = $('#rankFilter').value
-    const list = [...owned]
-      .reverse()
-      .filter(
-        (id) => (!rank || card(id).rank === rank) && (id + ' ' + card(id).title).toLowerCase().includes(q),
-      )
+    const list = ($('#poolScope').value === 'all' ? [...pool] : [...owned].reverse()).filter(
+      (id) => (!rank || card(id).rank === rank) && (id + ' ' + card(id).title).toLowerCase().includes(q),
+    )
     const order = $('#unitOrder').value
     if (order === 'star') list.sort((a, b) => Number(stars.has(b)) - Number(stars.has(a)))
     if (order === 'rank') list.sort((a, b) => rating[card(b).rank] - rating[card(a).rank])
     if (order === 'use') list.sort((a, b) => (stats[b]?.[0] || 0) - (stats[a]?.[0] || 0))
-    $('#album').replaceChildren(...list.map((id) => tile(id)))
-    if (!list.length) $('#album').textContent = '没有匹配的机体'
+    const pages = Math.ceil(list.length / 6)
+    if (page < 0) page = Math.floor(list.indexOf(focusId) / 6)
+    page = Math.max(0, Math.min(page, pages - 1))
+    const items = list.slice(6 * page, 6 * page + 6)
+    const el = $('#album')
+    el.replaceChildren(...items.map((id) => tile(id)))
+    if (!items.length) el.textContent = '没有匹配的机体'
+    else while (el.children.length < 6) el.append(document.createElement('i'))
+    $('#fleetPage').textContent = (pages ? page + 1 : 0) + ' / ' + pages
+    $('#prevFleet').disabled = page === 0
+    $('#nextFleet').disabled = page + 1 >= pages
+    pilot()
+  }
+  $('#prevFleet').onclick = () => {
+    page--
+    album()
+  }
+  $('#nextFleet').onclick = () => {
+    page++
+    album()
+  }
+  const resetList = () => {
+    page = 0
+    album()
+  }
+  const edit = workshop({
+    card,
+    kit,
+    preview,
+    beep,
+    commit(id, code) {
+      kits[id] = code
+      persist()
+      refit(id, code)
+      if (dialog.open) album()
+      onChange?.()
+    },
+  })
+  let onChange
+  $('#editFit').onclick = () => {
+    onChange = null
+    edit(focusId)
+  }
+  function remember(id) {
+    if (!valid.has(id)) return
+    const pos = team.indexOf(id)
+    if (pos < 0) team[selected] = id
+    else selected = pos
+    persist()
   }
   let machine = 0,
     shopPage = 0,
@@ -177,9 +265,9 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
   }
   $('#prevBox').onclick = () => changeBox(-1)
   $('#nextBox').onclick = () => changeBox(1)
-  $('#unitOrder').onchange = album
+  $('#poolScope').onchange = $('#unitOrder').onchange = resetList
   $('#favUnit').onclick = () => {
-    const id = draft[slot]
+    const id = focusId
     if (stars.has(id)) stars.delete(id)
     else stars.add(id)
     persist()
@@ -241,7 +329,7 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
     const redeem = $('#redeem')
     redeem.disabled = !have && price > tickets
     redeem.textContent = have
-      ? '加入当前机位'
+      ? '前往整备'
       : confirming
         ? '确认兑换　−' + price + ' 券'
         : price > tickets
@@ -255,11 +343,7 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
     redeem.onclick = () => {
       if (loading) return
       if (owned.has(focus)) {
-        const old = draft.indexOf(focus)
-        if (old >= 0) draft[old] = draft[slot]
-        draft[slot] = focus
-        $('#findUnit').value = $('#rankFilter').value = ''
-        render(false)
+        inspect(focus)
         return
       }
       if (tickets < price) return
@@ -342,14 +426,6 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
       $('#newLabel').textContent = recent.length ? '最近获得' : '初始赠送'
       if (!recent.length) $('#drawResults').replaceChildren(...[...owned].slice(0, 4).map((id) => tile(id)))
     } else {
-      $('#lineup').replaceChildren(...draft.map((id, i) => tile(id, i)))
-      const pinned = stars.has(draft[slot]),
-        [games, wins] = stats[draft[slot]] || [0, 0]
-      $('#favUnit').textContent = pinned ? '★ 取消' : '☆ 收藏'
-      $('#favUnit').setAttribute('aria-pressed', pinned)
-      $('#roomNote').textContent = volatile
-        ? '无法写入本机，只保留本次进度'
-        : grade(card(draft[slot])) + ' · ' + card(draft[slot]).title + '　' + games + ' 战 ' + wins + ' 胜'
       album()
     }
     if (volatile) $('#owned').textContent = '仅本次有效'
@@ -375,10 +451,12 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
     stage.classList.add('drawing')
     $('#drawResults').scrollIntoView({ block: 'nearest' })
   }
-  function open(draw) {
+  function open(draw, callback = null) {
     if ($('#go').disabled || loading) return
-    draft = [...team]
-    slot = selected
+    afterClose = callback
+    focusId = team[selected]
+    page = -1
+    $('#poolScope').value = owned.has(focusId) ? 'owned' : 'all'
     $('#findUnit').value = $('#rankFilter').value = ''
     home()
     dialog.showModal()
@@ -392,7 +470,7 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
   $('#drawTab').onclick = () => render(true)
   $('#drawOne').onclick = () => draw(1)
   $('#drawFive').onclick = () => draw(5)
-  $('#findUnit').oninput = $('#rankFilter').onchange = album
+  $('#findUnit').oninput = $('#rankFilter').onchange = resetList
   $('#roomClose').onclick = () => dialog.close()
   dialog.oncancel = (e) => {
     if (loading) e.preventDefault()
@@ -400,28 +478,44 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
   dialog.onclose = () => {
     queue.clear()
     watch.disconnect()
+    afterClose?.(team[selected])
+    afterClose = null
   }
   $('#saveTeam').onclick = async () => {
     if (loading) return
     loading = true
     dialog.querySelectorAll('button,input,select').forEach((b) => (b.disabled = true))
     $('#roomNote').textContent = '正在装配机体…'
+    let failure
     try {
-      await apply(draft, slot)
-      team = [...draft]
-      selected = slot
-      persist()
+      const picks = [...team]
+      const index = picks.includes(focusId) ? picks.indexOf(focusId) : selected
+      picks[index] = focusId
+      await apply(picks, index)
+      remember(focusId)
       dialog.close()
       beep()
     } catch (e) {
-      $('#roomNote').textContent = '装配失败，已保留原小队。' + e.message
+      failure = '装配失败，已保留出击机。' + e.message
     } finally {
       loading = false
       dialog.querySelectorAll('button,input,select').forEach((b) => (b.disabled = false))
+      if (dialog.open) album()
+      if (failure) $('#roomNote').textContent = failure
       pump()
     }
   }
   return {
+    kit,
+    remember,
+    open,
+    edit(id, callback) {
+      onChange = callback
+      edit(id)
+    },
+    get current() {
+      return team[selected]
+    },
     get team() {
       return [...team]
     },

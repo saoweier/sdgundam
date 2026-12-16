@@ -2,7 +2,7 @@ import { Peer } from 'peerjs'
 export const newCode = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000))
 // A private, two-seat data channel. The broker only establishes the link.
 export function connectDuel(code, host, { status, connected, receive, closed }) {
-  const target = 'orbitrush-v2-' + code
+  const target = 'orbitrush-v3-' + code
   const peer = new Peer(host ? target : undefined, {
     debug: 0,
     config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] },
@@ -28,7 +28,7 @@ export function connectDuel(code, host, { status, connected, receive, closed }) 
     if (msg) closed(msg)
   }
   function wire(c) {
-    if (link || stopped || c.label !== 'duel-v2') {
+    if (link || stopped || c.label !== 'duel-v3') {
       c.close()
       return
     }
@@ -59,7 +59,7 @@ export function connectDuel(code, host, { status, connected, receive, closed }) 
     if (host) status('等待对手加入')
     else {
       status('正在连接房主…')
-      wire(peer.connect(target, { label: 'duel-v2', serialization: 'raw', reliable: true }))
+      wire(peer.connect(target, { label: 'duel-v3', serialization: 'raw', reliable: true }))
     }
   })
   peer.on('error', (e) => {

@@ -15,7 +15,7 @@ async function startOnline() {
       bar.style.width = ratio * 85 + '%'
     })
     await $('#pack').onchange({ target: { files: [online], value: '' } })
-    if (!room) throw Error('小队载入失败')
+    if (!room) throw Error('机库载入失败')
     const initial = [...room.team, 'map_0005']
     total = online.sizeOf(initial)
     await Promise.all(initial.map(online.preload))
@@ -49,7 +49,8 @@ function openHall() {
     maps,
     mapIndex,
     own: mechs[selected].asset.id,
-    async prepare(own, enemy, map, solo, range) {
+    room,
+    async prepare(own, enemy, map, solo, range, enemyKit) {
       const created = []
       const dispose = () => {
         for (const m of created) m.dispose()
@@ -68,9 +69,11 @@ function openHall() {
           }
         }
         await Promise.all([current.preload(own), current.preload(enemy)])
-        const self = mechs[selected].asset?.id === own ? null : await load(own)
+        const index = mechs.findIndex((m) => m.asset?.id === own)
+        const self = index < 0 ? await load(own) : null
         const model = await load(enemy)
-        const unit = { ...tune(model.asset.card, defaults[1]), name: enemy.toUpperCase() }
+        paint(model.asset, enemyKit)
+        const unit = { ...fitted(model.asset.card, defaults[1], enemyKit), name: enemy.toUpperCase() }
         const rival = { model, unit }
         if (range)
           rival.targets = [
@@ -79,22 +82,27 @@ function openHall() {
           ]
         if (!solo && unit.card.other) {
           const c = current.catalog.byId.get(unit.card.nextId)
-          if (c)
+          if (c) {
+            const altModel = await load(c.code, c)
+            paint(altModel.asset, enemyKit)
             rival.alt = {
-              model: await load(c.code, c),
-              unit: { ...tune(c, defaults[1]), name: c.code.toUpperCase() },
+              model: altModel,
+              unit: { ...fitted(c, defaults[1], enemyKit), name: c.code.toUpperCase() },
             }
+          }
         }
         await switchStage(map)
         if (map !== mapIndex) throw Error('map')
-        return { self, rival, dispose }
+        return { self, index, rival, dispose }
       } catch (e) {
         dispose()
         throw e
       }
     },
-    play({ self, rival }, session) {
+    play({ self, index, rival }, session) {
       if (self) equip(self, selected)
+      else select(index)
+      room.remember(mechs[selected].asset.id)
       opponent?.model.dispose()
       opponent = rival
       start(session)
