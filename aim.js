@@ -41,3 +41,39 @@ export function targeting() {
   }
   return { clear, drag, update }
 }
+
+// Touch: initial selection is nearest the sight. Cycle in stable roster order,
+// not screen order, so crossing flight paths cannot reorder the next tap.
+export function persistentTargeting() {
+  let locked = null,
+    taps = 0
+  function clear() {
+    locked = null
+    taps = 0
+  }
+  function next() {
+    taps++
+  }
+  function update(candidates, dt, enabled) {
+    const nearest = candidates.reduce((best, c) => (!best || c.error < best.error ? c : best), null)?.unit
+    const current = candidates.findIndex((c) => c.unit === locked)
+    if (!enabled || !candidates.length) locked = null
+    else if (current < 0) locked = nearest
+    else locked = candidates[(current + taps) % candidates.length].unit
+    taps = 0
+    return { locked, nearest }
+  }
+  return { clear, next, update }
+}
+
+// Travel is relative to the contact point, so tapping the edge still fires
+// straight. Return screen-space displacement as fractions of viewport height.
+export function fireTrim(dx, dy, buttonWidth) {
+  const length = Math.hypot(dx, dy)
+  const dead = 4
+  if (length <= dead) return { x: 0, y: 0 }
+  const radius = Math.max(32, Math.min(56, buttonWidth * 0.55))
+  const amount = Math.min(1, (length - dead) / radius)
+  const scale = (0.118 * amount ** 1.35) / length
+  return { x: dx * scale, y: dy * scale }
+}

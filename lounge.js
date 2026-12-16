@@ -126,7 +126,9 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
         : '准备'
     $('#roomRule').textContent =
       conf.mode === 'range'
-        ? '移动靶 × 3 · 拖动准星切换目标'
+        ? matchMedia('(pointer: coarse)').matches
+          ? '移动靶 × 3 · 点按换锁，拖动开火键修正'
+          : '移动靶 × 3 · 拖动准星切换目标'
         : conf.mode === 'points'
           ? '击破得分   S 5  /  A 4  /  B 3  /  C 2'
           : conf.mode === 'stock'

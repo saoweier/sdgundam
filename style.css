@@ -3661,3 +3661,24 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
 }
 .rangeMark::before {content:'';display:block;margin-top:-16px}
 
+
+#actions #assist.cycle[aria-pressed="true"]::after {
+  content:'↻';
+  font: bold 15px/18px Arial;
+  width:18px;
+}
+#sight.adjusted {
+  color:#ffdb72;
+  z-index:2;
+}
+#sight.adjusted i {
+  box-shadow:0 0 7px #ffbe4370,inset 0 0 6px #ffa63e62;
+}
+#sight.adjusted span {
+  left:50%;
+  top:34px;
+  transform:translateX(-50%);
+  background:#211900b8;
+  padding:2px 5px;
+  border-radius:4px;
+}

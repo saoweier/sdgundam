@@ -1,4 +1,4 @@
-import { targeting, detectable } from './aim.js'
+import { targeting, persistentTargeting, fireTrim, detectable } from './aim.js'
 import { rules } from './room-rules.js'
 import { castUltimate, ultimateSpec, ultNames } from './ultimate.js'
 import { chaseCamera, pilotFade, turnAssist } from './follow.js'
@@ -211,8 +211,32 @@ export function battle({
     manualFire = false,
     mouseAssist = false
   assistant.hidden = sight.hidden = !kinds
-  const tracker = targeting()
-  const preference = 'orbitRush.autoAim.v1'
+  const touchLock = matchMedia('(pointer: coarse)').matches
+  const tracker = touchLock ? persistentTargeting() : targeting()
+  const preference = touchLock ? 'orbitRush.touchLock.v1' : 'orbitRush.autoAim.v1'
+  let lockPress = null,
+    trim = null
+  const telemetry = $('#field').dataset
+  telemetry.aimMode = touchLock ? 'persistent' : 'reticle'
+  assistant.classList.toggle('cycle', touchLock)
+  const label = touchLock ? '点按切换目标，长按切换自由瞄准' : '自动索敌 · F'
+  assistant.setAttribute('aria-label', label)
+  assistant.title = label
+  function switchLock() {
+    if (!touchLock || !autoAim) return toggleAssist()
+    if (casting || movie || state.paused) return
+    if (assisting && Number(telemetry.candidates) < 2) {
+      say('仅一个目标 · 长按解锁', 0.8)
+      return
+    }
+    tracker.next()
+    lookDirty = true
+  }
+  function checkHold() {
+    if (!lockPress || performance.now() - lockPress.start < 450) return
+    lockPress = null
+    if (!movie && !state.paused && !state.waiting) toggleAssist()
+  }
   let autoAim = true,
     fPressed = null,
     lookDirty = false
@@ -222,12 +246,13 @@ export function battle({
   const assistOn = () => autoAim || mouseAssist || keys.has('KeyF')
   function toggleAssist() {
     autoAim = !autoAim
+    trim = null
     tracker.clear()
     assisting = false
     try {
       localStorage.setItem(preference, autoAim ? 'on' : 'off')
     } catch {}
-    say(autoAim ? '自动索敌 · 开' : '自由瞄准', 0.7)
+    say(autoAim ? (touchLock ? '持续锁定' : '自动索敌 · 开') : '自由瞄准', 0.7)
   }
   const boom = chaseCamera(blocks, world.groundAt && groundAt),
     fade = pilotFade()
@@ -323,7 +348,10 @@ export function battle({
   }
   function equip(i) {
     if (!kinds?.[i] || movie || casting || me.stun > 0 || morph) return
-    if (weapon !== i) me.queuedMelee = null
+    if (weapon !== i) {
+      me.queuedMelee = null
+      trim = null
+    }
     if (weapon !== i && me.auxWait) me.auxWait = 0
     if (weapon !== i && me.action) me.action.swap = true
     weapon = i
@@ -344,6 +372,7 @@ export function battle({
     equip(kinds[1] ? 1 : kinds.findIndex(Boolean))
   } else delete $('#field').dataset.weapon
   function swapForm(next) {
+    trim = null
     if (alt === next) return
     const source = alt ? other : original
     const dest = next ? other : original
@@ -861,6 +890,8 @@ export function battle({
   if (net) net.receive = incoming
 
   function reset() {
+    trim = lockPress = null
+    telemetry.lastTrim = '0,0'
     tracker.clear()
     remotePose = null
     nextPose = 0
@@ -985,15 +1016,21 @@ export function battle({
     zoom = 0
     forward.set(0, 0, remoteHome ? 1 : -1)
     say(
-      rangeMode
-        ? '拖动准星切换目标'
-        : arena
-          ? modeRules.label
-          : blue
-            ? '避开红圈  ·  伺机反击'
-            : me.u.card
-              ? ''
-              : '长按推进加速  ·  按住跳跃升空',
+      touchLock && kinds
+        ? !autoAim
+          ? '自由瞄准  ·  点准星键恢复锁定'
+          : rangeMode
+            ? '点按换锁  ·  拖动开火键修正'
+            : '拖动开火键修正  ·  长按锁定键解锁'
+        : rangeMode
+          ? '拖动准星切换目标'
+          : arena
+            ? modeRules.label
+            : blue
+              ? '避开红圈  ·  伺机反击'
+              : me.u.card
+                ? ''
+                : '长按推进加速  ·  按住跳跃升空',
       1.65,
     )
   }
@@ -1004,6 +1041,7 @@ export function battle({
     held.clear()
     tilt.clear()
     lookPointers.clear()
+    trim = lockPress = null
     fPressed = null
     tracker.clear()
     manualFire = mouseAssist = assisting = false
@@ -1148,7 +1186,8 @@ export function battle({
       fPressed = null
     }
   })
-  // Blank-space drags and drags on the trigger use the same orbit.
+  // A captured trigger adjusts only this volley. It never becomes a camera
+  // gesture, even if the target disappears before the finger lifts.
   on(aimPad, 'contextmenu', (e) => e.preventDefault())
   on(aimPad, 'pointerdown', (e) => {
     if (
@@ -1160,6 +1199,24 @@ export function battle({
     )
       return
     const trigger = e.target.closest('#fire')
+    if (touchLock && autoAim) {
+      if (trigger && e.button === 0) {
+        if (!me.rack[weapon].melee && !me.rack[weapon].utility && trim?.id == null) {
+          trim = {
+            id: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            width: trigger.getBoundingClientRect().width,
+            x: 0,
+            y: 0,
+            unit: assisting ? bot : null,
+          }
+          lookDirty = true
+        }
+        return
+      }
+      if (assisting) return
+    }
     if (!trigger) aimPad.setPointerCapture(e.pointerId)
     if (e.pointerType === 'mouse') {
       if (e.button === 2) mouseAssist = true
@@ -1171,6 +1228,20 @@ export function battle({
     lookPointers.set(e.pointerId, [e.clientX, e.clientY, 0])
   })
   on(aimPad, 'pointermove', (e) => {
+    if (trim?.id === e.pointerId && !movie && !state.paused && !casting && !me.stun) {
+      if (!assisting || trim.unit !== bot) {
+        trim.startX = e.clientX
+        trim.startY = e.clientY
+        trim.unit = assisting ? bot : null
+      }
+      Object.assign(trim, fireTrim(e.clientX - trim.startX, e.clientY - trim.startY, trim.width))
+      lookDirty = true
+      return
+    }
+    if (touchLock && autoAim && assisting) {
+      lookPointers.delete(e.pointerId)
+      return
+    }
     const prev = lookPointers.get(e.pointerId)
     if (!prev || movie || state.paused) return
     if (e.pointerType === 'mouse') {
@@ -1182,7 +1253,7 @@ export function battle({
       const travel = Math.hypot(e.clientX - prev[0], e.clientY - prev[1])
       prev[2] += travel
       if (travel > 0 && prev[2] >= (e.pointerType === 'mouse' ? 2 : 4)) {
-        tracker.drag()
+        if (!touchLock) tracker.drag()
         assisting = false
         lookDirty = true
       }
@@ -1194,6 +1265,13 @@ export function battle({
   })
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     on(aimPad, type, (e) => {
+      // Preserve a quick flick through the existing firing animation, but
+      // cancel it immediately on OS interruption or lost capture.
+      if (trim?.id === e.pointerId) {
+        if (type === 'pointerup') trim.id = null
+        else trim = null
+        lookDirty = true
+      }
       lookPointers.delete(e.pointerId)
       if (e.pointerType === 'mouse') manualFire = mouseAssist = false
     })
@@ -1246,7 +1324,10 @@ export function battle({
       if (e.pointerType === 'mouse' && e.button !== 0) return
       el.setPointerCapture(e.pointerId)
       if (key === 'assist') {
-        if (!movie && !state.paused) toggleAssist()
+        if (!movie && !state.paused && !state.waiting) {
+          if (touchLock) lockPress = { id: e.pointerId, start: performance.now() }
+          else toggleAssist()
+        }
       } else actions.add(key)
       held.set(e.pointerId, key)
       if (key === 'boost') tilt.set(e.pointerId, { y: e.clientY, axis: 0 })
@@ -1260,6 +1341,13 @@ export function battle({
       }
     })
     const release = (e) => {
+      if (key === 'assist' && lockPress?.id === e.pointerId) {
+        if (e.type === 'pointerup') {
+          checkHold()
+          if (lockPress && !movie && !state.paused && !state.waiting) switchLock()
+        }
+        lockPress = null
+      }
       held.delete(e.pointerId)
       tilt.delete(e.pointerId)
       if (![...held.values()].includes(key)) el.classList.remove('down')
@@ -1267,7 +1355,7 @@ export function battle({
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) on(el, event, release)
     on(el, 'click', (e) => {
       if (!e.detail && !movie && !state.paused) {
-        if (key === 'assist') toggleAssist()
+        if (key === 'assist') switchLock()
         else actions.add(key)
       }
     })
@@ -1704,6 +1792,7 @@ export function battle({
     const speed = spec.path.speed || 45
     const guided = spec.path.guided && (enemy ? (net ? remoteGuided : !target.mods.jam) : assisting)
     if (!enemy) {
+      telemetry.lastTrim = telemetry.trim
       transmit('shot', { slot, aim: aim.toArray(), guided })
       $('#field').dataset.velocity = String(speed)
       $('#field').dataset.path = spec.path.arc ? 'arc' : guided ? 'guided' : 'straight'
@@ -1939,6 +2028,7 @@ export function battle({
     $('#field').dataset.projectiles = String(projectiles.length)
   }
   function attack(dt) {
+    checkHold()
     if (lookDirty) {
       lookDirty = false
       follow(0)
@@ -2291,7 +2381,7 @@ export function battle({
       cross.y += Math.tan(pitch) * 20
       const error = cross.sub(eye).angleTo(to.clone().sub(eye))
       if (
-        error < Math.PI / 2 &&
+        (touchLock || error < Math.PI / 2) &&
         detectable(
           unit,
           me.mods.radar,
@@ -2302,7 +2392,8 @@ export function battle({
       )
         candidates.push({ unit, error })
     }
-    const enabled = assistOn() && !me.stun && respawn <= 0 && !casting
+    telemetry.candidates = String(candidates.length)
+    const enabled = assistOn() && (touchLock || !me.stun) && respawn <= 0 && !casting
     const result = tracker.update(candidates, dt, enabled)
     if (!casting && !me.striking && !movie) {
       const choice =
@@ -2317,11 +2408,25 @@ export function battle({
       }
     }
     assisting = !!result.locked && bot === result.locked
+    // Discard the old lead on target changes. The same held finger can
+    // start a fresh correction on the new target without interrupting fire.
+    if (trim && (!assisting || trim.unit !== bot || me.stun || morph)) {
+      if (trim.id === null || casting || morph) trim = null
+      else {
+        trim.unit = null
+        trim.x = trim.y = 0
+      }
+    }
     if (assistant.getAttribute('aria-pressed') !== String(autoAim)) {
       assistant.setAttribute('aria-pressed', String(autoAim))
-      assistant.title = autoAim ? '关闭自动索敌 · F' : '开启自动索敌 · F'
+      assistant.title = touchLock
+        ? autoAim
+          ? label
+          : '点按恢复锁定'
+        : autoAim
+          ? '关闭自动索敌 · F'
+          : '开启自动索敌 · F'
     }
-    const telemetry = $('#field').dataset
     telemetry.autoAim = autoAim ? 'on' : 'off'
     telemetry.targetIndex = String(rivals.indexOf(bot) + 1)
     telemetry.tracking = assisting ? 'locked' : result.dragging ? 'drag' : assistOn() ? 'seek' : 'free'
@@ -2377,7 +2482,6 @@ export function battle({
     const arm = boom.move(camera, pivot, dt)
     const opacity = 0.045 + 0.955 * T.MathUtils.smoothstep(arm, 0.13, 0.72)
     fade.set(me.model.root, opacity)
-    const telemetry = $('#field').dataset
     telemetry.boom = arm.toFixed(3)
     telemetry.opacity = opacity.toFixed(3)
     telemetry.cameraY = (camera.position.y - me.p.y).toFixed(3)
@@ -2399,19 +2503,32 @@ export function battle({
       camera.lookAt(aim)
     }
     camera.updateMatrixWorld()
+    // Move the real aim point on the plane through the target. The same
+    // point drives the sight, projectile direction and peer shot packet.
+    const shifted = !!(trim && (trim.x || trim.y))
+    if (shifted) {
+      const depth = -muzzleTarget.clone().applyMatrix4(camera.matrixWorldInverse).z
+      const height = (2 * depth) / camera.projectionMatrix.elements[5]
+      muzzleTarget.addScaledVector(V(1, 0, 0).applyQuaternion(camera.quaternion), trim.x * height)
+      muzzleTarget.addScaledVector(V(0, 1, 0).applyQuaternion(camera.quaternion), -trim.y * height)
+    }
+    sight.classList.toggle('adjusted', shifted)
+    telemetry.trim = shifted ? [trim.x.toFixed(4), trim.y.toFixed(4)].join(',') : '0,0'
     sight.hidden = !freeAim || respawn > 0
     if (freeAim) {
-      const cross = sightPoint.clone().project(camera)
+      const cross = muzzleTarget.clone().project(camera)
       sight.style.top = 50 - cross.y * 50 + '%'
       sight.style.left = 50 + cross.x * 50 + '%'
       sight.classList.toggle('guided', assisting)
-      sight.querySelector('span').textContent = assisting
-        ? '锁定'
-        : telemetry.tracking === 'drag'
-          ? '自由'
-          : assistOn()
-            ? '索敌'
-            : '手动'
+      sight.querySelector('span').textContent = shifted
+        ? '修正'
+        : assisting
+          ? '锁定'
+          : telemetry.tracking === 'drag'
+            ? '自由'
+            : assistOn()
+              ? '索敌'
+              : '手动'
       assistant.classList.toggle('active', assisting)
       $('#field').dataset.aim = assisting ? 'assist' : 'manual'
       $('#field').dataset.aimError = muzzleTarget.distanceTo(center(bot)).toFixed(3)
@@ -2652,6 +2769,7 @@ export function battle({
         }
       } else {
         attack(dt)
+        if (trim && trim.id === null && me.windup === null && !me.auxWait) trim = null
         updateCast(dt)
       }
     }
