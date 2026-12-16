@@ -23,6 +23,10 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),ass
  console.log('initial',parts.size);assert.ok(parts.size<40)
  await p.screenshot({path:'test-visual/host-hangar.png'})
  await p.tap('#go')
+ await p.tap('#cpuRoom')
+ await p.tap('#roomAction')
+ await p.waitForFunction(()=>document.querySelector('#roomAction').innerText==='开始对战')
+ await p.tap('#roomAction')
  await p.waitForFunction(()=>document.querySelector('#field').dataset.form==='fszy1')
 
  const cdp=await p.context().newCDPSession(p)

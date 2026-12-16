@@ -91,6 +91,29 @@
   <div id="actions"><button id="fire"><i data-i="aim"></i><span>射击</span><kbd>J</kbd></button><button id="boost" aria-label="推进" title="推进"><i data-i="fast"></i><span>推进</span><kbd>⇧</kbd></button><button id="jump" aria-label="跳跃" title="跳跃"><i data-i="up"></i><span>跳跃</span><kbd>空格</kbd></button><button id="transform" title="切换形态" hidden aria-label="变形"><i data-i="swap"></i><span>变形</span><kbd>R</kbd></button><button id="assist" title="按住辅助瞄准" aria-label="按住辅助瞄准"><i data-i="aim"></i><span>瞄准</span><kbd>F</kbd></button><button id="strike"><i data-i="slash"></i>近击<kbd>K</kbd></button><button id="ult"><i data-i="nova"></i><strong>爆发</strong> <span>0%</span><kbd>L</kbd></button></div>
  </div>
 </main>
+<dialog id="lounge" aria-labelledby="loungeName">
+ <div class="hallHead"><b>ORBIT <em>RUSH</em></b><h2 id="loungeName">对战大厅</h2><button id="exitHall">‹　返回</button></div>
+ <section id="hall">
+  <div class="hallModes"><button id="cpuRoom"><small>01　/　PRACTICE</small><strong>练习房</strong><span>自选对手 · 1 对 1</span></button>
+  <button id="createRoom"><small>02　/　VERSUS</small><strong>创建好友房</strong><span>房主选图 · 邀请对战</span></button></div>
+  <div class="joinLine"><input id="roomCode" inputmode="numeric" maxlength="6" placeholder="输入 6 位房号" aria-label="房号"><button id="joinRoom">加入房间　›</button></div>
+  <p id="hubLog" role="status"></p>
+ </section>
+ <section id="arenaTable" hidden>
+  <form id="rulesBar">
+   <select name="mode" aria-label="对战模式"><option value="points">积分战</option><option value="stock">生存战</option><option value="duel">三分战</option></select>
+   <select name="map" aria-label="场地"></select>
+   <select name="rank" aria-label="限定等级"><option value="">全等级</option><option value="S">限 S 级</option><option value="A">限 A 级</option><option value="B">限 B 级</option><option value="C">限 C 级</option></select>
+   <select name="seconds" aria-label="时限"><option value="90">90 秒</option><option value="180">3 分钟</option><option value="300">5 分钟</option></select>
+  </form>
+  <div class="versus">
+    <article><div id="selfSeat"></div><select id="selfPick" aria-label="我方机体"></select></article>
+    <i>VS</i>
+    <article><div id="rivalSeat"></div><select id="rivalPick" aria-label="对手机体"></select><button id="invite">复制邀请链接</button></article>
+  </div>
+  <footer><div><small id="roomRule"></small><b role="status" id="roomLog"></b></div><button id="roomAction">准备</button></footer>
+ </section>
+</dialog>
 <dialog id="library" aria-labelledby="libTitle">
  <div class="kicker">LOCAL FILES　/　<span id="slot"></span></div>
  <h2 id="libTitle">导入机体</h2>
@@ -100,7 +123,7 @@
  </select>
  <button id="team" hidden>载入我的小队　<small>FSZY1　/　FENGLING1　/　KEXI1</small></button>
  <div id="catalog" hidden>
- <input type="search" id="filter" placeholder="输入中文名称或机体代号" aria-label="搜索机体" autocomplete="off" spellcheck="false">
+ <div class="libQuery"><select id="libRank" aria-label="机体等级"><option value="">全等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select><input type="search" id="filter" placeholder="输入中文名称或机体代号" aria-label="搜索机体" autocomplete="off" spellcheck="false"></div>
  <select id="codes" aria-label="模型代号"></select>
  </div>
  <p id="feedback" role="status">同时选中索引和数据文件。仅在本机读取，关闭页面后需重新选择。</p>
@@ -112,7 +135,7 @@
 <section id="roomView">
 <div class="teamHead"><b>我的小队</b><span>选机位，再点收藏机体替换或交换</span></div>
 <div id="lineup"></div>
-<div class="roomSearch"><b>机体收藏</b><input type="search" id="findUnit" placeholder="搜索名称或代号" aria-label="搜索收藏"><select id="rankFilter" aria-label="等级"><option value="">全部等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select></div>
+<div class="roomSearch"><button id="favUnit" aria-pressed="false">☆ 收藏</button><select id="unitOrder" aria-label="排序"><option value="new">最近</option><option value="star">★ 优先</option><option value="rank">等级</option><option value="use">出击</option></select><input type="search" id="findUnit" placeholder="搜索名称或代号" aria-label="搜索收藏"><select id="rankFilter" aria-label="等级"><option value="">全部等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select></div>
 <div id="album"></div>
 <div class="applyRow"><small id="roomNote" role="status"></small><button id="saveTeam">保存并回机库　›</button></div>
 </section>
@@ -129,6 +152,8 @@
 <div class="drawInfo"><small>UNIT COLLECTION</small><h3>机体补给站</h3><p id="poolInfo"></p><p>每张券随机获得一台未收藏机体。完成对战可获得 1 张券，胜利额外获得 1 张。</p>
 <div class="drawActions"><button id="drawOne">扭一次　×1</button><button id="drawFive">五连扭　×5</button></div></div>
 </div>
+<div class="teamHead lotteryHead"><button id="prevBox" aria-label="上一台扭蛋机">‹</button><b id="boxName"></b><button id="nextBox" aria-label="下一台扭蛋机">›</button><span>单抽概率 · 已拥有不重复</span></div>
+<div id="boxPreview"></div>
 <div class="teamHead"><b id="newLabel">最近获得</b><span>点击机体加入小队</span></div>
 <div id="drawResults"></div>
 </section>

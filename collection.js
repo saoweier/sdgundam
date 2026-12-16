@@ -1,3 +1,4 @@
+import { grade, rating } from './reference.js'
 const $ = (s) => document.querySelector(s)
 const key = 'orbitRush.collection.v1'
 export function collection(pack, starter, { apply, portrait, beep, home }) {
@@ -29,9 +30,18 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
     draft = [...team],
     loading = false,
     drawing = false
+  const stars = new Set((Array.isArray(saved.stars) ? saved.stars : []).filter((id) => owned.has(id)))
+  const stats = Object.fromEntries(
+    pool
+      .map((id) => [id, saved.stats?.[id] || [0, 0]])
+      .filter(([, x]) => Array.isArray(x) && x.length === 2 && x.every(Number.isSafeInteger) && x[0] > 0),
+  )
   const persist = () => {
     try {
-      localStorage.setItem(key, JSON.stringify({ team, owned: [...owned], tickets, recent, selected }))
+      localStorage.setItem(
+        key,
+        JSON.stringify({ team, owned: [...owned], tickets, recent, selected, stars: [...stars], stats }),
+      )
       volatile = false
     } catch {
       volatile = true
@@ -83,9 +93,9 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
     img.dataset.unit = id
     if (art.has(id)) img.src = art.get(id)
     else watch.observe(img)
-    el.querySelector('strong').textContent = g.rank
+    el.querySelector('strong').textContent = grade(g)
     el.querySelector('b').textContent = g.title || id
-    el.querySelector('small').textContent = id.toUpperCase()
+    el.querySelector('small').textContent = (stars.has(id) ? '★ ' : '') + id.toUpperCase()
     const pos = draft.indexOf(id)
     el.querySelector('em').textContent =
       i >= 0 ? '0' + (i + 1) : pos >= 0 ? '已入队' : recent.includes(id) ? 'NEW' : ''
@@ -123,6 +133,10 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
       .filter(
         (id) => (!rank || card(id).rank === rank) && (id + ' ' + card(id).title).toLowerCase().includes(q),
       )
+    const order = $('#unitOrder').value
+    if (order === 'star') list.sort((a, b) => Number(stars.has(b)) - Number(stars.has(a)))
+    if (order === 'rank') list.sort((a, b) => rating[card(b).rank] - rating[card(a).rank])
+    if (order === 'use') list.sort((a, b) => (stats[b]?.[0] || 0) - (stats[a]?.[0] || 0))
     $('#album').replaceChildren(...list.map((id) => tile(id)))
     if (!list.length) $('#album').textContent = '没有匹配的机体'
   }
@@ -139,6 +153,38 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
         .some((w) => w?.stagger >= 1000),
     ),
   ]
+  // Spread each grade across machines without duplicating rewards within a box.
+  const boxes = pools.map((ids) => {
+    const groups = Array.from({ length: Math.max(1, Math.ceil(ids.length / 6)) }, () => [])
+    const sorted = [...ids].sort((a, b) => rating[card(b).rank] - rating[card(a).rank] || a.localeCompare(b))
+    sorted.forEach((id, i) => groups[i % groups.length].push(id))
+    for (const group of groups) {
+      for (const id of sorted) {
+        if (group.length >= 6) break
+        if (!group.includes(id)) group.push(id)
+      }
+    }
+    return groups
+  })
+  let box = 0
+  const content = () => boxes[machine][box]
+  const weight = (id) => ({ S: 1, A: 3, B: 6, C: 10 })[card(id).rank] || 1
+  const total = (ids) => ids.reduce((sum, id) => sum + weight(id), 0)
+  function changeBox(step) {
+    const count = boxes[machine].length
+    box = (box + step + count) % count
+    render(true)
+  }
+  $('#prevBox').onclick = () => changeBox(-1)
+  $('#nextBox').onclick = () => changeBox(1)
+  $('#unitOrder').onchange = album
+  $('#favUnit').onclick = () => {
+    const id = draft[slot]
+    if (stars.has(id)) stars.delete(id)
+    else stars.add(id)
+    persist()
+    render(false)
+  }
   const cost = (id) => ({ S: 6, A: 4, B: 3, C: 2 })[card(id).rank] || 3
   function shop() {
     const q = $('#shopQuery').value.toLowerCase().trim(),
@@ -248,6 +294,7 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
   machines.forEach(
     (el, i) =>
       (el.onclick = () => {
+        box = 0
         machine = i
         render(true)
       }),
@@ -271,8 +318,24 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
     else if (draw) {
       machines.forEach((el, i) => el.setAttribute('aria-pressed', i === machine))
       $('.drawInfo h3').textContent = ['全机库补给', '可变形机体', '强制倒地武装'][machine]
-      const left = pools[machine].filter((id) => !owned.has(id)).length
-      $('#poolInfo').textContent = left ? '剩余 ' + left + ' 台，每台等概率。' : '本期机体已全部收集。'
+      const pool = content(),
+        available = pool.filter((id) => !owned.has(id)),
+        left = available.length
+      const sum = total(available)
+      $('#boxName').textContent =
+        String(box + 1).padStart(2, '0') + ' 号机 · ' + (pool.length - left) + ' / ' + pool.length
+      $('#boxPreview').replaceChildren(
+        ...pool.map((id) => {
+          const el = tile(id),
+            have = owned.has(id)
+          el.querySelector('em').textContent = have ? '已获得' : ((weight(id) * 100) / sum).toFixed(1) + '%'
+          if (!have) el.disabled = true
+          return el
+        }),
+      )
+      $('#poolInfo').textContent = left
+        ? '第 ' + (box + 1) + ' / ' + boxes[machine].length + ' 台扭蛋机　剩 ' + left + ' 件'
+        : '本机已集齐，可切换下一台。'
       $('#drawOne').disabled = !tickets || !left
       $('#drawFive').disabled = tickets < 5 || left < 5
       $('#drawResults').replaceChildren(...recent.map((id) => tile(id)))
@@ -280,19 +343,25 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
       if (!recent.length) $('#drawResults').replaceChildren(...[...owned].slice(0, 4).map((id) => tile(id)))
     } else {
       $('#lineup').replaceChildren(...draft.map((id, i) => tile(id, i)))
+      const pinned = stars.has(draft[slot]),
+        [games, wins] = stats[draft[slot]] || [0, 0]
+      $('#favUnit').textContent = pinned ? '★ 取消' : '☆ 收藏'
+      $('#favUnit').setAttribute('aria-pressed', pinned)
       $('#roomNote').textContent = volatile
         ? '无法写入本机，只保留本次进度'
-        : '当前出击　' + card(draft[slot]).title
+        : grade(card(draft[slot])) + ' · ' + card(draft[slot]).title + '　' + games + ' 战 ' + wins + ' 胜'
       album()
     }
     if (volatile) $('#owned').textContent = '仅本次有效'
   }
   function draw(n) {
-    const available = pools[machine].filter((id) => !owned.has(id))
+    const available = content().filter((id) => !owned.has(id))
     if (tickets < n || available.length < n || loading) return
     recent = []
     for (let i = 0; i < n; i++) {
-      const [id] = available.splice(Math.floor(Math.random() * available.length), 1)
+      let roll = Math.random() * total(available)
+      const index = available.findIndex((id) => (roll -= weight(id)) < 0)
+      const [id] = available.splice(index < 0 ? available.length - 1 : index, 1)
       owned.add(id)
       recent.push(id)
     }
@@ -359,7 +428,12 @@ export function collection(pack, starter, { apply, portrait, beep, home }) {
     get selected() {
       return selected
     },
-    reward(win) {
+    reward(win, id) {
+      if (valid.has(id)) {
+        const item = (stats[id] ??= [0, 0])
+        item[0]++
+        if (win) item[1]++
+      }
       const n = win ? 2 : 1
       tickets += n
       persist()

@@ -1,6 +1,7 @@
 import { ultimateSpec, ultNames } from './ultimate.js'
 import { family, footprint, meleeShape, multiHits } from './collision.js'
 import { weaponIcon, drawWeapon } from './weapon-icons.js'
+import { applyReference, grade } from './reference.js'
 import { collection } from './collection.js'
 import { readCatalog, tune, weaponSpec, skillRequirement } from './catalog.js'
 import { presets, starters, compatible } from './roster.js'
@@ -496,7 +497,7 @@ $('#details').onclick = () => {
     }
     $('#spec').append(p)
   }
-  add(c.title, '耐久 ' + u.hp + '　攻击 ' + c.attack + '　防御 ' + c.defense)
+  add(grade(c) + ' · ' + c.title, '耐久 ' + u.hp + '　攻击 ' + c.attack + '　防御 ' + c.defense)
   add(
     '机动与索敌 · 试玩换算',
     '移动 ' +
@@ -544,7 +545,16 @@ $('#details').onclick = () => {
           g.factor.toFixed(2) +
           (i === 3 ? '' : detail) +
           '　距离 ' +
-          g.range +
+          g.range / 100 +
+          ' m' +
+          (i !== 3 && w.path.speed
+            ? '　' +
+              (w.path.arc ? '抛物线' : w.path.guided ? '可追踪' : '直射') +
+              ' ' +
+              w.path.speed.toFixed(1) +
+              ' m/s' +
+              (w.path.explicit ? '（换算）' : '（估算）')
+            : '') +
           (i === 3
             ? ''
             : '　间隔 ' +
@@ -559,16 +569,14 @@ $('#details').onclick = () => {
                   w.refill.toFixed(2) +
                   ' 秒'
                 : '') +
-              (w.radius
-                ? '　爆风半径 ' + Number(w.radius.toFixed(2)) + ' m　弹速 ' + w.shellSpeed + ' m/s'
-                : '') +
+              (w.radius ? '　爆风半径 ' + Number(w.radius.toFixed(2)) + ' m' : '') +
               (w.stagger ? '　' + (w.stagger >= 1000 ? '强制倒地' : '倒地值 +' + w.stagger) : '')),
         weaponIcon(g, i, mechs[selected].weapons?.[i]),
       )
   })
   add(
-    '本地数据 · 试玩适配',
-    '技能说明和武器参数取自资源表。伤害、连击和冷却按本作换算。部分变形、僚机和团队效果仅模拟自身增益。',
+    c.reference ? 'SD 敢达数据库 · 编号与模型匹配' : 'V5.3 本地机体 · 兼容参数',
+    '有弹速记录时按每秒 60 帧换算，无记录时按类别估算。伤害、连击与弹道为街机适配。',
   )
 }
 const previews = []
@@ -602,11 +610,11 @@ async function switchStage(index) {
         true
     $('#map b').textContent = '正在装配场地…'
     try {
-      await stagePack.preload?.('map_'+maps[index].id)
+      await stagePack.preload?.('map_' + maps[index].id)
       const w = await loadStage(stagePack, maps[index])
       const cam = new T.PerspectiveCamera(50, 612 / 232, 0.1, 300)
       cam.position.set(11, 14 + (w.groundAt?.(0, 10) || 0), 22)
-      cam.lookAt(0, w.groundAt?.(0, 0)||0, 0)
+      cam.lookAt(0, w.groundAt?.(0, 0) || 0, 0)
       renderer.setSize(612, 232, false)
       renderer.render(w.scene, cam)
       previews[index] = canvas.toDataURL('image/jpeg', 0.87)
@@ -697,7 +705,7 @@ async function renderPortrait(id) {
   const current = mechs.findIndex((m) => m.asset?.id === id)
   if (current >= 0) return $('#choices').children[current].querySelector('img').src
   const source = pack
-  if(source.online)return './portraits/'+id+'.webp'
+  if (source.online) return './portraits/' + id + '.webp'
   const asset = await loadUnit(source, id, () => {})
   let m
   try {
@@ -763,7 +771,7 @@ let pack,
 async function expandStages() {
   if (!pack || stagePack === pack) return
   const entries = []
-  for (const c of pack.online?stages.slice(0,1):stages) {
+  for (const c of pack.online ? stages.slice(0, 1) : stages) {
     try {
       feedback.textContent = '加载地图 · ' + c.name
       const world = await loadStage(pack, c)
@@ -787,7 +795,7 @@ async function expandStages() {
     worlds.push(world)
     previews.push(img)
   }
-  for (const c of pack.online?[...stages.slice(1),...extraStages]:extraStages) {
+  for (const c of pack.online ? [...stages.slice(1), ...extraStages] : extraStages) {
     maps.push(c)
     worlds.push(null)
     previews.push('')
@@ -806,20 +814,27 @@ function list() {
     .toLowerCase()
     .replace(/\.mod$/, '')
   const title = (n) => pack.catalog?.get(n)?.title || ''
-  const names = q
-    ? pack.names.filter((n) => n.includes(q) || title(n).toLowerCase().includes(q))
-    : pack.pilots
+  const rank = $('#libRank').value
+  const names = (
+    q ? pack.names.filter((n) => n.includes(q) || title(n).toLowerCase().includes(q)) : pack.pilots
+  ).filter((n) => !rank || pack.catalog?.get(n)?.rank === rank)
   names.sort((a, b) => Number(pack.pilotSet.has(b)) - Number(pack.pilotSet.has(a)))
   const candidates = names.filter((n) => n.startsWith(q)).concat(names.filter((n) => !n.startsWith(q)))
   codes.replaceChildren(
-    ...candidates.map((n) => new Option(n.toUpperCase() + '　' + title(n), n)),
+    ...candidates.map(
+      (n) =>
+        new Option(
+          (pack.catalog?.has(n) ? grade(pack.catalog.get(n)) + '　' : '') + n.toUpperCase() + '　' + title(n),
+          n,
+        ),
+    ),
   )
   install.disabled = !names.length
   feedback.textContent = names.length
     ? (q ? '匹配 ' : '已筛选 ') +
       names.length +
       ' 个模型' +
-      (pack.online?'。选好后点「装配到机库」下载。':'。选择含待机、移动和射击动作的人形机体。')
+      (pack.online ? '。选好后点「装配到机库」下载。' : '。选择含待机、移动和射击动作的人形机体。')
     : '找不到这个代号。'
 }
 function equip(model, i = selected, finalize = true) {
@@ -844,7 +859,17 @@ function equip(model, i = selected, finalize = true) {
 }
 function lock(v) {
   busy = v
-  for (const s of ['#dismiss', '#pack', '#filter', '#codes', '#restore', '#install', '#team', '#squads'])
+  for (const s of [
+    '#dismiss',
+    '#pack',
+    '#libRank',
+    '#filter',
+    '#codes',
+    '#restore',
+    '#install',
+    '#team',
+    '#squads',
+  ])
     $(s).disabled = v
   install.disabled = v || !codes.value
 }
@@ -861,6 +886,7 @@ $('#import').onclick = () => {
 $('#dismiss').onclick = () => library.close()
 $('#restore').onclick = () => equip(originals[selected])
 filter.oninput = list
+$('#libRank').onchange = list
 $('#pack').onchange = async (e) => {
   if (!e.target.files.length) return
   lock(true)
@@ -872,6 +898,7 @@ $('#pack').onchange = async (e) => {
     } catch (e) {
       console.warn(e.message)
     }
+    if (pack.catalog) applyReference(pack.catalog)
     configureSquads()
     room?.dispose()
     room = collection(pack, presets, {
@@ -902,7 +929,10 @@ install.onclick = async () => {
   feedback.textContent = '正在读取网格和贴图…'
   let asset
   try {
-    if(pack.online){feedback.textContent='下载中　'+codes.value.toUpperCase();await pack.preload(codes.value)}
+    if (pack.online) {
+      feedback.textContent = '下载中　' + codes.value.toUpperCase()
+      await pack.preload(codes.value)
+    }
     asset = await loadUnit(
       pack,
       codes.value,
@@ -956,8 +986,8 @@ $('#team').onclick = async () => {
       library.close()
       return
     }
-    const picks=squads[Number($('#squads').value)]
-    if(pack.online)await Promise.all(picks.map(pack.preload))
+    const picks = squads[Number($('#squads').value)]
+    if (pack.online) await Promise.all(picks.map(pack.preload))
     for (const id of picks) {
       const asset = await loadUnit(
         pack,
@@ -1018,37 +1048,56 @@ viewer.onpointermove = (e) => {
 }
 viewer.onlostpointercapture = () => (drag = null)
 // Keep taps in the control layer. Do not consume pinch-to-restore when the browser is already zoomed.
-const normalScale=()=>!window.visualViewport || window.visualViewport.scale<=1.01
-const playSurface=node=>node?.closest?.('#game,#viewer')
-const cancelGesture=e=>{if(e.cancelable && normalScale() && playSurface(e.target))e.preventDefault()}
-for(const event of ['gesturestart','gesturechange','gestureend','dblclick'])
- document.addEventListener(event,cancelGesture,{passive:false,capture:true})
-document.addEventListener('touchmove',e=>{
- if(e.touches.length>1)cancelGesture(e)
-},{passive:false,capture:true})
+const normalScale = () => !window.visualViewport || window.visualViewport.scale <= 1.01
+const playSurface = (node) => node?.closest?.('#game,#viewer')
+const cancelGesture = (e) => {
+  if (e.cancelable && normalScale() && playSurface(e.target)) e.preventDefault()
+}
+for (const event of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick'])
+  document.addEventListener(event, cancelGesture, { passive: false, capture: true })
+document.addEventListener(
+  'touchmove',
+  (e) => {
+    if (e.touches.length > 1) cancelGesture(e)
+  },
+  { passive: false, capture: true },
+)
 // Safari may synthesize zoom for rapid taps even with touch-action on children.
 // These controls fire on pointerdown. Cancelling touchend cannot drop an attack.
-document.addEventListener('touchend',e=>{
- if(e.target.closest?.('#weapons,#pad,#game #actions button:not(#transform),#viewer') || e.target.id==='hud')cancelGesture(e)
-},{passive:false,capture:true})
-const fullView=$('#fullView')
-function syncFullView(){
- const on=!!document.fullscreenElement
- fullView.hidden=!document.fullscreenEnabled || !document.documentElement.requestFullscreen
- fullView.title=on?'退出全屏':'全屏'
- fullView.setAttribute('aria-label',fullView.title)
- fullView.querySelector('path').setAttribute('d',on?'M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5':'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5')
- resize()
+document.addEventListener(
+  'touchend',
+  (e) => {
+    if (
+      e.target.closest?.('#weapons,#pad,#game #actions button:not(#transform),#viewer') ||
+      e.target.id === 'hud'
+    )
+      cancelGesture(e)
+  },
+  { passive: false, capture: true },
+)
+const fullView = $('#fullView')
+function syncFullView() {
+  const on = !!document.fullscreenElement
+  fullView.hidden = !document.fullscreenEnabled || !document.documentElement.requestFullscreen
+  fullView.title = on ? '退出全屏' : '全屏'
+  fullView.setAttribute('aria-label', fullView.title)
+  fullView
+    .querySelector('path')
+    .setAttribute('d', on ? 'M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5' : 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5')
+  resize()
 }
-fullView.onclick=async()=>{
- try{
-  if(document.fullscreenElement)await document.exitFullscreen()
-  else {await document.documentElement.requestFullscreen();ownsScreen=true}
- }catch{}
- syncFullView()
+fullView.onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else {
+      await document.documentElement.requestFullscreen()
+      ownsScreen = true
+    }
+  } catch {}
+  syncFullView()
 }
-document.addEventListener('fullscreenchange',syncFullView)
-window.visualViewport?.addEventListener('resize',resize)
+document.addEventListener('fullscreenchange', syncFullView)
+window.visualViewport?.addEventListener('resize', resize)
 syncFullView()
 const phoneControls = matchMedia('(pointer:coarse)')
 let allowPortrait = false,
@@ -1108,12 +1157,13 @@ function leave(next = 'hangar') {
   releaseScreen()
   show(next)
 }
-function start() {
+function start(arena = null) {
   if (match) match.dispose()
   allowPortrait = false
   show('game')
   beep(225, 0.34, 890)
   match = battle({
+    arena,
     models: mechs,
     async loadOther(card) {
       const alt = pack.catalog.byId.get(card.nextId)
@@ -1136,9 +1186,9 @@ function start() {
     sample,
     silence,
     popup,
-    exit: () => leave(),
+    exit: arena?.returnToRoom || (() => leave()),
     finish(r) {
-      const reward = room?.reward(r.result === '胜利')
+      const reward = room?.reward(r.result === '胜利', mechs[selected].asset?.id)
       r.name = units[r.u].name
       r.mapName = maps[r.m].name
       history.unshift(r)
@@ -1170,22 +1220,27 @@ function start() {
           ' 次</p>' +
           (reward ? '<p>扭蛋券　+' + reward + '</p>' : ''),
         [
-          ['再来一局', start],
-          ['查看战报', () => leave('report')],
-          ['返回机库', () => leave()],
+          arena ? ['返回房间', arena.returnToRoom] : ['再来一局', start],
+          ...(!arena
+            ? [
+                ['查看战报', () => leave('report')],
+                ['返回机库', () => leave()],
+              ]
+            : []),
         ],
       )
       $('#modal').oncancel = (e) => {
         e.preventDefault()
         $('#modal').close()
-        leave()
+        if (arena) arena.returnToRoom()
+        else leave()
       }
     },
   })
   checkOrientation()
   preferLandscape()
 }
-$('#go').onclick = start
+$('#go').onclick = () => start()
 let last = performance.now(),
   still = matchMedia('(prefers-reduced-motion:reduce)').matches
 function frame(t) {

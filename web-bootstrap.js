@@ -1,35 +1,105 @@
-import {openOnline} from './web-parts.js'
-async function startOnline(){
- const boot=$('#boot'),label=$('#bootLabel'),bar=$('#bootMeter')
- let loaded=0,total=0
- try{
-  if(!renderer)throw Error('请使用支持 WebGL 2 的浏览器')
-  const online=await openOnline((id,bytes)=>{
-     if(!boot.isConnected)return
-     loaded+=bytes
-     const ratio=Math.min(1,loaded/total)
-     label.textContent='正在装载机库　'+Math.round(100*ratio)+'%'
-     bar.style.width=(ratio*85)+'%'
-  })
-  await $('#pack').onchange({target:{files:[online],value:''}})
-  if(!room)throw Error('小队载入失败')
-  const initial=[...room.team,'map_0005']
-  total=online.sizeOf(initial)
-  await Promise.all(initial.map(online.preload))
-  label.textContent='正在装配机体与场地'
-  bar.style.width='92%'
-  await $('#team').onclick()
-  if(!mechs.every(m=>m.asset))throw Error(feedback.textContent)
-  bar.style.width='100%'
-  boot.remove()
-  resize()
- }catch(e){
-  console.warn(e.message)
-  label.textContent=e.message
-  $('#bootRetry').hidden=false
-  $('#bootRetry').onclick=()=>location.reload()
-  $('#bootSkip').hidden=false
-  $('#bootSkip').onclick=()=>boot.remove()
- }
+import { openOnline } from './web-parts.js'
+async function startOnline() {
+  const boot = $('#boot'),
+    label = $('#bootLabel'),
+    bar = $('#bootMeter')
+  let loaded = 0,
+    total = 0
+  try {
+    if (!renderer) throw Error('请使用支持 WebGL 2 的浏览器')
+    const online = await openOnline((id, bytes) => {
+      if (!boot.isConnected) return
+      loaded += bytes
+      const ratio = Math.min(1, loaded / total)
+      label.textContent = '正在装载机库　' + Math.round(100 * ratio) + '%'
+      bar.style.width = ratio * 85 + '%'
+    })
+    await $('#pack').onchange({ target: { files: [online], value: '' } })
+    if (!room) throw Error('小队载入失败')
+    const initial = [...room.team, 'map_0005']
+    total = online.sizeOf(initial)
+    await Promise.all(initial.map(online.preload))
+    label.textContent = '正在装配机体与场地'
+    bar.style.width = '92%'
+    await $('#team').onclick()
+    if (!mechs.every((m) => m.asset)) throw Error(feedback.textContent)
+    bar.style.width = '100%'
+    boot.remove()
+    $('#go').firstChild.textContent = '对战大厅 '
+    $('#go').setAttribute('aria-label', '对战大厅')
+    $('#go').onclick = openHall
+    if (/^#room=\d{6}$/.test(location.hash)) openHall()
+    resize()
+  } catch (e) {
+    console.warn(e.message)
+    label.textContent = e.message
+    $('#bootRetry').hidden = false
+    $('#bootRetry').onclick = () => location.reload()
+    $('#bootSkip').hidden = false
+    $('#bootSkip').onclick = () => boot.remove()
+  }
 }
 startOnline()
+import { lounge } from './lounge.js'
+function openHall() {
+  if (!pack?.online || !mechs[selected].asset) return start()
+  const current = pack
+  lounge({
+    pack,
+    maps,
+    mapIndex,
+    own: mechs[selected].asset.id,
+    async prepare(own, enemy, map, solo) {
+      const created = []
+      const dispose = () => {
+        for (const m of created) m.dispose()
+      }
+      try {
+        const load = async (id, card) => {
+          await current.preload(id)
+          const a = await loadUnit(current, id, () => {}, card)
+          try {
+            const m = imported(a)
+            created.push(m)
+            return m
+          } catch (e) {
+            a.dispose()
+            throw e
+          }
+        }
+        await Promise.all([current.preload(own), current.preload(enemy)])
+        const self = mechs[selected].asset?.id === own ? null : await load(own)
+        const model = await load(enemy)
+        const unit = { ...tune(model.asset.card, defaults[1]), name: enemy.toUpperCase() }
+        const rival = { model, unit }
+        if (!solo && unit.card.other) {
+          const c = current.catalog.byId.get(unit.card.nextId)
+          if (c)
+            rival.alt = {
+              model: await load(c.code, c),
+              unit: { ...tune(c, defaults[1]), name: c.code.toUpperCase() },
+            }
+        }
+        await switchStage(map)
+        if (map !== mapIndex) throw Error('map')
+        return { self, rival, dispose }
+      } catch (e) {
+        dispose()
+        throw e
+      }
+    },
+    play({ self, rival }, session) {
+      if (self) equip(self, selected)
+      opponent?.model.dispose()
+      opponent = rival
+      start(session)
+    },
+    back() {
+      $('#modal').close()
+      leave()
+      opponent?.alt?.model.dispose()
+      opponent?.model.dispose()
+      opponent = null
+    },
+  })
+}

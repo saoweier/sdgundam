@@ -1,0 +1,157 @@
+const { chromium } = require('playwright'),
+  path = require('node:path'),
+  fs = require('node:fs'),
+  assert = require('node:assert/strict')
+const dir = process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/dist'
+const live = process.env.ORBIT_LIVE_URL
+const errors = []
+;(async () => {
+  const b = await chromium.launch({
+    channel: 'chrome',
+    args: [
+      '--enable-unsafe-swiftshader',
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows',
+    ],
+  })
+  const pages = []
+  async function load() {
+    const p = await b.newPage({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true })
+    pages.push(p)
+    p.setDefaultTimeout(22000)
+    p.on('pageerror', (e) => {
+      errors.push(e.message)
+      console.log(e.stack.slice(0, 370))
+    })
+    p.on('console', (m) => {
+      if (['error', 'warning'].includes(m.type())) console.log(m.text().slice(0, 120))
+    })
+    if (!live)
+      await p.route('https://orbit.test/**', (r) => {
+        const name = new URL(r.request().url()).pathname.slice(1) || 'index.html'
+        return r.fulfill({ path: path.resolve(dir, name) })
+      })
+    await p.goto(live || 'https://orbit.test/')
+    await p.waitForSelector('#boot', { state: 'detached', timeout: 75000 })
+    await p.tap('#go')
+    await p.waitForSelector('#hall:visible')
+    return p
+  }
+  const cap = (p, name) => p.screenshot({ path: 'test-visual/duel-' + name + '.png' })
+  const waitReady = (p, label) =>
+    p.waitForFunction((label) => document.querySelector('#roomAction').textContent === label, label)
+  const info = (p) =>
+    p.evaluate(() =>
+      ['loungeName', 'roomLog', 'hubLog', 'roomAction', 'blue', 'red', 'clock', 'life', 'target']
+        .map((i) => document.getElementById(i).innerText)
+        .join('|')
+        .slice(0, 240),
+    )
+  try {
+    const h = await load()
+    await cap(h, 'hall')
+    await h.tap('#cpuRoom')
+    await h.selectOption('[name=rank]', 'B')
+    assert.equal(await h.locator('#selfPick option').count(), 94)
+    await h.selectOption('[name=mode]', 'stock')
+    await h.selectOption('[name=map]', '3')
+    await cap(h, 'table')
+    await h.tap('#roomAction')
+    await waitReady(h, '开始对战')
+    await h.tap('#roomAction')
+    await h.waitForFunction(() => document.querySelector('#field').dataset.mode === 'stock')
+    assert.equal(await h.innerText('#blue'), '3')
+    await cap(h, 'practice')
+    await h.tap('#pause')
+    await h.tap('#panel button:last-child')
+    await h.tap('#exitHall')
+    if (process.argv.includes('--cpu')) return
+    const g = await load()
+    await h.tap('#createRoom')
+    await h.waitForFunction(() => document.querySelector('#roomLog').textContent.includes('等待对手'))
+    const code = (await h.innerText('#loungeName')).slice(-6)
+    await g.fill('#roomCode', code)
+    await g.tap('#joinRoom')
+    await h.waitForFunction(() => !document.querySelector('#roomAction').disabled)
+    await g.selectOption('#selfPick', 'fengling1')
+    await h.waitForFunction(() => document.querySelector('#rivalSeat h3')?.innerText.includes('风灵'))
+    await h.selectOption('[name=mode]', 'duel')
+    await g.waitForFunction(() => document.querySelector('[name=mode]').value === 'duel')
+    await g.tap('#roomAction')
+    await waitReady(g, '取消准备')
+    await h.tap('#roomAction')
+    await waitReady(h, '开始对战')
+    console.log('paired', await info(h))
+    await cap(h, 'ready')
+    await h.tap('#roomAction')
+    await Promise.all(
+      [h, g].map((p) => p.waitForFunction(() => document.querySelector('#field').dataset.match === 'peer')),
+    )
+    if (process.argv.includes('--complete')) {
+      await h.keyboard.down('f')
+      await h.keyboard.down('j')
+      await Promise.all([h, g].map((p) => p.waitForSelector('#modal[open]', { timeout: 85000 })))
+      console.log('results', await h.textContent('#panel h2'), await g.textContent('#panel h2'))
+      assert.match(await h.textContent('#panel h2'), /胜利/)
+      assert.match(await g.textContent('#panel h2'), /战败/)
+      await h.tap('#panel button')
+      await g.waitForSelector('#arenaTable:visible')
+      await g.tap('#roomAction')
+      await waitReady(g, '取消准备')
+      await h.tap('#roomAction')
+      await waitReady(h, '开始对战')
+      await h.tap('#roomAction')
+      await g.waitForSelector('#game:visible')
+      assert.deepEqual(errors, [])
+      console.log('Rematch OK')
+      return
+    }
+    await h.keyboard.down('f')
+    await h.keyboard.down('j')
+    await g.keyboard.down('f')
+    await g.keyboard.down('j')
+    await h.waitForTimeout(5300)
+    console.log('host', await info(h), 'guest', await info(g))
+    await cap(h, 'host')
+    await cap(g, 'guest')
+    for (const p of [h, g]) {
+      await p.keyboard.up('j')
+      await p.keyboard.up('f')
+    }
+    await h.waitForTimeout(800)
+    const stats = (p) =>
+      p.evaluate(() => [
+        document
+          .querySelector('#life b')
+          .innerText.match(/(\d+) \/ (\d+)$/)
+          ?.slice(1),
+        document.querySelector('#target b').innerText,
+      ])
+    const left = await stats(h),
+      right = await stats(g)
+    console.log('HP', left, right)
+    assert.ok(
+      Number(left[0][0]) < Number(left[0][1]) ||
+        Number(right[0][0]) < Number(right[0][1]) ||
+        Number(await h.innerText('#blue')) + Number(await h.innerText('#red')) > 0,
+    )
+    assert.ok(left[1].includes(right[0][0]) && right[1].includes(left[0][0]))
+    await h.tap('#pause')
+    await h.tap('#panel button:last-child')
+    await g.waitForSelector('#arenaTable:visible')
+    await g.tap('#exitHall')
+    await h.waitForSelector('#hall:visible')
+    assert.deepEqual(errors, [])
+    console.log('OK')
+  } catch (e) {
+    console.error(e.message.slice(0, 300))
+    for (const [i, p] of pages.entries()) {
+      console.log(await info(p))
+      await cap(p, 'error' + i)
+    }
+    process.exitCode = 1
+  } finally {
+    await b.close()
+  }
+})()

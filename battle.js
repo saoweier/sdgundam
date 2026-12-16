@@ -1,3 +1,4 @@
+import { rules } from './room-rules.js'
 import { castUltimate, ultimateSpec, ultNames } from './ultimate.js'
 import { chaseCamera, pilotFade, turnAssist } from './follow.js'
 import {
@@ -40,6 +41,7 @@ function inside(p, b, r = 0) {
   return Math.abs(p.x - b.x) < b.w / 2 + r && Math.abs(p.z - b.z) < b.d / 2 + r
 }
 export function battle({
+  arena,
   models,
   loadOther,
   opponent,
@@ -54,6 +56,7 @@ export function battle({
   exit,
   finish,
 }) {
+  const net = arena?.net
   const { scene } = world
   // Five times as much terrain per unit height. Keep the combat simulation
   // in its existing units to avoid rounding errors on small rigs.
@@ -133,7 +136,7 @@ export function battle({
     sx = 0,
     sy = 0,
     t = 0,
-    remaining = 90,
+    remaining = arena?.seconds ?? 90,
     noticeTime = 0,
     shake = 0,
     flash = 0,
@@ -300,11 +303,11 @@ export function battle({
   if (kinds) {
     slots.forEach((b, i) => {
       paintSlot(b, i)
-      on(b,'pointerdown',e=>{
-        if(e.pointerType==='touch' && !state.paused && !state.waiting) equip(i)
+      on(b, 'pointerdown', (e) => {
+        if (e.pointerType === 'touch' && !state.paused && !state.waiting) equip(i)
       })
-      on(b, 'click', e => {
-        if (!state.paused && !state.waiting && e.pointerType!=='touch') equip(i)
+      on(b, 'click', (e) => {
+        if (!state.paused && !state.waiting && e.pointerType !== 'touch') equip(i)
       })
     })
     equip(kinds[1] ? 1 : kinds.findIndex(Boolean))
@@ -461,6 +464,7 @@ export function battle({
         if (bot.hp <= 0) return
         if (n === count) stagger(bot, downThreshold)
         else {
+          transmit('pulse')
           bot.stun = bot.lockTime = 0.205
           bot.striking = bot.dash = bot.vy = 0
           bot.speed.set(0, 0, 0)
@@ -492,6 +496,8 @@ export function battle({
     scene.background = baseSky
     me.shade.visible = bot.shade.visible = true
     zone.visible = !!alert
+    if (watching) bot.model.finisher.reset()
+    watching = false
     finisher.reset()
     cut.hidden = true
     $('#hud').classList.remove('directing')
@@ -517,6 +523,7 @@ export function battle({
     me.model.reset()
     clearFx()
     clean()
+    if (!watching) transmit('movie')
     movie = { hit, time: 0, react: 0, lastHit: -1 }
     stage.visible = false
     scene.background = new T.Color(0x03091c)
@@ -524,43 +531,55 @@ export function battle({
     me.shade.visible = bot.shade.visible = zone.visible = false
     cut.hidden = false
     $('#hud').classList.add('directing')
-    $('#cut strong').textContent = me.u.name + '  /  必杀'
+    $('#cut strong').textContent = (watching ? bot : me).u.name + '  /  必杀'
   }
   function direct(dt) {
+    const actor = watching ? bot : me,
+      victim = watching ? me : bot
+    const finisher = actor.model.finisher
     const duration = finisher.duration || 2.1
     movie.time = Math.min(duration, movie.time + dt)
     const { stage, f } = finisher.duration
-      ? me.model.perform(movie.time)
+      ? actor.model.perform(movie.time)
       : { stage: { index: 0, key: 'fallback', end: duration }, f: movie.time }
     const last = Math.max(0, finisher.stages.length - 1)
-    const aim = center(bot)
-    shotCamera(camera, center(me), aim, stage.index, last, f / stage.end, me.size, bot.size)
+    const aim = center(victim)
+    shotCamera(camera, center(actor), aim, stage.index, last, f / stage.end, actor.size, victim.size)
     localFx.update(dt)
     movie.react += dt
     if (!finisher.duration) {
-      me.model.advance(movie.time, dt, { x: 0, z: 0, ground: true, shot: movie.time < dt * 2, trigger: true })
+      actor.model.advance(movie.time, dt, {
+        x: 0,
+        z: 0,
+        ground: true,
+        shot: movie.time < dt * 2,
+        trigger: true,
+      })
       if (movie.time >= 0.4 && movie.time < 1.7) {
-        beam(center(me), aim, 0x75ecff, 0.25)
-        bot.model.react?.(movie.time - 0.4)
+        beam(center(actor), aim, 0x75ecff, 0.25)
+        victim.model.react?.(movie.time - 0.4)
       }
     } else
       finisher.draw(stage, f, camera, sample, scene, aim, (profile) => {
         if (movie.time - movie.lastHit < 0.075) return
         movie.lastHit = movie.time
         movie.react = 0
-        localFx.push(impact(scene, profile, aim, bot.size * (stage.index === last ? 1.18 : 0.72)))
+        localFx.push(impact(scene, profile, aim, victim.size * (stage.index === last ? 1.18 : 0.72)))
         sample(profile.impact, 0.064)
       })
-    if (movie.lastHit >= 0) bot.model.react?.(movie.react)
+    if (movie.lastHit >= 0) victim.model.react?.(movie.react)
     const n = stage.index + 1
-    const label = me.model.asset.id === 'fszy1' ? ['起手', '连射', '展开', '蓄力', '齐射'][stage.index] : null
+    const label =
+      actor.model.asset.id === 'fszy1' ? ['起手', '连射', '展开', '蓄力', '齐射'][stage.index] : null
     $('#cut span').textContent =
       (label || '连段') + '　' + String(n).padStart(2, '0') + ' / ' + String(last + 1).padStart(2, '0')
-    $('#cut i').style.width = (100 * movie.time) / finisher.duration + '%'
+    $('#cut i').style.width = (100 * movie.time) / duration + '%'
     $('#field').dataset.stage = stage.key
     $('#field').dataset.sources = String(finisher.emitters())
     actions.clear()
     if (movie.time >= duration) {
+      if (watching) return
+      transmit('cutEnd')
       const hit = movie.hit
       endMovie()
       localFx.push(impact(scene, me.model.asset.fx.melee, aim, 2.25 * bot.size))
@@ -649,7 +668,165 @@ export function battle({
     shots = []
   }
   const tilt = new Map()
+  // In friend matches each player simulates their own inputs and hit tests.
+  // The host advances the clock, stocks and rounds. Old packets expire on respawn.
+  let round = 0,
+    remotePose = null,
+    nextPose = 0,
+    watching = false,
+    remoteAlt = false
+  const remoteBase = { model: bot.model, unit: bot.base }
+  const remoteHome = net && !net.host
+  const modeRules = rules(arena?.mode, arena?.seconds, me.base.card?.rank, bot.base.card?.rank)
+  $('#score small').textContent = modeRules.label
+  $('#field').dataset.match = net ? 'peer' : arena ? 'cpu' : 'quick'
+  const transmit = (type, data = {}) => net?.send({ type, round, ...data })
+  function mirrorForm(next) {
+    if (!net || remoteAlt === next || !opponent?.alt) return
+    const rig = next ? opponent.alt : remoteBase
+    const old = bot.model.root
+    old.removeFromParent()
+    bot.model = rig.model
+    bot.model.root.position.copy(old.position)
+    bot.model.root.rotation.copy(old.rotation)
+    bot.model.root.visible = true
+    bot.model.reset()
+    bot.p = bot.model.root.position
+    bot.u = { ...rig.unit, hp: bot.u.hp }
+    bot.size = next ? clamp(bot.model.rawHeight * 0.1, 1.05, 2.55) / 3.77 : bot.model.combatScale
+    bot.model.root.scale.setScalar(bot.size)
+    bot.rack = createRack(bot.u.card)
+    bot.lastHP = null
+    refresh(bot, true)
+    scene.add(bot.model.root)
+    contact = (me.size + bot.size) * 0.5
+    remoteAlt = next
+  }
+  const safeVec = (v) =>
+    Array.isArray(v) && v.length === 3 && v.every((n) => Number.isFinite(n) && Math.abs(n) < 5000)
+  function incoming(d) {
+    if (!d || done || disposed || d.round !== round) return
+    if (d.type === 'clock' && remoteHome && Number.isFinite(d.left)) {
+      remaining = clamp(d.left, 0, modeRules.seconds)
+      return
+    }
+    if (d.type === 'result' && remoteHome && [d.blue, d.red, d.result].every(Number.isFinite)) {
+      blue = d.red
+      red = d.blue
+      hud()
+      conclude(-d.result)
+      return
+    }
+    if (d.type === 'respawn' && remoteHome && [d.blue, d.red, d.mine, d.rival].every(Number.isFinite)) {
+      blue = d.red
+      red = d.blue
+      respawn = 0
+      round++
+      reset()
+      me.hp = clamp(d.rival, 1, me.u.hp)
+      bot.hp = clamp(d.mine, 1, bot.u.hp)
+      refresh(me)
+      refresh(bot)
+      return
+    }
+    if (d.type === 'ko' && remoteHome && [d.blue, d.red].every(Number.isFinite)) {
+      blue = d.red
+      red = d.blue
+      respawn = 2
+      clean()
+      clearFx()
+      say('重新出击', 1)
+      return
+    }
+    if (respawn > 0) return
+    if (
+      d.type === 'pose' &&
+      safeVec(d.pos) &&
+      safeVec(d.vel) &&
+      Number.isFinite(d.sp) &&
+      Number.isFinite(d.angle)
+    ) {
+      remotePose = d
+      mirrorForm(!!d.alt)
+      bot.sp = clamp(d.sp, 0, 100)
+      bot.stealth = d.hide ? 0.2 : 0
+      if (!bot.down && !movie && d.safe) bot.protected = Math.max(bot.protected, 0.15)
+      refresh(bot, true)
+    } else if (
+      d.type === 'shot' &&
+      [0, 1, 2].includes(d.slot) &&
+      safeVec(d.aim) &&
+      !movie &&
+      bot.u.card?.gear[d.slot]
+    ) {
+      bot.action.shot = bot.action.trigger = true
+      bot.action.special = d.slot === 2
+      launch(bot, me, 0, d.slot === 2, d.slot, V(...d.aim), !!d.guided)
+    } else if (d.type === 'swing' && [0, 1, 2].includes(d.slot) && bot.rack[d.slot].melee) {
+      startSwing(bot, me, d.slot)
+    } else if (d.type === 'movie' && !movie && bot.model.finisher) {
+      watching = true
+      beginMovie(0)
+    } else if (d.type === 'cutEnd' && watching) {
+      endMovie()
+    } else if (d.type === 'hit' && Number.isFinite(d.n) && d.n > 0 && !movie) {
+      hurt(me, clamp(Math.round(d.n), 1, 15000), !!d.sp, true)
+    } else if (d.type === 'stop' && Number.isFinite(d.points)) {
+      stagger(me, clamp(d.points, 0, 1000), !!d.blade)
+    } else if (d.type === 'pulse') {
+      me.stun = me.lockTime = 0.205
+      me.speed.set(0, 0, 0)
+      beam(center(bot), center(me), 0x60eaff, 0.28)
+    } else if (d.type === 'repair' && bot.rack[2].utility === '修理') {
+      bot.hp = Math.min(bot.u.hp, bot.hp + Math.round(bot.u.hp * 0.22))
+      refresh(bot)
+    }
+  }
+  function moveRival(dt) {
+    const d = remotePose
+    if (!d) return
+    const position = V(...d.pos)
+    position.x = clamp(position.x, -bounds[0], bounds[0])
+    position.z = clamp(position.z, -bounds[1], bounds[1])
+    const floor = groundAt(position.x, position.z)
+    position.y = clamp(position.y, floor, Math.max(14, floor + 4, groundAt(spawnX, spawnZ) + 14))
+    bot.p.lerp(position, 1 - Math.exp(-32 * dt))
+    bot.speed.set(...d.vel)
+    bot.powered = bot.action.boosting = !!d.boost
+    bot.lift = bot.action.lift = !!d.lift
+    bot.vy = d.vel[1]
+    bot.ground = !!d.ground
+    bot.action.x = clamp(d.vel[0] / 8, -1, 1)
+    bot.action.z = clamp(d.vel[2] / 8, -1, 1)
+    bot.shade.position.set(bot.p.x, floor + 0.043, bot.p.z)
+    for (const k of ['down', 'stun', 'protected', 'recover', 'striking']) bot[k] = Math.max(0, bot[k] - dt)
+    if (!bot.recover) bot.stagger = 0
+  }
+  function sendPose() {
+    if (!net || t < nextPose) return
+    nextPose = t + 0.045
+    transmit('pose', {
+      pos: me.p.toArray(),
+      vel: [me.speed.x, me.vy, me.speed.z],
+      angle: me.model.root.rotation.y,
+      ground: me.ground,
+      boost: me.powered,
+      lift: me.lift,
+      sp: me.sp,
+      alt,
+      hide: !!me.stealth,
+      safe: !!me.protected,
+    })
+    if (net.host) transmit('clock', { left: remaining })
+  }
+  if (net) net.receive = incoming
+
   function reset() {
+    remotePose = null
+    nextPose = 0
+    mirrorForm(false)
+    if (movie) endMovie()
+
     stopCast('reset')
     castResult = ''
     pulseHits = 0
@@ -687,11 +864,14 @@ export function battle({
       delete $('#field').dataset[key]
     for (let a of [me, bot]) {
       const base = a.base
-      const lastLife = (a === me ? red : blue) === 2
+      const losses = a === me ? red : blue
+      const lives = a === me ? modeRules.mine : modeRules.theirs
+      const lastLife = !!lives && losses === lives.length - 1
+      const previous = modeRules.survival && a.hp > 0 ? a.hp : 0
       a.u.hp = Math.round(base.hp * (lastLife && base.card?.passives.some((s) => s.id === 70020) ? 1.18 : 1))
       Object.assign(a, {
         phaseLock: 0,
-        hp: a.u.hp,
+        hp: previous || Math.round(a.u.hp * (lives?.[losses] ?? 1)),
         striking: 0,
         auxWait: 0,
         rack: createRack(a.u.card),
@@ -730,7 +910,7 @@ export function battle({
       if (!a.model.asset) a.rack[1].delay = a.u.rate
       a.litSkills = []
       refresh(a, true)
-      a.p.set(spawnX, 0, spawnZ + (a === me ? 10 : -10))
+      a.p.set(spawnX, 0, spawnZ + ((a === me) !== !!remoteHome ? 10 : -10))
       a.p.y = groundAt(a.p.x, a.p.z)
       a.model.reset()
       a.model.root.visible = a.shade.visible = true
@@ -738,10 +918,20 @@ export function battle({
     cycle = 1.68
     alert = null
     zone.visible = false
-    yaw = pitch = 0
+    pitch = 0
+    yaw = remoteHome ? Math.PI : 0
     zoom = 0
-    forward.set(0, 0, -1)
-    say(blue ? '避开红圈  ·  伺机反击' : me.u.card ? '' : '长按推进加速  ·  按住跳跃升空', 1.65)
+    forward.set(0, 0, remoteHome ? 1 : -1)
+    say(
+      arena
+        ? modeRules.label
+        : blue
+          ? '避开红圈  ·  伺机反击'
+          : me.u.card
+            ? ''
+            : '长按推进加速  ·  按住跳跃升空',
+      1.65,
+    )
   }
   reset()
   function clean() {
@@ -774,6 +964,8 @@ export function battle({
       stopCast('exit')
       endMovie()
       fade.restore()
+      if (net) net.receive = null
+      mirrorForm(false)
       disposed = true
       activeFX.forEach((f) => f.dispose())
       for (const obj of [...stage.children]) scene.add(obj)
@@ -813,14 +1005,16 @@ export function battle({
     },
   }
   function pause() {
-    if (state.waiting || state.paused || done) return
-    state.paused = true
+    if (state.waiting || state.paused || done || $('#modal').open) return
+    state.paused = !net
     silence()
     clean()
     popup(
       'PAUSED',
-      '对战暂停',
-      '<p>先得 3 分获胜。用左摇杆或 WASD 移动，按住射击或 J 连射。长按推进或 Shift 持续加速，按住跳跃或空格升空。按住推进向上或向下滑可改变高度，电脑按 C 下降。共用蓝条，落地恢复。退出本局不会记录战报。</p>',
+      net ? '联机对战仍在进行' : '对战暂停',
+      arena
+        ? '<p>' + modeRules.label + ' · 返回房间将结束当前对局。</p>'
+        : '<p>先得 3 分获胜。用左摇杆或 WASD 移动，按住射击或 J 连射。长按推进或 Shift 持续加速，按住跳跃或空格升空。按住推进向上或向下滑可改变高度，电脑按 C 下降。共用蓝条，落地恢复。退出本局不会记录战报。</p>',
       [
         [
           '继续对战',
@@ -834,7 +1028,10 @@ export function battle({
   }
   on($('#pause'), 'click', pause)
   on(document, 'visibilitychange', () => {
-    if (document.hidden) pause()
+    if (document.hidden) {
+      if (net) clean()
+      else pause()
+    }
   })
   on(window, 'blur', () => {
     if (!document.hidden) clean()
@@ -851,7 +1048,7 @@ export function battle({
     Space: 'jump',
   }
   on(window, 'keydown', (e) => {
-    if (state.waiting || state.paused || done) return
+    if (state.waiting || state.paused || done || $('#modal').open) return
     if (e.code === 'Escape') {
       e.preventDefault()
       pause()
@@ -1084,6 +1281,7 @@ export function battle({
     a.strikeSlot = slot
     a.action.blade = slot
     a.action.punch = true
+    if (a === me) transmit('swing', { slot })
     return shape
   }
   function strike(a, target, dt, dist, wall) {
@@ -1130,6 +1328,7 @@ export function battle({
   }
   function stagger(a, points, melee = false) {
     if (!a.hp || a.protected) return
+    if (a === bot) transmit('stop', { points, blade: melee })
     if (applyStagger(a, points)) {
       a.down = 1.6
       a.protected = 2.2
@@ -1153,11 +1352,12 @@ export function battle({
       attacker.heldFire = false
     }
   }
-  function hurt(a, n, grantAttacker = true) {
-    if (a.protected || a.hp <= 0 || n <= 0) return
+  function hurt(a, n, grantAttacker = true, received = false) {
+    if ((!received && a.protected) || a.hp <= 0 || n <= 0) return
     let actual = Math.min(a.hp, n)
     a.action.hit = true
     a.hp -= actual
+    if (a === bot) transmit('hit', { n: actual, sp: grantAttacker })
     record[a === bot ? 'damage' : 'taken'] += actual
 
     const attacker = a === bot ? me : bot
@@ -1217,7 +1417,9 @@ export function battle({
       a.dir.subVectors(bot.p, me.p).setY(0).normalize()
     } else if (sprint && v.lengthSq() > 0.01) a.dir.copy(v).normalize()
     else if (sprint && a.dash <= 0) a.dir.copy(forward)
-    const burn = (sprint && a.dash <= 0 && !a.mods.free ? 24 : 0) + (a.lift && !a.mods.freeLift ? 18 : 0)
+    const burn =
+      (sprint && a.dash <= 0 && !a.mods.free ? a.u.card?.burn || 24 : 0) +
+      (a.lift && !a.mods.freeLift ? 18 : 0)
     if (burn > 0 && !a.surge) {
       a.en = Math.max(0, a.en - burn * dt)
       a.charge = 0.32
@@ -1278,7 +1480,8 @@ export function battle({
     if (a.ground) {
       a.p.y = floor
       a.vy = 0
-      if (a.charge <= 0 && !burn) a.en = Math.min(a.cap, a.en + 32 * dt * a.mods.charge)
+      if (a.charge <= 0 && !burn)
+        a.en = Math.min(a.cap, a.en + (a.u.card?.recovery || 32) * dt * a.mods.charge)
     }
     tickRack(a, dt)
     for (const k of [
@@ -1324,7 +1527,7 @@ export function battle({
         : target.protected || a.down
           ? a.model.root.rotation.y
           : Math.atan2(d.x, d.z)
-    a.model.root.rotation.y = heading
+    a.model.root.rotation.y = a === bot && remotePose && !a.striking ? remotePose.angle : heading
     a.model.advance(t, dt, {
       ...input,
       down: a.down,
@@ -1340,7 +1543,15 @@ export function battle({
   }
   // One gameplay projectile can have several visual sources. Multiple emitters
   // share a single damage event, and never multiply the recorded hit count.
-  function launch(a, target, damage, big = false, slot = big ? 2 : 1) {
+  function launch(
+    a,
+    target,
+    damage,
+    big = false,
+    slot = big ? 2 : 1,
+    remoteAim = null,
+    remoteGuided = false,
+  ) {
     const { profile: baseProfile, points } = a.model.discharge(big, slot)
     const spec = a.rack[slot]
     const profile = { ...baseProfile, size: a.size, radius: spec.radius }
@@ -1365,12 +1576,12 @@ export function battle({
     profile.shape = footprint(gun, profile.kind)
     profile.edge = gun?.extentB > 0 && gun.extentA > 0 ? gun.extentB / gun.extentA : 0.7
     const enemy = a === bot
-    const aim = enemy ? center(target) : muzzleTarget.clone()
-    if (enemy && target.mods.jam && !a.mods.radar && aim.distanceTo(a.p) > 8) {
+    const aim = remoteAim || (enemy ? center(target) : muzzleTarget.clone())
+    if (enemy && !net && target.mods.jam && !a.mods.radar && aim.distanceTo(a.p) > 8) {
       aim.addScaledVector(target.speed, -0.6)
     }
     const from = center(a)
-    if (enemy && !target.mods.jam) {
+    if (enemy && !net && !target.mods.jam) {
       // NPCs react to the previous position. Neither side predicts future movement.
       aim.addScaledVector(target.speed, -0.045)
     }
@@ -1400,9 +1611,13 @@ export function battle({
             : enemy
               ? 4.2
               : 11.5
-    const speed =
-      spec.shellSpeed ||
-      (enemy ? 25 : profile.kind === 'shell' ? 45 : profile.rapid ? 103 : profile.big ? 160 : 175)
+    const speed = spec.path.speed || 45
+    const guided = spec.path.guided && (enemy ? (net ? remoteGuided : !target.mods.jam) : assisting)
+    if (!enemy) {
+      transmit('shot', { slot, aim: aim.toArray(), guided })
+      $('#field').dataset.velocity = String(speed)
+      $('#field').dataset.path = spec.path.arc ? 'arc' : guided ? 'guided' : 'straight'
+    }
     if (!sample(profile.sound, enemy ? 0.074 : big ? 0.21 : 0.155)) beep(enemy ? 414 : 722, 0.07, 135, 0.026)
     for (const [j, [x, y]] of offsets.entries()) {
       const source = points[0].clone()
@@ -1448,6 +1663,8 @@ export function battle({
         length,
         big,
         enemy,
+        guided,
+        arc: spec.path.arc,
         travel: 0,
         limit: gun?.range ? (gun.range / 100) * a.mods.range : a.reach,
         fade: 0,
@@ -1480,7 +1697,7 @@ export function battle({
     const direct = contact === 'unit' ? s.target : null
     let total = 0,
       scale = 0
-    if (respawn <= 0)
+    if (respawn <= 0 && !(net && s.enemy))
       for (const unit of combatants) {
         if (unit === s.attacker) continue
         const factor = damageScale(pos, radius, unit, unit === direct, blocked, s.profile.edge)
@@ -1558,7 +1775,16 @@ export function battle({
         // Sweep the complete step, including frames that cross a whole target.
         const to = Math.min(s.limit, s.travel + (s.first ? Math.min(dt, 0.012) : dt) * s.speed)
         s.first = false
-        const next = s.source.clone().addScaledVector(s.dir, to)
+        if (s.guided && s.travel > 1.5 && !s.target.protected && !s.target.stealth && !s.target.mods.jam) {
+          const wanted = center(s.target).sub(s.current).normalize()
+          if (s.dir.dot(wanted) > 0.65) s.dir.lerp(wanted, Math.min(1, dt * 2.2)).normalize()
+        }
+        const next = s.current.clone().addScaledVector(s.dir, to - s.travel)
+        if (s.arc) {
+          const span = Math.min(s.limit, s.aim.distanceTo(s.source))
+          const lift = (v) => (4.9 * v * (span - v)) / (s.speed * s.speed)
+          next.y += lift(to) - lift(s.travel)
+        }
         const fraction =
           respawn <= 0 && !s.target.protected && s.target.hp > 0
             ? sweep(s.current, next, s.target, s.profile.shape)
@@ -1597,6 +1823,8 @@ export function battle({
           .clone()
           .addScaledVector(s.dir, tail)
           .addScaledVector(diff, Math.max(0, 1 - tail / dist))
+        if (s.arc || s.guided)
+          base.copy(s.current).addScaledVector(s.dir, -Math.min(s.travel, s.length * alpha))
         const tip = s.current.clone().addScaledVector(diff, Math.max(0, 1 - s.travel / dist))
         s.trails[j].draw(base, tip, camera.position, alpha)
       }
@@ -1651,6 +1879,7 @@ export function battle({
         spend(me.rack[2], me.mods.rate)
         me.cd = 0.45
         if (utility === '修理') {
+          transmit('repair')
           me.hp = Math.min(me.u.hp, me.hp + Math.round(me.u.hp * 0.22))
           refresh(me)
         }
@@ -1704,41 +1933,46 @@ export function battle({
       me.windup = null
       if (!sample(me.model.asset?.fx.sound('atk01_stay01'), 0.15)) beep(660, 0.14, 117)
     }
-    let wasBlocked = blocked(center(me), center(bot)),
-      side = Math.sin(t * 1.34) > 0.1 ? -1 : 1
-    let ai = dir
-      .clone()
-      .multiplyScalar(
-        len > (bot.u.card?.gear[1]?.type === 1 ? 3.5 * contact : 15) || wasBlocked
-          ? -0.56
-          : len < 8
-            ? 0.48
-            : 0,
-      )
-      .addScaledVector(right, 0.39 * side)
-    if (!bot.stun && (wasBlocked || (bot.hp < bot.u.hp * 0.48 && len < 12)) && bot.jumpCD <= 0) {
-      jump(bot)
-      bot.jumpCD = 3.6
+    if (!net) {
+      let wasBlocked = blocked(center(me), center(bot)),
+        side = Math.sin(t * 1.34) > 0.1 ? -1 : 1
+      let ai = dir
+        .clone()
+        .multiplyScalar(
+          len > (bot.u.card?.gear[1]?.type === 1 ? 3.5 * contact : 15) || wasBlocked
+            ? -0.56
+            : len < 8
+              ? 0.48
+              : 0,
+        )
+        .addScaledVector(right, 0.39 * side)
+      if (!bot.stun && (wasBlocked || (bot.hp < bot.u.hp * 0.48 && len < 12)) && bot.jumpCD <= 0) {
+        jump(bot)
+        bot.jumpCD = 3.6
+      }
+      if (
+        bot.model.asset &&
+        !bot.stun &&
+        !bot.striking &&
+        !me.protected &&
+        !wasBlocked &&
+        len > 9 &&
+        bot.ground &&
+        t > 2.5 &&
+        bot.evade <= 0
+      ) {
+        dash(bot, right.clone().multiplyScalar(side))
+        bot.evade = 3.4
+      }
+      if (bot.dash > 0) ai.copy(bot.dir)
+      if (bot.stun > 0 || bot.striking > 0) ai.set(0, 0, 0)
+      step(me, v, dt, !casting && boost, casting ? 0 : vertical)
+      step(bot, ai, dt)
+      hazard(dt)
+    } else {
+      step(me, v, dt, !casting && boost, casting ? 0 : vertical)
+      moveRival(dt)
     }
-    if (
-      bot.model.asset &&
-      !bot.stun &&
-      !bot.striking &&
-      !me.protected &&
-      !wasBlocked &&
-      len > 9 &&
-      bot.ground &&
-      t > 2.5 &&
-      bot.evade <= 0
-    ) {
-      dash(bot, right.clone().multiplyScalar(side))
-      bot.evade = 3.4
-    }
-    if (bot.dash > 0) ai.copy(bot.dir)
-    if (bot.stun > 0 || bot.striking > 0) ai.set(0, 0, 0)
-    step(me, v, dt, !casting && boost, casting ? 0 : vertical)
-    step(bot, ai, dt)
-    hazard(dt)
     if (me.hp <= 0) return
     let p = center(me),
       q = center(bot),
@@ -1746,6 +1980,7 @@ export function battle({
       wall = blocked(p, q)
     const botBlade = bot.u.card?.gear[1]?.type === 1
     if (
+      !net &&
       bot.model.asset &&
       bot.rack[0].melee &&
       !bot.stun &&
@@ -1760,7 +1995,7 @@ export function battle({
       bot.cd = 0.85 / bot.mods.rate
     }
     strike(me, bot, dt, dist, wall)
-    strike(bot, me, dt, dist, wall)
+    if (!net) strike(bot, me, dt, dist, wall)
     if (me.stun) actions.clear()
     if (actions.has('ult') && !bot.protected && bot.hp > 0) {
       if (me.sp < 100) say(finisher?.duration ? '必杀能量不足' : '爆发能量不足')
@@ -1844,6 +2079,7 @@ export function battle({
       }
     }
     const botFires =
+      !net &&
       !me.stealth &&
       ready(bot.rack[1]) &&
       !me.protected &&
@@ -1853,9 +2089,10 @@ export function battle({
       bot.stun <= 0 &&
       bot.hp > 0 &&
       dist <= bot.reach
-    bot.action.shot = botFires
-    bot.action.trigger = !me.protected && !botBlade && !bot.stun && !wall && bot.cd < 0.22
+    if (!net) bot.action.shot = botFires
+    if (!net) bot.action.trigger = !me.protected && !botBlade && !bot.stun && !wall && bot.cd < 0.22
     animateUnit(bot, me, dt)
+    sendPose()
     if (botFires) {
       spend(bot.rack[1], bot.mods.rate)
       bot.cd = (bot.i === 2 ? 1.06 : 0.62) / bot.mods.rate / bot.mods.reload[1]
@@ -1909,6 +2146,8 @@ export function battle({
     const freeAim = !!kinds && !melee
     const eligible =
       !bot.protected &&
+      (!bot.stealth || me.mods.radar) &&
+      bot.hp > 0 &&
       !me.stun &&
       distance <= (me.u.lockRange || 38) * me.mods.range &&
       (!bot.mods.jam || me.mods.radar) &&
@@ -1919,7 +2158,7 @@ export function battle({
       pitch *= Math.exp(-dt * 8)
     }
     forward.set(Math.sin(yaw), 0, -Math.cos(yaw))
-    if (t === 0) me.model.root.rotation.y = Math.PI
+    if (t === 0) me.model.root.rotation.y = remoteHome ? 0 : Math.PI
     const flightView = me.model.asset ? (me.powered ? 1 : !me.ground ? 0.65 : 0) : 0
     zoom += (flightView - zoom) * (1 - Math.exp(-dt * 7))
     // At altitude look over the backpack towards the opponent; otherwise
@@ -2002,10 +2241,10 @@ export function battle({
     }
     const outside = screen.z > 1 || Math.abs(screen.x) > 1 || Math.abs(screen.y) > 1
     const guide = $('#bearing')
-    guide.hidden = !freeAim || !outside || !!bot.protected || respawn > 0
+    guide.hidden = !freeAim || (!!bot.stealth && !me.mods.radar) || !outside || !!bot.protected || respawn > 0
     guide.textContent = spanAngle(angle) > 0 ? '敌机　›' : '‹　敌机'
     guide.style.left = spanAngle(angle) > 0 ? '91%' : '9%'
-    ui.target.hidden = !!bot.protected || respawn > 0 || outside
+    ui.target.hidden = !!bot.protected || (!!bot.stealth && !me.mods.radar) || respawn > 0 || outside
     ui.target.classList.toggle('unlocked', freeAim && !assisting)
     ui.target.style.left = clamp(50 + screen.x * 50, 12, 88) + '%'
     ui.target.style.top = clamp(50 - screen.y * 50, 16, 82) + '%'
@@ -2015,8 +2254,10 @@ export function battle({
       q = center(bot),
       dist = p.distanceTo(q)
     ui.time.textContent = time(Math.ceil(remaining))
-    ui.blue.textContent = blue
-    ui.red.textContent = red
+    const score = modeRules.score(blue, red)
+    ui.blue.textContent = score[0]
+    ui.red.textContent = score[1]
+    $('#field').dataset.mode = modeRules.mode
     ui.hp.textContent = me.u.name + '　' + me.hp + ' / ' + me.u.hp
     ui.health.style.width = (me.hp / me.u.hp) * 100 + '%'
     const ratio = me.en / me.cap
@@ -2136,7 +2377,7 @@ export function battle({
           ? '硬直 ' + bot.stun.toFixed(1) + ' s'
           : blocked(p, q)
             ? '掩体遮挡'
-            : dist > me.reach
+            : dist > (me.u.card?.gear[weapon]?.range / 100 || me.u.reach) * me.mods.range
               ? '超出射程'
               : Math.round(dist) + ' m'
     if (kinds) {
@@ -2193,9 +2434,13 @@ export function battle({
       flash = Math.max(0, flash - dt * 3)
       shake = Math.max(0, shake - dt * 0.68)
       if (respawn > 0) {
-        respawn -= dt
+        if (!remoteHome) respawn -= dt
         actions.clear()
-        if (respawn <= 0) reset()
+        if (respawn <= 0) {
+          reset()
+          transmit('respawn', { blue, red, mine: me.hp, rival: bot.hp })
+          round++
+        }
       } else {
         attack(dt)
         updateCast(dt)
@@ -2209,10 +2454,11 @@ export function battle({
       }
     }
     effects(dt)
-    if (respawn <= 0 && (!me.hp || !bot.hp)) {
+    if (!remoteHome && respawn <= 0 && (!me.hp || !bot.hp)) {
       let a = !bot.hp ? bot : me
-      if (!bot.hp) blue++
-      if (!me.hp) red++
+      if (!bot.hp) blue += modeRules.kill
+      if (!me.hp) red += modeRules.loss
+      transmit('ko', { blue, red })
       zone.visible = false
       alert = null
       a.model.root.visible = a.shade.visible = false
@@ -2222,24 +2468,32 @@ export function battle({
         sample(a.model.asset.fx.sound('knockdown'), 0.16)
       }
       beep(220, 0.43, 34, 0.2)
-      say(!bot.hp ? '击破  +1' : '机体受损  ·  重新出击', 1.4)
+      say(!bot.hp ? '击破  +' + modeRules.kill : '机体受损  ·  重新出击', 1.4)
       stopCast('cancel')
       respawn = 1.4
     }
     for (const effect of activeFX) effect.update(t, dt, respawn > 0)
     follow(dt)
     hud()
-    if (blue >= 3 || red >= 3 || (remaining <= 0 && !casting)) {
-      done = state.paused = true
-      clean()
-      finish({
-        ...record,
-        date: new Date().toLocaleString('sv-SE'),
-        score: blue + ' : ' + red,
-        result: blue === red ? '平局' : blue > red ? '胜利' : '战败',
-        seconds: Math.ceil(90 - remaining),
-      })
+    if (!remoteHome && (modeRules.end(blue, red) || (remaining <= 0 && !casting))) {
+      const result = modeRules.outcome(blue, red, me.hp / me.u.hp, bot.hp / bot.u.hp)
+      transmit('result', { blue, red, result })
+      conclude(result)
     }
+  }
+  function conclude(result) {
+    if (done) return
+    if (net && $('#modal').open) $('#modal').close()
+    const [us, them] = modeRules.score(blue, red)
+    done = state.paused = true
+    clean()
+    finish({
+      ...record,
+      date: new Date().toLocaleString('sv-SE'),
+      score: us + ' : ' + them,
+      result: Math.abs(result) < 0.00001 ? '平局' : result > 0 ? '胜利' : '战败',
+      seconds: Math.ceil(modeRules.seconds - remaining),
+    })
   }
   follow(0.1)
   hud()

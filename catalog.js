@@ -1,5 +1,5 @@
 import { family } from './collision.js'
-import { blastRadius, shellSpeed } from './ordnance.js'
+import { blastRadius, trajectory } from './ordnance.js'
 // The custom catalog stores records in 256-byte tiles. Recover the blank
 // tile from padding in the unit table, then validate all three schemas.
 const decoder = new TextDecoder('utf-16le')
@@ -157,7 +157,7 @@ export function tune(card, defaults) {
     role: (card.rank || 'MS') + ' 级',
     desc: card.title,
     speed: clip(card.mobility / 8, 7, 12.5),
-    boost: Math.round(clip(100 + ((card.boostStat || 45) - 45) * 0.65, 80, 135)),
+    boost: card.capacity || Math.round(clip(100 + ((card.boostStat || 45) - 45) * 0.65, 80, 135)),
     thrust: clip((card.thrustStat || 20) / 20, 0.82, 1.18),
     response: clip((card.response || 55) / 55, 0.75, 1.3),
     lockRange: clip((card.lockRange || 3800) / 100, 8, 60),
@@ -272,7 +272,8 @@ export function weaponSpec(g, i) {
   const radius = i === 3 || ['scatter', 'pods'].includes(family(g)) ? 0 : blastRadius(g)
   return {
     radius,
-    shellSpeed: radius ? shellSpeed(g) : 0,
+    path: trajectory(g, family(g)),
+    shellSpeed: radius ? trajectory(g, family(g)).speed : 0,
     utility,
     melee,
     cap,

@@ -1,0 +1,371 @@
+import { connectDuel, newCode } from './duel-link.js'
+import { grade } from './reference.js'
+import { stock, points } from './room-rules.js'
+const $ = (s) => document.querySelector(s)
+const node = (tag, cls, txt) => {
+  const e = document.createElement(tag)
+  e.className = cls
+  e.textContent = txt
+  return e
+}
+const modes = { points: '积分战', stock: '生存战', duel: '三分战' }
+const ranks = ['', 'S', 'A', 'B', 'C']
+export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
+  const panel = $('#lounge'),
+    hub = $('#hall'),
+    table = $('#arenaTable')
+  const main = $('#roomAction'),
+    log = $('#roomLog'),
+    settings = $('#rulesBar')
+  const ids = pack.pilots,
+    card = (id) => pack.catalog.get(id)
+  const valid = (id) => ids.includes(id) && !!card(id)
+  let conf = { map: mapIndex, mode: 'points', seconds: 180, rank: '' }
+  let me = own,
+    them = '',
+    role = '',
+    link = null,
+    paired = false,
+    busy = false,
+    ready = false,
+    otherReady = false,
+    active = false,
+    rev = 0,
+    instance = 0
+  let matchId = 0,
+    handle = null,
+    dead = false
+  const send = (d) => link?.send(d)
+  const host = () => role === 'host',
+    solo = () => role === 'cpu'
+  const status = (s) => (log.textContent = s)
+  const eligible = (id) => valid(id) && (!conf.rank || card(id).rank === conf.rank)
+  const safeConfig = (c) =>
+    c &&
+    Number.isInteger(c.map) &&
+    !!maps[c.map] &&
+    Object.hasOwn(modes, c.mode) &&
+    [90, 180, 300].includes(c.seconds) &&
+    ranks.includes(c.rank)
+  function list(select, id, opposite) {
+    const choices = ids.filter(eligible)
+    if (!choices.includes(id)) id = choices.find((v) => v !== opposite) || choices[0]
+    select.replaceChildren(
+      ...choices.map(
+        (n) => new Option(grade(card(n)) + ' · ' + card(n).title + '  /  ' + n.toUpperCase(), n),
+      ),
+    )
+    select.value = id
+    return id
+  }
+  function seat(id, side, done, title) {
+    const e = $('#' + side + 'Seat')
+    const children = [
+      node('strong', 'sideState', done ? '已准备' : id ? '选择中' : '空位'),
+      node('small', 'sideTitle', title),
+    ]
+    if (id) {
+      const c = card(id)
+      const img = node('img', 'sidePortrait', '')
+      img.alt = ''
+      img.src = './portraits/' + id + '.webp'
+      children.push(
+        img,
+        node('b', 'sideRank', grade(c)),
+        node('h3', 'sideName', c.title),
+        node(
+          'span',
+          'sideMeta',
+          'HP ' +
+            c.hp +
+            '  /  ' +
+            (conf.mode === 'stock'
+              ? stock[c.rank].length + ' 次出击'
+              : conf.mode === 'points'
+                ? '击破 ' + points[c.rank] + ' 分'
+                : id.toUpperCase()),
+        ),
+      )
+    } else children.push(node('div', 'emptySeat', '等待对手'))
+    e.replaceChildren(...children)
+    e.classList.toggle('ready', !!done)
+  }
+  function render(rebuild = false) {
+    const guest = role === 'guest'
+    if (rebuild) {
+      for (const k of ['map', 'rank', 'mode', 'seconds']) settings.elements[k].value = String(conf[k])
+      me = list($('#selfPick'), me, them)
+      if (solo()) them = list($('#rivalPick'), them, me)
+    }
+    $('#rivalPick').hidden = !solo()
+    $('#invite').hidden = !host()
+    for (const e of settings.elements) e.disabled = guest || busy || ready
+    $('#selfPick').disabled = busy || ready || (guest && !paired)
+    $('#rivalPick').disabled = busy || ready
+    seat(me, 'self', ready, guest ? '红方  /  我方' : '蓝方  /  房主')
+    seat(
+      them,
+      'rival',
+      otherReady,
+      solo() ? '红方  /  训练电脑' : guest ? '蓝方  /  房主' : '红方  /  挑战者',
+    )
+    table.classList.toggle('asGuest', guest)
+    main.disabled = busy || !eligible(me) || (!solo() && (!paired || !eligible(them)))
+    main.textContent = busy
+      ? '装载中…'
+      : ready
+        ? solo() || (host() && otherReady)
+          ? '开始对战'
+          : '取消准备'
+        : '准备'
+    $('#roomRule').textContent =
+      conf.mode === 'points'
+        ? '击破得分   S 5  /  A 4  /  B 3  /  C 2'
+        : conf.mode === 'stock'
+          ? '出击次数   S 2  /  A 2  /  B 3  /  C 4'
+          : '先得 3 分获胜'
+  }
+  function sync() {
+    if (!paired) return
+    send(host() ? { t: 'config', rev, conf, id: me, ready } : { t: 'member', rev, id: me, ready })
+  }
+  function cancel() {
+    instance++
+    busy = false
+    ready = false
+    otherReady = solo()
+    handle?.dispose()
+    handle = null
+  }
+  function stop() {
+    link?.close()
+    link = null
+    paired = false
+    cancel()
+    active = false
+  }
+  function lobby(msg = '') {
+    stop()
+    role = ''
+    panel.classList.remove('tableOn')
+    hub.hidden = false
+    table.hidden = true
+    $('#loungeName').textContent = '对战大厅'
+    $('#hubLog').textContent = msg || '好友对战使用 PeerJS 建立点对点连接，仅向信任的朋友分享房号。'
+    if (!panel.open) panel.showModal()
+  }
+  function terminate(msg) {
+    if (dead) return
+    if (active) back()
+    lobby(msg)
+  }
+  function enter(type, code) {
+    stop()
+    role = type
+    rev = 0
+    matchId = 0
+    panel.classList.add('tableOn')
+    hub.hidden = true
+    table.hidden = false
+    conf = { map: mapIndex, mode: 'points', seconds: 180, rank: '' }
+    otherReady = solo()
+    them = solo() ? ids.find((n) => n !== me && card(n).rank === card(me).rank && card(n).gear[1]) : ''
+    $('#loungeName').textContent = solo() ? '练习房' : '好友房  ·  ' + code
+    status(solo() ? '选择机体和场地后准备' : '正在连接…')
+    render(true)
+    if (solo()) return
+    $('#invite').onclick = async () => {
+      const url = location.href.split('#')[0] + '#room=' + code
+      try {
+        await navigator.clipboard.writeText(url)
+        status('邀请链接已复制')
+      } catch {
+        status('分享房号 ' + code + ' 给好友')
+      }
+    }
+    link = connectDuel(code, host(), {
+      status,
+      connected() {
+        paired = true
+        status('已连接 · 双方准备后由房主开战')
+        if (host()) sync()
+      },
+      receive,
+      closed: terminate,
+    })
+  }
+  function receive(d) {
+    if (d.t === 'endMatch' && d.match === matchId) {
+      return returnToRoom('对方返回了房间')
+    }
+    if (active) {
+      if (d.t === 'game' && d.match === matchId) session.receive?.(d.event)
+      return
+    }
+    if (
+      d.t === 'config' &&
+      !host() &&
+      Number.isInteger(d.rev) &&
+      d.rev >= rev &&
+      safeConfig(d.conf) &&
+      valid(d.id)
+    ) {
+      const changed = rev !== d.rev || them !== d.id
+      if (changed) cancel()
+      conf = d.conf
+      rev = d.rev
+      them = d.id
+      otherReady = !!d.ready
+      render(changed)
+      if (changed) sync()
+    } else if (d.t === 'member' && host() && d.rev === rev && eligible(d.id)) {
+      if (them !== d.id) {
+        cancel()
+        them = d.id
+        sync()
+      }
+      otherReady = !!d.ready
+      if (ready) status(otherReady ? '双方就绪' : '等待对方准备')
+      render()
+    } else if (
+      d.t === 'play' &&
+      !host() &&
+      d.rev === rev &&
+      ready &&
+      otherReady &&
+      Number.isSafeInteger(d.match) &&
+      d.match > matchId
+    ) {
+      matchId = d.match
+      send({ t: 'ack', match: matchId })
+      launch()
+    } else if (d.t === 'ack' && host() && busy && d.match === matchId && ready && otherReady) launch()
+  }
+  let session
+  function launch() {
+    if (!handle || active) return
+    const rig = handle
+    handle = null
+    active = true
+    busy = false
+    panel.close()
+    session = solo() ? null : { host: host(), send: (event) => send({ t: 'game', event, match: matchId }) }
+    play(rig, {
+      ...conf,
+      net: session,
+      returnToRoom: () => {
+        send({ t: 'endMatch', match: matchId })
+        returnToRoom('已返回房间')
+      },
+    })
+  }
+  function returnToRoom(message) {
+    if (!active && !busy) return
+    if (active) back()
+    active = false
+    cancel()
+    sync()
+    render()
+    status(message)
+    if (!panel.open) panel.showModal()
+  }
+  function revise() {
+    if (busy || ready) return
+    if (role !== 'guest') {
+      for (const k of ['map', 'seconds']) conf[k] = +settings.elements[k].value
+      for (const k of ['mode', 'rank']) conf[k] = settings.elements[k].value
+      rev++
+    }
+    me = $('#selfPick').value
+    if (solo()) them = $('#rivalPick').value
+    cancel()
+    render(true)
+    sync()
+    status('设置已更新 · 请准备')
+  }
+  settings.onchange = $('#selfPick').onchange = $('#rivalPick').onchange = revise
+  settings.onsubmit = (e) => e.preventDefault()
+  settings.elements.map.replaceChildren(...maps.map((m, i) => new Option(m.name, i)))
+  main.onclick = async () => {
+    if (busy) return
+    if (ready) {
+      if (solo()) return launch()
+      if (host() && otherReady) {
+        busy = true
+        matchId++
+        render()
+        status('等待对方确认…')
+        send({ t: 'play', match: matchId, rev })
+        const cur = matchId
+        setTimeout(() => {
+          if (!active && busy && cur === matchId && !dead) {
+            busy = false
+            render()
+            status('确认超时，请重试')
+          }
+        }, 8000)
+      } else {
+        ready = false
+        handle?.dispose()
+        handle = null
+        sync()
+        render()
+        status('已取消准备')
+      }
+      return
+    }
+    const token = ++instance
+    busy = true
+    render()
+    status('正在装配双方机体与场地…')
+    try {
+      const next = await prepare(me, them, conf.map, solo())
+      if (token !== instance || dead) {
+        next.dispose()
+        return
+      }
+      handle = next
+      busy = false
+      ready = true
+      sync()
+      render()
+      status(
+        solo() ? '双方就绪' : host() ? (otherReady ? '双方就绪' : '等待对方准备') : '已准备，等待房主开始',
+      )
+    } catch (e) {
+      if (instance === token) {
+        busy = false
+        status('装配失败，请重试')
+        render()
+      }
+    }
+  }
+  $('#cpuRoom').onclick = () => enter('cpu')
+  $('#createRoom').onclick = () => enter('host', newCode())
+  $('#joinRoom').onclick = () => {
+    const code = $('#roomCode').value.trim()
+    if (!/^[0-9]{6}$/.test(code)) {
+      $('#hubLog').textContent = '请输入 6 位数字房号'
+      return
+    }
+    enter('guest', code)
+  }
+  $('#roomCode').value = location.hash.match(/^#room=(\d{6})$/)?.[1] || ''
+  $('#roomCode').onkeydown = (e) => {
+    if (e.key === 'Enter') $('#joinRoom').click()
+  }
+  function exit() {
+    if (role) return lobby()
+    dead = true
+    stop()
+    panel.close()
+    if (location.hash.startsWith('#room='))
+      history.replaceState(null, '', location.pathname + location.search)
+  }
+  panel.oncancel = (e) => {
+    e.preventDefault()
+    exit()
+  }
+  $('#exitHall').onclick = exit
+  lobby()
+}

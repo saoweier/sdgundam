@@ -3516,3 +3516,126 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
  #hud.localHUD #actions #transform.timed span {font-size:10px}
 }
 
+
+.libQuery {display:flex;gap:6px;min-width:0}
+#catalog #libRank {width:86px;flex:none}
+#catalog #filter {min-width:0;flex:1}
+#lounge {border:none;padding:0;color:#142e56;background:linear-gradient(128deg,#fff,#e9f1fc);width:min(840px,96vw);max-width:96vw;max-height:96dvh;overflow:auto;border-radius:14px;box-shadow:0 24px 100px #00174261}
+#lounge::backdrop {background:#031632a8;backdrop-filter:blur(6px)}
+#lounge button,#lounge select,#lounge input {font:inherit;font-weight:bold;min-width:0;border-radius:7px;padding:9px 13px}
+#lounge button {color:white;background:#1454dc;cursor:pointer}
+#lounge select,#lounge input {border:1px solid #b8cbee;background:white;color:#13336c;outline-color:#2469fe}
+#lounge button:disabled {opacity:.47;cursor:default}
+.hallHead {display:flex;align-items:center;gap:18px;border-bottom:1px solid #c7d7ec;background:white;padding:12px 4%}
+.hallHead b {font:italic 1000 17px Arial;letter-spacing:-1px}
+.hallHead em{color:#175aff}
+.hallHead h2 {margin:0;font-size:20px;color:#112c59}
+#lounge #exitHall {margin-left:auto;background:#e7efff;color:#204b9b}
+#hall,#arenaTable {padding:clamp(12px,3vh,26px) 4%}
+.hallModes,.joinLine,.versus,#rulesBar {display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#hall .hallModes button {position:relative;isolation:isolate;overflow:hidden;display:grid;text-align:left;gap:10px;padding:clamp(15px,4vh,34px) 7%;background:linear-gradient(120deg,#112957,#1254b2);border-radius:10px}
+#hall .hallModes #createRoom{background:linear-gradient(110deg,#164dee,#2394ef)}
+.hallModes button:after{content:"";position:absolute;width:35%;height:180%;top:-35%;right:-5%;transform:skew(-28deg);background:linear-gradient(90deg,#ffffff10 0 8%,transparent 8% 16%,#ffffff17 16% 24%,transparent 24% 32%,#ffffff25 32%);z-index:-1}
+#hall button:hover,#arenaTable button:hover{filter:brightness(1.1)}
+.hallModes small{letter-spacing:.12em;font:italic 800 11px Arial;color:#a8eeff}
+.hallModes strong {font-size:clamp(21px,3vw,34px);font-style:italic}
+.hallModes span,#hubLog {font-size:13px}
+.joinLine{grid-template-columns:1fr minmax(130px,28%);margin-top:16px}
+#hall #roomCode{font-size:18px;letter-spacing:.1em}
+#hall #joinRoom,#arenaTable #roomAction{background:linear-gradient(125deg,#ff8921,#f9540e)}
+#hubLog{margin:14px 0 0;color:#385887}
+#rulesBar {grid-template-columns:1fr 1.6fr 1fr 1fr;gap:8px}
+.versus {position:relative;margin:15px 0}
+.versus article{--side:#1153d8;--pale:#e7efff;display:flex;flex-direction:column;min-width:0;background:white;border:1px solid #cedbf2;border-top:4px solid var(--side);border-radius:9px;overflow:hidden}
+.versus article:last-child,.asGuest .versus article:first-child{--side:#dd453c;--pale:#ffefeb}
+.asGuest .versus article:last-child{--side:#1153d8;--pale:#e7efff}
+.versus article>div {position:relative;flex:1;min-height:132px;display:flex;flex-direction:column;justify-content:center;padding:12px 10px 12px 37%;background:linear-gradient(116deg,var(--pale) 0 34%,white 35%)}
+.versus .sideTitle {position:absolute;left:10px;top:8px;font-size:12px;font-weight:800;color:var(--side)}
+.versus .sideState {position:absolute;right:12px;top:7px;color:#58719c;font-size:12px}
+.versus .ready .sideState{color:#008765}
+.sidePortrait {position:absolute;left:2%;width:33%;height:77%;object-fit:contain;bottom:3%;filter:drop-shadow(0 5px 6px #13429b3d)}
+.sideRank {font:italic 1000 22px Arial;color:var(--side);margin-top:12px}
+.sideName {margin:3px 0;font-size:clamp(13px,1.9vw,18px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sideMeta {font-size:12px;color:#536b92}
+.versus i{position:absolute;left:50%;top:41%;transform:translate(-50%,-50%);background:#142c55;color:white;z-index:1;font:italic 1000 15px/40px Arial;text-align:center;border:3px solid #edf4ff;border-radius:50%;width:46px}
+#lounge .versus select,#lounge #invite {margin:5px 10px 10px;font-size:13px;color:#254374;background:#eef4ff}
+#arenaTable footer{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#roomRule,#roomLog{display:block;font-size:13px}
+#roomLog{color:#0b56c8;margin-top:3px}
+#lounge #roomAction {width:30%;font-size:20px;font-style:italic}
+@media(max-height:500px){
+ #lounge{font-size:13px;max-width:94vw;width:min(790px,94vw)}
+ .hallHead{padding:6px 3%}.hallHead h2{font-size:16px}
+ #lounge :is(button,input,select){padding:7px 9px}
+ #arenaTable {padding:8px 3%}
+ .versus {margin:9px 0}
+ .versus article>div{min-height:100px;padding-top:5px;padding-bottom:4px}
+ #lounge .versus select,#lounge #invite{margin:2px 6px 5px}
+ .sideRank {font-size:17px;margin-top:16px}.sideName {margin:2px 0}
+ #roomRule,#roomLog,.sideMeta{font-size:11px}
+ #lounge #roomAction{font-size:17px}
+}
+@media(max-width:540px){#rulesBar{grid-template-columns:1fr 1fr}.hallHead b{display:none}.versus article>div{padding:116px 7px 10px;text-align:center}.sidePortrait{top:25px;height:100px;width:100%}.versus article .sideTitle{font-size:10px}.sideMeta{font-size:10px}#roomLog,#roomRule{font-size:11px}#lounge #roomAction{font-size:15px}}
+
+
+#boxPreview{display:grid;gap:6px;grid-template-columns:repeat(6,minmax(0,1fr))}
+#collection #boxPreview .unitTile:disabled{opacity:1;cursor:default}
+#boxPreview .unitTile em{display:block;background:#1246a1;color:white}
+#boxPreview .unitTile:not(:disabled) em{background:#007866}
+#favUnit,#unitOrder,.lotteryHead button{border:1px solid #bfd0ee;background:#edf4ff;color:#1a51b2;font-size:13px;padding:7px 10px;border-radius:6px;font-weight:700;flex-shrink:0}
+#favUnit[aria-pressed=true]{background:#fff2dd;color:#a54c00}
+#roomView .roomSearch{gap:6px}
+#roomView #unitOrder{width:auto}
+#roomView #findUnit{min-width:0}
+#roomView #rankFilter{width:95px}
+.lotteryHead button {font:800 21px/1 Arial;padding:4px 16px}
+@media(max-width:650px){
+ #boxPreview{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #roomView .roomSearch{flex-wrap:wrap}
+ #roomView #findUnit{flex:1}
+ #roomView #rankFilter{width:78px}
+}
+
+
+#collection .unitTile img{object-fit:contain;object-position:50% 50%}
+#collection #boxPreview .unitTile em{padding:3px 4px;line-height:1;font-size:10px}
+@media (orientation:landscape) and (max-height:550px){
+ #collection{padding:8px 2vw 12px;width:min(960px,97vw);max-height:97dvh}
+ #collection .roomHead{height:32px;margin:0}
+ #collection .roomHead h2{font-size:18px}
+ #collection .roomHead .wallet button{height:30px;width:30px}
+ #collection .roomTabs button{font-size:13px;padding:4px 0}
+ #collection .pools{margin:6px 0}
+ #collection .pools button{font-size:12px;padding:5px}
+ #collection .capsuleStage{height:clamp(75px,23vh,114px);margin:5px 0;padding:4px;gap:0;overflow:hidden}
+ #collection .capsuleStage .machine{transform:scale(.41);margin-left:-24px;margin-right:-20px}
+ #collection .drawInfo{max-width:none;width:calc(100% - 134px);display:grid;grid-template-columns:1fr auto;align-items:center}
+ #collection .drawInfo small,#collection .drawInfo p:not(#poolInfo){display:none}
+ #collection .drawInfo h3{font-size:17px;line-height:1.3;margin:0}
+ #collection .drawInfo #poolInfo{font-size:12px;margin:4px 0 0;line-height:1.25}
+ #collection .drawActions{grid-column:2;grid-row:1/3;display:flex;gap:8px;margin:0}
+ #collection .drawActions button{font-size:13px;padding:10px 12px}
+ #collection .teamHead{margin:6px 0;font-size:12px;gap:10px}
+ #collection .lotteryHead button{padding:3px 18px}
+ #collection .unitTile b{margin:3px 4px 0}
+ #collection #boxPreview .unitTile small{display:none}
+ #collection #boxPreview .unitTile img{height:clamp(50px,17vh,85px)}
+ #collection #boxPreview .unitTile{min-height:0;padding-bottom:5px}
+ #collection #roomView .applyRow{position:sticky;bottom:-12px;padding:8px 0 12px;background:#f5f9ff;z-index:3}
+ #collection #roomView .roomSearch{margin:7px 0}
+ #collection #roomView #album{max-height:clamp(83px,calc(100dvh - 270px),220px)}
+ #collection #roomView #lineup .unitTile img{height:62px;width:62px}
+ #collection #roomView #lineup .unitTile{height:64px;grid-template-columns:62px 1fr}
+ #collection #roomView #saveTeam{padding:8px 12px}
+}
+@media (max-width:700px) and (orientation:landscape){
+ #lounge .versus article>div {min-height:92px}
+ #collection .capsuleStage .machine{transform:scale(.34);margin-left:-36px;margin-right:-40px}
+ #collection .drawInfo{width:calc(100% - 96px)}
+ #collection .drawInfo h3{font-size:14px}
+ #collection .drawActions button{padding:9px 7px;font-size:12px}
+ #boxPreview{grid-template-columns:repeat(6,minmax(0,1fr))}
+ #collection #boxPreview .unitTile em{font-size:9px}
+ #collection #boxPreview .unitTile strong{font-size:10px;padding:3px}
+}
+
