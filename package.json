@@ -1,0 +1,19 @@
+{
+  "name": "orbitrush",
+  "version": "1.0.0",
+  "main": "app.js",
+  "scripts": {
+    "test": "playwright test",
+    "build": "node build.cjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "description": "轨道突袭 · 移动端街机机甲对战原型",
+  "dependencies": {
+    "@playwright/test": "^1.66.0",
+    "esbuild": "^0.28.2",
+    "qrcode": "^1.5.4",
+    "three": "^0.180.0"
+  }
+}

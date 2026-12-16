@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>轨道突袭 · ORBIT RUSH</title><style>/*STYLE*/</style>
+</head>
+<body>
+<header>
+ <div class="brand"><svg viewBox="0 0 56 44" fill="currentColor"><path d="M15 3h39l-6 9H21l-12 19H0zM21 16h25l-5 8H26l-10 16H6z"/><path d="M28 28h12l8 12H35z" fill="#ff6c1e"/></svg><div>ORBIT<span>RUSH</span><small>轨 道 突 袭</small></div></div>
+ <nav><button data-to="hangar"><i data-i="cube"></i>机库</button><button hidden id="roomOpen">我的房间</button><button hidden id="drawOpen">扭蛋机</button><button data-to="report"><i data-i="chart"></i>战报</button><button data-to="plan"><i data-i="paper"></i>项目规划</button></nav>
+ <div class="tools"><button id="audio" aria-label="音效" title="音效"></button><button id="help" aria-label="操作指南" title="操作指南"><i data-i="help"></i></button></div>
+</header>
+<main id="hangar">
+ <div class="grid"></div><div class="ticks"></div><div class="ghost"></div>
+ <div id="viewer" aria-label="拖动旋转三维机体"></div>
+ <section id="stats">
+  <div class="serial"><b></b> <span></span></div>
+  <h1></h1><div class="loadout"><strong></strong><span></span></div>
+  <div id="bars"></div><button id="details" hidden>技能与武装　›</button>
+ </section>
+ <aside><div class="indicator"><span></span>系统就绪</div><div>HANGAR &nbsp; / &nbsp; 01</div></aside>
+ <div id="hint"><button id="import">导入机体</button> <span><i data-i="rotate"></i> 拖动旋转</span> <select id="quick" hidden aria-label="快速换编队"></select><button id="review" aria-label="动作预览">动作预览</button></div>
+ <section id="studio" hidden aria-label="动作预览">
+  <div class="rail"><button id="return" aria-label="返回机库">‹　返回机库</button><b id="modelName"></b><select id="raw" aria-label="单段动作" hidden></select>
+    <div><button id="viewReset">复位</button><button id="zoom" aria-label="切换近景">近景</button></div>
+  </div>
+  <div id="deck">
+    <div id="clips"></div>
+    <div class="scrub"><button id="playClip">暂停</button>
+      <input aria-label="动作进度" type="range" min="0" max="1000" value="0">
+      <output></output><button id="speed">1×</button>
+    </div>
+  </div>
+ </section>
+ <section id="roster"><h3>选择机体 <small>01 / 03</small></h3><div id="choices"></div></section>
+ <section id="mission">
+  <select hidden id="stageSelect" aria-label="地图列表"></select><button id="map" aria-label="切换地图"><img alt=""><span><small></small><b></b></span><i data-i="swap"></i></button>
+  <button id="go" aria-label="出击">出击 <i data-i="fast"></i></button>
+ </section>
+</main>
+<main id="report" class="doc" hidden>
+ <div class="sheet"><div class="kicker">PILOT LOG &nbsp; / &nbsp; 02</div><h2>作战报告</h2>
+ <div id="summary"></div><div class="row"><h3>最近对局</h3><button id="export">导出 CSV <i data-i="save"></i></button></div>
+ <div id="history"></div><p>仅汇总当前浏览器最近 30 场已结束的对局。中途退出不计入。<span id="saveWarning"></span></p>
+ <button class="primary" data-home>返回机库</button></div>
+</main>
+<main id="plan" class="doc" hidden>
+ <div class="sheet"><div class="kicker">PROJECT BRIEF &nbsp; / &nbsp; 03</div><h2>移动端项目规划</h2>
+ <p class="lead">先验证双拇指能否流畅完成绕行、升空和追击，再决定联机与收集系统的投入。</p>
+ <h3>从资料到试玩</h3>
+ <div class="research">
+ <article><b>选机与养成</b><p><a href="https://www.sdgore.com/" target="_blank" rel="noopener">SDGORE</a> 展示了经典 OC、G 改、扭蛋和公会入口。<a href="https://www.sdganda.com/units" target="_blank" rel="noopener">新漫猫机体库</a> 支持按品阶、类型和能力筛选，<a href="https://www.sdganda.com/units/15546" target="_blank" rel="noopener">机体详情</a> 还列出形态转换条件。可通过本地扭蛋收集机体，在我的房间自选三台出击机体。</p></article>
+ <article><b>操作与节奏</b><p><a href="https://gd.17173.com/guide/20080802212059631.shtml" target="_blank" rel="noopener">早期操作指南</a> 中，跳跃与推进都会消耗燃料，远程可锁定。手机端改为自动追踪单一对手，长按连射，切换近击或远程武器，蓄满能量释放必杀。每局 90 秒，先击破三次获胜。</p></article>
+ <article><b>建模与动作</b><p><a href="https://gd.17173.com/content/2008-09-01/20080901174347423.shtml" target="_blank" rel="noopener">早期评测</a> 提到接近三头身的比例。机库支持从本地资源包读取兼容的 MOD 模型与 ANI 骨骼动作。导入时保留当前机位的对战属性，贴图、装甲和动作随所选文件更新。</p></article>
+ <article><b>地图与视线</b><p><a href="https://gd.17173.com/content/2009-01-31/1233400781.shtml" target="_blank" rel="noopener">玩家记录</a> 描述了高处视野与跳起观察。云港七号用错开的货箱形成侧路，落日环站用两道长墙分割中路。两张地图的尺寸、布局和配色均为独立设计。</p></article>
+ </div>
+ <h3>交付路线</h3>
+ <ol>
+ <li><b>本版 · 浏览器试玩</b><p>选入本地资源包后可以收集机体、自由组队和切换地图，支持持续推进、空中转向、单机人机对战、结算和本地战报。</p></li>
+ <li><b>下一步 · 触控与性能　约 1–2 周</b><p>在 Android 和 iOS 各选两档真机，连续运行 10 分钟，目标中档机稳定在 30 FPS 以上。复查镜头遮挡、连击和误触。</p></li>
+ <li><b>第二阶段 · 小队试验　约 3–5 周</b><p>先做 2 对 2 房间、切换锁定、服务端判定与断线重连。模拟延迟后检查四端计分与位置一致性。</p></li>
+ <li><b>第三阶段 · 长线循环　约 2–4 周</b><p>验证协作关卡、任务解锁、配置对比与外观收集。用试玩反馈决定是否扩到 4 对 4。</p></li>
+ </ol><p>以上是单人开发的初步估计，未计入正式美术、上架和运营。所有数值均为原型调试值。</p>
+ <button class="primary" data-home>返回机库</button></div>
+</main>
+<main id="game" hidden>
+ <div id="field"></div>
+ <section id="turnPhone" hidden aria-labelledby="turnTitle" role="dialog" aria-modal="true">
+  <svg viewBox="0 0 116 90" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="4">
+    <rect x="12" y="35" width="92" height="47" rx="8"/><path d="M94 52v13M44 24Q45 6 72 9Q86 11 91 23M76 21L92 24 94 9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M36 58h14m-7-7v14m24-2h1m8-10h1" stroke="#c0ee58" stroke-linecap="round" stroke-width="5"/>
+  </svg>
+  <h2 id="turnTitle">请横握手机</h2>
+  <p>对战计时已暂停，转到横屏后自动继续。</p>
+  <button id="keepPortrait">本局继续竖屏</button><button id="turnBack">返回机库</button>
+ </section>
+ <div id="hud">
+  <div id="score"><b id="blue">0</b><span><strong id="clock">1:30</strong><small>先胜 3 分</small></span><b id="red">0</b></div>
+  <div id="life"><b></b><div><span></span></div><div><span></span></div><small></small><section id="spMeter"><strong>SP 0%</strong><i>Ⅰ</i><i>Ⅱ</i><i>必杀</i></section><span id="flight"></span></div>
+  <button id="fullView" aria-label="全屏" title="全屏" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
+  <button aria-label="暂停" id="pause"><i data-i="pause"></i></button>
+  <div id="bearing" hidden></div><div id="sight" hidden><i></i><span>手动</span></div><div id="target"><div><b></b><div><span></span></div></div><i data-i="aim"></i><small></small></div>
+  <div id="perks" hidden></div><div id="perkAlert" hidden role="status"><strong>技能发动</strong><b></b></div>
+<div id="boostGauge" hidden><strong><svg viewBox="0 0 16 18" aria-hidden="true"><path fill="currentColor" d="M9 0h6L9 7h5L3 18l3-8H1z"/></svg>BOOST</strong><b></b><div><i></i></div></div>
+<div id="speedFX" hidden></div><div id="lockout" hidden></div><div id="radar" hidden><i></i></div><div id="notice" role="status"></div><div id="flash"></div>
+  <div id="pad" aria-label="移动摇杆"><div></div></div>
+  <div id="blastNumber" hidden aria-hidden="true"><svg viewBox="0 0 32 32"><path fill="currentColor" d="M2 7l10 4 5-11 3 11 11-5-6 11 6 8-11-2-3 9-5-9-11 3 6-10z"/></svg><b></b></div>
+  <div id="weapons" role="group" aria-label="武器切换" hidden><button><b>1</b><i class="weaponArt"></i><span>近击</span><small></small></button><button><b>2</b><i class="weaponArt"></i><span>主射</span><small></small></button><button><b>3</b><i class="weaponArt"></i><span>副射</span><small></small></button></div>
+  <div id="cut" hidden><strong></strong><span></span><i></i></div>
+  <div id="actions"><button id="fire"><i data-i="aim"></i><span>射击</span><kbd>J</kbd></button><button id="boost" aria-label="推进" title="推进"><i data-i="fast"></i><span>推进</span><kbd>⇧</kbd></button><button id="jump" aria-label="跳跃" title="跳跃"><i data-i="up"></i><span>跳跃</span><kbd>空格</kbd></button><button id="transform" title="切换形态" hidden aria-label="变形"><i data-i="swap"></i><span>变形</span><kbd>R</kbd></button><button id="assist" title="按住辅助瞄准" aria-label="按住辅助瞄准"><i data-i="aim"></i><span>瞄准</span><kbd>F</kbd></button><button id="strike"><i data-i="slash"></i>近击<kbd>K</kbd></button><button id="ult"><i data-i="nova"></i><strong>爆发</strong> <span>0%</span><kbd>L</kbd></button></div>
+ </div>
+</main>
+<dialog id="library" aria-labelledby="libTitle">
+ <div class="kicker">LOCAL FILES　/　<span id="slot"></span></div>
+ <h2 id="libTitle">导入机体</h2>
+ <button id="dismiss" aria-label="关闭导入">×</button>
+ <label class="file">选择资源包　.zdx + .zpk<input id="pack" type="file" multiple accept=".zdx,.zpk" aria-label="选择资源包"></label>
+ <select id="squads" aria-label="切换编队" hidden>
+ </select>
+ <button id="team" hidden>载入我的小队　<small>FSZY1　/　FENGLING1　/　KEXI1</small></button>
+ <div id="catalog" hidden>
+ <input type="search" id="filter" placeholder="输入中文名称或机体代号" aria-label="搜索机体" autocomplete="off" spellcheck="false">
+ <select id="codes" aria-label="模型代号"></select>
+ </div>
+ <p id="feedback" role="status">同时选中索引和数据文件。仅在本机读取，关闭页面后需重新选择。</p>
+ <div class="lib-actions"><button id="restore">恢复默认</button><button class="primary" id="install" disabled>装配到机库</button></div>
+</dialog>
+<dialog id="collection" aria-label="机体收藏">
+<div class="roomHead"><div><small>ORBIT RUSH　/　PILOT</small><h2 id="roomTitle">我的房间</h2></div><div class="wallet"><b id="tickets"></b> 张扭蛋券</div><button id="roomClose" aria-label="关闭">×</button></div>
+<div class="roomTabs"><button id="myTab">我的房间</button><button id="drawTab">扭蛋机</button><button id="storeTab">机体商城</button><span id="owned"></span></div>
+<section id="roomView">
+<div class="teamHead"><b>我的小队</b><span>选机位，再点收藏机体替换或交换</span></div>
+<div id="lineup"></div>
+<div class="roomSearch"><b>机体收藏</b><input type="search" id="findUnit" placeholder="搜索名称或代号" aria-label="搜索收藏"><select id="rankFilter" aria-label="等级"><option value="">全部等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select></div>
+<div id="album"></div>
+<div class="applyRow"><small id="roomNote" role="status"></small><button id="saveTeam">保存并回机库　›</button></div>
+</section>
+<section id="storeView" hidden>
+<div class="roomSearch"><b>定向兑换</b><input type="search" id="shopQuery" aria-label="搜索商城" placeholder="名称或代号"><select id="shopRank" aria-label="商城等级"><option value="">全部等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select></div>
+<div class="storeDisplay"><div id="highlight"></div><div class="offer"><small id="offerCode"></small><h3 id="offerName"></h3><p id="offerInfo"></p><button id="redeem"></button><span id="statusMsg" role="status"></span></div></div>
+<div class="pages"><button id="prevShop">‹　上一页</button><span id="storeCount"></span><button id="nextShop">下一页　›</button></div>
+<div id="offers"></div>
+</section>
+<section id="drawView" hidden>
+<div class="pools" role="group" aria-label="扭蛋机选择"><button>01　全机库</button><button>02　可变形</button><button>03　强制倒地</button></div>
+<div class="capsuleStage">
+<div class="machine"><div class="globe"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="base"><b>ORBIT</b><i></i></div></div>
+<div class="drawInfo"><small>UNIT COLLECTION</small><h3>机体补给站</h3><p id="poolInfo"></p><p>每张券随机获得一台未收藏机体。完成对战可获得 1 张券，胜利额外获得 1 张。</p>
+<div class="drawActions"><button id="drawOne">扭一次　×1</button><button id="drawFive">五连扭　×5</button></div></div>
+</div>
+<div class="teamHead"><b id="newLabel">最近获得</b><span>点击机体加入小队</span></div>
+<div id="drawResults"></div>
+</section>
+</dialog>
+<dialog id="modal"><div id="panel"></div></dialog>
+<script>/*APP*/</script></body></html>
+

@@ -1,0 +1,2247 @@
+import { castUltimate, ultimateSpec, ultNames } from './ultimate.js'
+import { chaseCamera, pilotFade, turnAssist } from './follow.js'
+import {
+  multiHits,
+  applyStagger,
+  downThreshold,
+  family,
+  clusterOffsets,
+  footprint,
+  meleeShape,
+  meleeContact,
+  hitStop,
+  sweep,
+} from './collision.js'
+import { ammoBand, damageScale, intersect } from './ordnance.js'
+import { weaponIcon, drawWeapon } from './weapon-icons.js'
+import { particles, skillTint } from './particles.js'
+import { gainSP, modifiers, skillRequirement, createRack, tickRack, ready, spend } from './catalog.js'
+import { shotCamera } from './special.js'
+import { remotePod, slashArc, bolt, flash as muzzleFlash, impact, fxTrack } from './effects.js'
+import * as T from 'three'
+import { solid } from './model.js'
+import { units, time } from './data.js'
+import { shadow } from './world.js'
+const $ = (s) => document.querySelector(s)
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)),
+  V = (...a) => new T.Vector3(...a)
+const ball = new T.IcosahedronGeometry(1, 1),
+  tube = new T.CylinderGeometry(1, 1, 1, 8),
+  ring = new T.TorusGeometry(1, 0.025, 6, 48)
+const colors = new Map()
+function fx(parent, geo, color, p) {
+  if (!colors.has(color)) colors.set(color, new T.MeshBasicMaterial({ color }))
+  return solid(parent, geo, colors.get(color), p.x, p.y, p.z)
+}
+function center(a) {
+  return a.p.clone().add(V(0, 1.56 * a.size, 0))
+}
+function inside(p, b, r = 0) {
+  return Math.abs(p.x - b.x) < b.w / 2 + r && Math.abs(p.z - b.z) < b.d / 2 + r
+}
+export function battle({
+  models,
+  loadOther,
+  opponent,
+  world,
+  selected,
+  mapIndex,
+  camera,
+  popup,
+  beep,
+  sample,
+  silence,
+  exit,
+  finish,
+}) {
+  const { scene } = world
+  // Five times as much terrain per unit height. Keep the combat simulation
+  // in its existing units to avoid rounding errors on small rigs.
+  const terrainScale = models[selected].asset ? 5 : 1
+  const stage = new T.Group()
+  for (const obj of [...scene.children]) if (!obj.isLight) stage.add(obj)
+  stage.scale.setScalar(terrainScale)
+  scene.add(stage)
+  const fog = scene.fog,
+    far = camera.far
+  if (fog) {
+    fog.near *= terrainScale
+    fog.far *= terrainScale
+  }
+  camera.far = far * terrainScale
+  camera.updateProjectionMatrix()
+  const groundAt = world.groundAt
+    ? (x, z) => world.groundAt(x / terrainScale, z / terrainScale) * terrainScale
+    : () => 0
+  const bounds = (world.bounds || [22.93, 22.93]).map((b) => b * terrainScale)
+  const blocks = world.blocks.map(({ g, x, z, w, d, h }) => ({
+    g,
+    x: x * terrainScale,
+    z: z * terrainScale,
+    w: w * terrainScale,
+    d: d * terrainScale,
+    h: h * terrainScale,
+  }))
+  $('#field').dataset.terrainScale = terrainScale
+  // Prefer a flat lane with a clear camera and two walkable spawn points.
+  function spawnLane() {
+    if (terrainScale === 1) return [0, 0]
+    let best = [0, 0],
+      cost = Infinity
+    for (let dz = -30; dz <= 30; dz += 5)
+      for (let dx = -30; dx <= 30; dx += 5) {
+        let penalty = Math.hypot(dx, dz) * 0.03
+        if (penalty >= cost) continue
+        const base = groundAt(dx, dz)
+        for (let z = -12; z <= 20; z += 2) {
+          for (const x of [-1, 0, 1]) {
+            const p = V(dx + x, 0, dz + z)
+            const h = groundAt(p.x, p.z)
+            penalty += Math.min(5, Math.abs(h - base)) * 0.035
+            if (blocks.some((b) => inside(p, b, 0.5) && b.h > h)) penalty += 10
+          }
+        }
+        if (penalty < cost) {
+          best = [dx, dz]
+          cost = penalty
+        }
+      }
+    return best
+  }
+  const [spawnX, spawnZ] = spawnLane()
+  blocks.forEach((b) => (b.g.visible = true))
+  // Include the endpoint, even on flat stages and sub-step movements.
+  function obstruction(p, q) {
+    if (blocks.some((b) => intersect(p, q, b))) return 'wall'
+    const steps = world.groundAt ? Math.max(1, Math.ceil(p.distanceTo(q) / 0.45)) : 1
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps
+      if (groundAt(p.x + (q.x - p.x) * t, p.z + (q.z - p.z) * t) >= p.y + (q.y - p.y) * t) return 'ground'
+    }
+    return null
+  }
+  const blocked = (p, q) => !!obstruction(p, q)
+  const events = new AbortController(),
+    on = (el, k, fn) => el.addEventListener(k, fn, { signal: events.signal })
+  const keys = new Set(),
+    actions = new Set(),
+    held = new Map(),
+    pad = $('#pad')
+  const buttons = ['fire', 'boost', 'jump', 'strike', 'ult', 'assist']
+  let outer = false,
+    stick = null,
+    sx = 0,
+    sy = 0,
+    t = 0,
+    remaining = 90,
+    noticeTime = 0,
+    shake = 0,
+    flash = 0,
+    respawn = 0,
+    done = false
+  let blue = 0,
+    red = 0,
+    fxs = [],
+    shots = [],
+    forward = V(0, 0, -1),
+    zoom = 0,
+    yaw = 0
+  const record = { u: selected, m: mapIndex, shots: 0, hits: 0, damage: 0, taken: 0, dashes: 0 }
+  const make = (i, custom) => {
+    const model = custom?.model || models[i],
+      size = model.combatScale ?? 1,
+      shade = shadow(scene, 3.83 * size)
+    model.root.scale.setScalar(size)
+    scene.add(model.root)
+    return {
+      i,
+      model,
+      size,
+      p: model.root.position,
+      base: custom?.unit || units[i],
+      u: { ...(custom?.unit || units[i]) },
+      shade,
+    }
+  }
+  let me = make(selected),
+    bot = make((selected + 1 + (mapIndex % 2)) % 3, opponent)
+  const activeFX = [particles(scene, me), particles(scene, bot)]
+  const gauge = $('#boostGauge'),
+    notification = $('#perkAlert'),
+    speedFX = $('#speedFX')
+  gauge.hidden = !me.model.asset
+  $('#hud').classList.toggle('localHUD', !!me.model.asset)
+  let notifyTime = 0,
+    skillAnimation
+  const baseSky = scene.background
+  $('#target').classList.toggle('compact', !!bot.model.asset)
+  let contact = (me.size + bot.size) * 0.5
+
+  let alert = null,
+    cycle = 0
+  const rack = $('#weapons'),
+    slots = [...rack.children]
+  let kinds = me.model.weapons
+  let finisher = me.model.finisher
+  const aimPad = $('#hud'),
+    sight = $('#sight'),
+    assistant = $('#assist')
+  const lookPointers = new Map(),
+    muzzleTarget = V(),
+    sightPoint = V()
+  let pitch = 0,
+    assisting = false,
+    manualFire = false,
+    mouseAssist = false
+  assistant.hidden = sight.hidden = !kinds
+  const assistOn = () => !!(keys.has('KeyF') || mouseAssist || [...held.values()].includes('assist'))
+  const boom = chaseCamera(blocks, world.groundAt && groundAt),
+    fade = pilotFade()
+  const spanAngle = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle))
+  const labelsFor = () =>
+    me.u.card?.gear.map((g, i) =>
+      g?.power === 0
+        ? /修理/.test(g.name)
+          ? '修理'
+          : /增幅/.test(g.name)
+            ? '增幅'
+            : /突进/.test(g.name)
+              ? '突进'
+              : '隐身'
+        : g?.type === 1
+          ? i
+            ? '格斗'
+            : '近击'
+          : /磁轨炮|电磁加农炮/.test(g?.name)
+            ? '磁轨炮'
+            : g?.type === 3
+              ? i === 2
+                ? '重光束'
+                : '光束'
+              : null,
+    )
+  let labels = labelsFor()
+  const formButton = $('#transform'),
+    original = { model: me.model, unit: me.base }
+  let other = null,
+    alt = false,
+    morph = null,
+    formCD = 0,
+    disposed = false
+  formButton.hidden = !me.u.card?.other
+  formButton.disabled = true
+  formButton.classList.remove('alt', 'timed')
+  if (me.u.card?.other) {
+    formButton.querySelector('span').textContent = '装配中'
+    loadOther(me.u.card)
+      .then((value) => {
+        if (disposed) {
+          value.model.dispose()
+          return
+        }
+        other = value
+        formButton.disabled = false
+        formButton.querySelector('span').textContent = '变形'
+      })
+      .catch((e) => {
+        if (!disposed) {
+          console.warn('形态装配失败', e.message)
+          formButton.querySelector('span').textContent = '未适配'
+        }
+      })
+  }
+  on(formButton, 'click', () => {
+    if (!state.paused && !movie) actions.add('transform')
+  })
+  const cut = $('#cut')
+  const names = { melee: '近击', shell: '炮弹', rapid: '速射', beam: '光束', heavy: '重射' }
+  let weapon = 1,
+    movie = null,
+    casting = null,
+    castDamage = 0,
+    castResult = '',
+    pulseHits = 0
+  rack.hidden = !kinds
+  $('#strike').hidden = !!kinds
+  describeUltimate()
+  $('#fire span').textContent = '射击'
+  const triggerButton = $('#fire')
+  const triggerArt = triggerButton.querySelector('i')
+  const defaultArt = triggerArt.innerHTML
+  function paintSlot(b, i) {
+    const g = me.u.card?.gear[i]
+    b.hidden = !kinds[i]
+    const short = labels?.[i] || names[kinds[i]] || ''
+    const title = g?.name || short
+    b.title = title
+    b.querySelector('span').textContent = short
+    b.setAttribute('aria-label', i + 1 + '号 ' + title)
+    if (!b.hidden) drawWeapon(b.querySelector('i'), weaponIcon(g, i, kinds[i]))
+  }
+  function showWeapon(i) {
+    $('#field').dataset.weapon = String(i + 1)
+    $('#fire span').textContent = labels?.[i] || names[kinds[i]]
+    const title = slots[i].title
+    triggerButton.title = title
+    triggerButton.setAttribute('aria-label', '使用 ' + title)
+    drawWeapon(triggerArt, slots[i].querySelector('i').dataset.icon)
+    for (const [j, b] of slots.entries()) b.setAttribute('aria-pressed', j === i)
+  }
+  function equip(i) {
+    if (!kinds?.[i] || movie || casting || me.stun > 0 || morph) return
+    if (weapon !== i) me.queuedMelee = null
+    if (weapon !== i && me.auxWait) me.auxWait = 0
+    if (weapon !== i && me.action) me.action.swap = true
+    weapon = i
+    showWeapon(i)
+    me.windup = null
+    me.heldFire = false
+  }
+  if (kinds) {
+    slots.forEach((b, i) => {
+      paintSlot(b, i)
+      on(b,'pointerdown',e=>{
+        if(e.pointerType==='touch' && !state.paused && !state.waiting) equip(i)
+      })
+      on(b, 'click', e => {
+        if (!state.paused && !state.waiting && e.pointerType!=='touch') equip(i)
+      })
+    })
+    equip(kinds[1] ? 1 : kinds.findIndex(Boolean))
+  } else delete $('#field').dataset.weapon
+  function swapForm(next) {
+    if (alt === next) return
+    const source = alt ? other : original
+    const dest = next ? other : original
+    source.rack = me.rack
+    source.slot = weapon
+    fade.restore()
+    const old = source.model.root
+    const { model, unit } = dest
+    old.removeFromParent()
+    old.scale.setScalar(1)
+    model.reset()
+    model.root.position.copy(old.position)
+    model.root.rotation.copy(old.rotation)
+    model.root.visible = true
+    scene.add(model.root)
+    alt = next
+    me.model = model
+    me.p = model.root.position
+    me.size = clamp(model.rawHeight * 0.1, 1.05, 2.55) / 3.77
+    if (!alt) me.size = model.combatScale
+    model.root.scale.setScalar(me.size)
+    me.shade.scale.setScalar(me.size / original.model.combatScale)
+    contact = (me.size + bot.size) * 0.5
+
+    me.queuedMelee = null
+    me.base = unit
+    me.u = { ...unit, hp: me.u.hp }
+    me.rack = dest.rack || createRack(me.u.card)
+    const fraction = me.en / me.cap
+    me.lastHP = null
+    refresh(me)
+    me.en = fraction * me.cap
+    kinds = model.weapons
+    finisher = model.finisher
+    labels = labelsFor()
+    weapon = dest.slot ?? (kinds[1] ? 1 : kinds.findIndex(Boolean))
+    slots.forEach(paintSlot)
+    showWeapon(weapon)
+    describeUltimate()
+    formButton.classList.toggle('alt', alt)
+    formButton.hidden = alt && !original.unit.card.reversible
+  }
+  function changeForm() {
+    if (
+      !other ||
+      casting ||
+      formCD ||
+      morph ||
+      me.stun ||
+      me.striking > 0 ||
+      me.auxWait ||
+      me.windup !== null ||
+      me.hp <= 0 ||
+      formButton.hidden
+    )
+      return
+    const next = !alt
+    const dest = next ? other : original
+    const key = dest.unit.card.id > me.u.card.id ? 'change_ma' : 'change_ms'
+    const early = dest.model.asset.clips.has(key) || !me.model.asset.clips.has(key)
+    if (early) swapForm(next)
+    const clip = me.model.asset.clips.get(key)
+    const duration = clamp((clip?.end || 23) / 60, 0.32, 0.88)
+    morph = { next, age: 0, key: clip ? key : null, duration }
+    formCD = duration + 1.35
+    me.action = { x: 0, z: 0 }
+    me.windup = null
+    me.heldFire = false
+    me.cd = Math.max(me.cd, duration)
+    burst(me)
+    if (!sample(me.model.asset.fx.sound(key), 0.17)) beep(270, 0.27, 840)
+  }
+  function updateForm(dt) {
+    if (!other) return
+    formCD = Math.max(0, formCD - dt)
+    const parked = alt ? original : other
+    if (parked.rack) {
+      const c = parked.unit.card
+      const mods = modifiers(c, (me.hp * c.hp) / me.u.hp, me.sp, me.lastLife)
+      tickRack({ rack: parked.rack, mods }, dt)
+    }
+    if (morph) {
+      morph.age += dt
+      if (morph.age >= morph.duration || me.stun) {
+        swapForm(morph.next)
+        morph = null
+        say(me.u.card.title + '　·　' + me.u.name, 0.85)
+      }
+    }
+    if (actions.has('transform')) changeForm()
+    formButton.querySelector('span').textContent = morph
+      ? '变形中'
+      : formCD
+        ? formCD.toFixed(1) + 's'
+        : alt
+          ? '还原'
+          : '变形'
+    formButton.classList.toggle('timed', !!(morph || formCD))
+    formButton.disabled = !!(
+      casting ||
+      formCD ||
+      me.stun ||
+      me.auxWait ||
+      me.striking > 0 ||
+      me.windup !== null
+    )
+  }
+  function describeUltimate() {
+    const kind = me.model.asset ? ultimateSpec(me.u.card?.gear[3]).mode : ''
+    const label = ultNames[kind] || '爆发'
+    $('#ult').dataset.mode = kind
+    $('#ult strong').textContent = label
+    $('#ult').title = label
+  }
+  function stopCast(result) {
+    if (!casting) return
+    if (casting.mode === 'area') me.protected = 0
+    casting.dispose()
+    casting = null
+    castResult = result
+    me.cd = 0.26
+    me.speed.set(0, 0, 0)
+    me.action = { x: 0, z: 0 }
+    if (result === 'miss') say('必杀未命中', 0.7)
+  }
+  function startCast() {
+    castDamage = spendSpecial()
+    castResult = ''
+    pulseHits = 0
+    me.windup = me.queuedMelee = null
+    me.dash = me.striking = me.auxWait = me.vy = 0
+    me.powered = me.lift = me.heldFire = false
+    me.speed.set(0, 0, 0)
+    me.action = { x: 0, z: 0 }
+    casting = castUltimate({
+      me,
+      bot,
+      aim: muzzleTarget,
+      center,
+      scene,
+      camera,
+      sample,
+      localFx,
+      blocked,
+      pulse(n, count) {
+        const amount = Math.round((n * castDamage) / count) - Math.round(((n - 1) * castDamage) / count)
+        hurt(bot, amount, false)
+        pulseHits++
+        if (bot.hp <= 0) return
+        if (n === count) stagger(bot, downThreshold)
+        else {
+          bot.stun = bot.lockTime = 0.205
+          bot.striking = bot.dash = bot.vy = 0
+          bot.speed.set(0, 0, 0)
+          bot.action = { x: 0, z: 0, hit: true }
+        }
+      },
+    })
+    if (casting.mode === 'area') me.protected = casting.duration + 0.5
+    me.cd = casting.duration + 0.1
+    say(ultNames[casting.mode], 0.64)
+  }
+  function updateCast(dt) {
+    if (!casting) return
+    if (me.stun || !me.hp || !bot.hp) {
+      stopCast('cancel')
+      return
+    }
+    const result = casting.update(dt)
+    if (result) {
+      stopCast(result)
+      if (result === 'hit') beginMovie(castDamage)
+    }
+  }
+  function endMovie() {
+    if (!movie) return
+    movie = null
+    me.protected = bot.protected = 0
+    stage.visible = true
+    scene.background = baseSky
+    me.shade.visible = bot.shade.visible = true
+    zone.visible = !!alert
+    finisher.reset()
+    cut.hidden = true
+    $('#hud').classList.remove('directing')
+    delete $('#field').dataset.stage
+    delete $('#field').dataset.sources
+    actions.clear()
+  }
+  function spendSpecial() {
+    const hit = damage(me, bot, me.u.skill, 'special')
+    me.sp = 0
+    notifyTime = 0
+    refresh(me, true)
+    return hit
+  }
+  function beginMovie(hit) {
+    fade.restore()
+    me.protected = bot.protected = Infinity
+    me.cd = 0.24
+    me.windup = null
+    me.striking = me.auxWait = 0
+    me.action = { x: 0, z: 0 }
+    me.model.root.rotation.y = Math.atan2(bot.p.x - me.p.x, bot.p.z - me.p.z)
+    me.model.reset()
+    clearFx()
+    clean()
+    movie = { hit, time: 0, react: 0, lastHit: -1 }
+    stage.visible = false
+    scene.background = new T.Color(0x03091c)
+    for (const effect of activeFX) effect.update(t, 0, true)
+    me.shade.visible = bot.shade.visible = zone.visible = false
+    cut.hidden = false
+    $('#hud').classList.add('directing')
+    $('#cut strong').textContent = me.u.name + '  /  必杀'
+  }
+  function direct(dt) {
+    const duration = finisher.duration || 2.1
+    movie.time = Math.min(duration, movie.time + dt)
+    const { stage, f } = finisher.duration
+      ? me.model.perform(movie.time)
+      : { stage: { index: 0, key: 'fallback', end: duration }, f: movie.time }
+    const last = Math.max(0, finisher.stages.length - 1)
+    const aim = center(bot)
+    shotCamera(camera, center(me), aim, stage.index, last, f / stage.end, me.size, bot.size)
+    localFx.update(dt)
+    movie.react += dt
+    if (!finisher.duration) {
+      me.model.advance(movie.time, dt, { x: 0, z: 0, ground: true, shot: movie.time < dt * 2, trigger: true })
+      if (movie.time >= 0.4 && movie.time < 1.7) {
+        beam(center(me), aim, 0x75ecff, 0.25)
+        bot.model.react?.(movie.time - 0.4)
+      }
+    } else
+      finisher.draw(stage, f, camera, sample, scene, aim, (profile) => {
+        if (movie.time - movie.lastHit < 0.075) return
+        movie.lastHit = movie.time
+        movie.react = 0
+        localFx.push(impact(scene, profile, aim, bot.size * (stage.index === last ? 1.18 : 0.72)))
+        sample(profile.impact, 0.064)
+      })
+    if (movie.lastHit >= 0) bot.model.react?.(movie.react)
+    const n = stage.index + 1
+    const label = me.model.asset.id === 'fszy1' ? ['起手', '连射', '展开', '蓄力', '齐射'][stage.index] : null
+    $('#cut span').textContent =
+      (label || '连段') + '　' + String(n).padStart(2, '0') + ' / ' + String(last + 1).padStart(2, '0')
+    $('#cut i').style.width = (100 * movie.time) / finisher.duration + '%'
+    $('#field').dataset.stage = stage.key
+    $('#field').dataset.sources = String(finisher.emitters())
+    actions.clear()
+    if (movie.time >= duration) {
+      const hit = movie.hit
+      endMovie()
+      localFx.push(impact(scene, me.model.asset.fx.melee, aim, 2.25 * bot.size))
+      hurt(bot, hit, false)
+      stagger(bot, me.u.card?.gear[3]?.stagger ?? 0)
+      shake = 0.17
+      burst(bot)
+    }
+  }
+  const zone = new T.Group(),
+    redTint = new T.MeshBasicMaterial({
+      color: 0xff3619,
+      transparent: true,
+      opacity: 0.29,
+      depthWrite: false,
+      side: T.DoubleSide,
+    })
+  const fill = new T.CircleGeometry(3.45, 48),
+    edge = new T.RingGeometry(3.28, 3.45, 48)
+  solid(zone, fill, redTint, 0, 0, 0, -Math.PI / 2)
+  const border = solid(zone, edge, 0xff2d0c, 0, 0.02, 0, -Math.PI / 2)
+  zone.visible = false
+  scene.add(zone)
+  function hazard(dt) {
+    if (!blue) return
+    cycle -= dt
+    if (!alert && cycle <= 0) {
+      alert = { left: 1.38, x: me.p.x, z: me.p.z, height: me.shade.position.y }
+      zone.position.set(alert.x, alert.height + 0.049, alert.z)
+      zone.visible = true
+      say('红圈预警  ·  移动或跳跃', 0.93)
+      beep(410, 0.39, 850, 0.069)
+    }
+    if (!alert) return
+    alert.left -= dt
+    redTint.opacity = 0.23 + 0.12 * Math.sin(20 * t)
+    border.scale.setScalar(Math.max(0.1, alert.left / 1.38))
+    if (alert.left <= 0) {
+      let q = zone.position
+      beam(q, q.clone().add(V(0, 15, 0)), 0xff682b, 2.98)
+      hitFx(q, 0xffac23, 24)
+      beep(161, 0.32, 30, 0.11)
+      if (Math.hypot(me.p.x - alert.x, me.p.z - alert.z) < 3.45 && me.p.y - alert.height < 2.1)
+        hurt(me, 555, false)
+      alert = null
+      zone.visible = false
+      cycle = 2.62
+    }
+  }
+  const ui = {
+    time: $('#clock'),
+    blue: $('#blue'),
+    red: $('#red'),
+    hp: $('#life b'),
+    health: $('#life div span'),
+    fuel: $('#life div:nth-of-type(2) span'),
+    energy: $('#life small'),
+    target: $('#target'),
+    enemy: $('#target b'),
+    bar: $('#target span'),
+    dist: $('#target small'),
+    notice: $('#notice'),
+    flash: $('#flash'),
+    sp: $('#ult span'),
+  }
+  function say(text, n = 0.9) {
+    ui.notice.textContent = text
+    noticeTime = n
+  }
+  const localFx = fxTrack()
+  const projectiles = []
+  const blastNumber = $('#blastNumber')
+  let blastUntil = 0
+  const blastPoint = V()
+  const combatants = [me, bot]
+  function clearFx() {
+    blastNumber.hidden = true
+    blastUntil = 0
+    localFx.clear()
+    for (const s of projectiles) for (const trail of s.trails) trail.dispose()
+    projectiles.length = 0
+    $('#field').dataset.projectiles = '0'
+    silence()
+    for (let e of [...fxs, ...shots]) e.obj.removeFromParent()
+    fxs = []
+    shots = []
+  }
+  const tilt = new Map()
+  function reset() {
+    stopCast('reset')
+    castResult = ''
+    pulseHits = 0
+    fade.restore()
+    boom.reset()
+    morph = null
+    formCD = 0
+    if (alt) swapForm(false)
+    notifyTime = 0
+    notification.hidden = true
+    original.rack = null
+    if (other) other.rack = null
+    clearFx()
+    for (const key of [
+      'meleeSlot',
+      'meleeDamage',
+      'meleePart',
+      'family',
+      'diameter',
+      'pellets',
+      'contacts',
+      'impact',
+      'blastDamage',
+      'blastRadius',
+      'blastScale',
+      'blastContact',
+      'blastPoint',
+      'fx',
+      'emitters',
+      'tracer',
+      'sfx',
+      'kind',
+      'body',
+    ])
+      delete $('#field').dataset[key]
+    for (let a of [me, bot]) {
+      const base = a.base
+      const lastLife = (a === me ? red : blue) === 2
+      a.u.hp = Math.round(base.hp * (lastLife && base.card?.passives.some((s) => s.id === 70020) ? 1.18 : 1))
+      Object.assign(a, {
+        phaseLock: 0,
+        hp: a.u.hp,
+        striking: 0,
+        auxWait: 0,
+        rack: createRack(a.u.card),
+        down: 0,
+        protected: 0,
+        stagger: 0,
+        stealth: 0,
+        surge: 0,
+        windup: null,
+        heldFire: false,
+        en: a.u.boost,
+        sp: a.sp ?? 0,
+        swing: null,
+        queuedMelee: null,
+        vy: 0,
+        ground: true,
+        dash: 0,
+        speed: V(),
+        powered: false,
+        depleted: false,
+        lift: false,
+        cd: a === me ? 0 : 1.45,
+        action: { x: 0, z: 0 },
+        charge: 0,
+        stun: 0,
+
+        recover: 0,
+        cap: a.u.boost,
+        lastHP: null,
+        lastLife,
+        dir: V(),
+        jumpCD: 0,
+        evade: 0,
+      })
+      // Built-in units already specify their fire interval in seconds.
+      if (!a.model.asset) a.rack[1].delay = a.u.rate
+      a.litSkills = []
+      refresh(a, true)
+      a.p.set(spawnX, 0, spawnZ + (a === me ? 10 : -10))
+      a.p.y = groundAt(a.p.x, a.p.z)
+      a.model.reset()
+      a.model.root.visible = a.shade.visible = true
+    }
+    cycle = 1.68
+    alert = null
+    zone.visible = false
+    yaw = pitch = 0
+    zoom = 0
+    forward.set(0, 0, -1)
+    say(blue ? '避开红圈  ·  伺机反击' : me.u.card ? '' : '长按推进加速  ·  按住跳跃升空', 1.65)
+  }
+  reset()
+  function clean() {
+    me.queuedMelee = null
+    keys.clear()
+    held.clear()
+    tilt.clear()
+    lookPointers.clear()
+    manualFire = mouseAssist = assisting = false
+    actions.clear()
+    stick = null
+    outer = false
+    pad.classList.remove('sprint')
+    sx = sy = 0
+    pad.firstChild.style.transform = ''
+    buttons.forEach((k) => $('#' + k).classList.remove('down'))
+  }
+  clean()
+  const state = {
+    paused: false,
+    waiting: false,
+    waitForLandscape(value) {
+      if (state.waiting === value) return
+      state.waiting = value
+      clean()
+      if (value) silence()
+    },
+    update,
+    dispose() {
+      stopCast('exit')
+      endMovie()
+      fade.restore()
+      disposed = true
+      activeFX.forEach((f) => f.dispose())
+      for (const obj of [...stage.children]) scene.add(obj)
+      stage.removeFromParent()
+      if (fog) {
+        fog.near /= terrainScale
+        fog.far /= terrainScale
+      }
+      camera.far = far
+      camera.updateProjectionMatrix()
+      if (alt) swapForm(false)
+      triggerArt.innerHTML = defaultArt
+      delete triggerArt.dataset.icon
+      triggerButton.removeAttribute('aria-label')
+      triggerButton.removeAttribute('title')
+      triggerButton.style.removeProperty('--wait')
+      events.abort()
+      clean()
+      clearFx()
+      other?.model.dispose()
+      zone.removeFromParent()
+      redTint.dispose()
+      border.material.dispose()
+      fill.dispose()
+      edge.dispose()
+      for (let a of [me, bot]) {
+        a.model.root.removeFromParent()
+        a.model.root.scale.setScalar(1)
+        a.p.set(0, 0, 0)
+        a.model.root.visible = true
+        a.model.reset()
+        a.shade.removeFromParent()
+        a.shade.geometry.dispose()
+        a.shade.material.dispose()
+      }
+      blocks.forEach((b) => (b.g.visible = true))
+    },
+  }
+  function pause() {
+    if (state.waiting || state.paused || done) return
+    state.paused = true
+    silence()
+    clean()
+    popup(
+      'PAUSED',
+      '对战暂停',
+      '<p>先得 3 分获胜。用左摇杆或 WASD 移动，按住射击或 J 连射。长按推进或 Shift 持续加速，按住跳跃或空格升空。按住推进向上或向下滑可改变高度，电脑按 C 下降。共用蓝条，落地恢复。退出本局不会记录战报。</p>',
+      [
+        [
+          '继续对战',
+          () => {
+            state.paused = false
+          },
+        ],
+        ['退出本局', exit],
+      ],
+    )
+  }
+  on($('#pause'), 'click', pause)
+  on(document, 'visibilitychange', () => {
+    if (document.hidden) pause()
+  })
+  on(window, 'blur', () => {
+    if (!document.hidden) clean()
+  })
+  const mapping = {
+    KeyF: 'assist',
+    KeyR: 'transform',
+    KeyI: 'aux',
+    KeyJ: 'fire',
+    ShiftLeft: 'boost',
+    ShiftRight: 'boost',
+    KeyK: 'strike',
+    KeyL: 'ult',
+    Space: 'jump',
+  }
+  on(window, 'keydown', (e) => {
+    if (state.waiting || state.paused || done) return
+    if (e.code === 'Escape') {
+      e.preventDefault()
+      pause()
+      return
+    }
+    if (e.code in mapping || ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC'].includes(e.code)) e.preventDefault()
+    if (e.repeat) return
+    if (movie) return
+    if (kinds && !e.ctrlKey && !e.altKey && !e.metaKey && /^(Digit[123]|Numpad[123]|KeyQ)$/.test(e.code)) {
+      e.preventDefault()
+      if (e.code === 'KeyQ') {
+        for (let n = 1; n <= kinds.length; n++) {
+          const index = (weapon + n) % kinds.length
+          if (kinds[index]) {
+            equip(index)
+            break
+          }
+        }
+      } else equip(Number(e.code.slice(-1)) - 1)
+      return
+    }
+    keys.add(e.code)
+    if (mapping[e.code]) actions.add(mapping[e.code])
+  })
+  on(window, 'keyup', (e) => keys.delete(e.code))
+  // Blank-space drags and drags on the trigger use the same orbit.
+  on(aimPad, 'contextmenu', (e) => e.preventDefault())
+  on(aimPad, 'pointerdown', (e) => {
+    if (
+      !kinds ||
+      movie ||
+      state.waiting ||
+      state.paused ||
+      e.target.closest('#pad,button:not(#fire),#weapons')
+    )
+      return
+    const trigger = e.target.closest('#fire')
+    if (!trigger) aimPad.setPointerCapture(e.pointerId)
+    if (e.pointerType === 'mouse') {
+      if (e.button === 2) mouseAssist = true
+      else if (e.button === 0 && !trigger) {
+        manualFire = true
+        actions.add('fire')
+      }
+    }
+    lookPointers.set(e.pointerId, [e.clientX, e.clientY])
+  })
+  on(aimPad, 'pointermove', (e) => {
+    const prev = lookPointers.get(e.pointerId)
+    if (!prev || movie || state.paused) return
+    if (e.pointerType === 'mouse') {
+      mouseAssist = !!(e.buttons & 2)
+      manualFire = !!(e.buttons & 1)
+    }
+    const sens = (e.pointerType === 'mouse' ? 1.65 : 2.45) / Math.max(300, innerHeight)
+    if (!me.stun && !casting) {
+      yaw += clamp((e.clientX - prev[0]) * sens, -1, 1)
+      pitch = clamp(pitch - (e.clientY - prev[1]) * sens, -1.05, 0.93)
+    }
+    prev[0] = e.clientX
+    prev[1] = e.clientY
+  })
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    on(aimPad, type, (e) => {
+      lookPointers.delete(e.pointerId)
+      if (e.pointerType === 'mouse') manualFire = mouseAssist = false
+    })
+  on(window, 'mousedown', (e) => {
+    if (!kinds || movie || state.waiting || state.paused || e.target.closest?.('button,#pad')) return
+    if (e.button === 2) mouseAssist = true
+    if (e.button === 0) {
+      manualFire = true
+      actions.add('fire')
+    }
+  })
+  on(window, 'mouseup', (e) => {
+    if (e.button === 2) mouseAssist = false
+    if (e.button === 0) manualFire = false
+  })
+  function move(e) {
+    if (e.pointerId !== stick) return
+    let r = pad.getBoundingClientRect(),
+      x = e.clientX - r.left - r.width / 2,
+      y = e.clientY - r.top - r.height / 2
+    let radius = r.width * 0.31,
+      d = Math.max(radius, Math.hypot(x, y))
+    const old = outer
+    outer = d > radius * (outer ? 1.29 : 1.66)
+    if (!old && outer) actions.add('boost')
+    pad.classList.toggle('sprint', outer)
+    sx = x / d
+    sy = -y / d
+    pad.firstChild.style.transform = 'translate(' + sx * radius + 'px,' + -sy * radius + 'px)'
+  }
+  on(pad, 'pointerdown', (e) => {
+    if (stick !== null) return
+    stick = e.pointerId
+    pad.setPointerCapture(stick)
+    move(e)
+  })
+  on(pad, 'pointermove', move)
+  on(pad, 'lostpointercapture', (e) => {
+    if (stick === e.pointerId) {
+      stick = null
+      outer = false
+      pad.classList.remove('sprint')
+      sx = sy = 0
+      pad.firstChild.style.transform = ''
+    }
+  })
+  for (let key of buttons) {
+    let el = $('#' + key)
+    on(el, 'pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      el.setPointerCapture(e.pointerId)
+      actions.add(key)
+      held.set(e.pointerId, key)
+      if (key === 'boost') tilt.set(e.pointerId, { y: e.clientY, axis: 0 })
+      el.classList.add('down')
+    })
+    on(el, 'pointermove', (e) => {
+      const input = tilt.get(e.pointerId)
+      if (input) {
+        const dy = input.y - e.clientY
+        input.axis = Math.abs(dy) < 13 ? 0 : clamp(dy / 42, -1, 1)
+      }
+    })
+    const release = (e) => {
+      held.delete(e.pointerId)
+      tilt.delete(e.pointerId)
+      if (![...held.values()].includes(key)) el.classList.remove('down')
+    }
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) on(el, event, release)
+    on(el, 'click', (e) => {
+      if (!e.detail) actions.add(key)
+    })
+  }
+  function hitFx(p, col, n = 8) {
+    for (let j = 0; j < n; j++) {
+      let obj = fx(scene, ball, col, p)
+      obj.scale.setScalar(0.04 + Math.random() * 0.11)
+      fxs.push({
+        obj,
+        v: V(Math.random() - 0.5, Math.random() - 0.27, Math.random() - 0.5).multiplyScalar(10),
+        life: 0.13 + Math.random() * 0.18,
+      })
+    }
+  }
+  function beam(p, q, c, w = 0.074) {
+    let obj = fx(scene, tube, c, p.clone().lerp(q, 0.5))
+    obj.scale.set(w, p.distanceTo(q), w)
+    obj.quaternion.setFromUnitVectors(V(0, 1, 0), q.clone().sub(p).normalize())
+    fxs.push({ obj, life: 0.108, beam: true })
+  }
+  function refresh(a, quiet = false) {
+    if (a.lastHP === a.hp && a.lastSP === a.sp) return
+    a.lastSP = a.sp
+    a.lastHP = a.hp
+    const old = a.cap || a.u.boost
+    a.mods = modifiers(a.u.card, a.u.card ? (a.hp * a.u.card.hp) / a.u.hp : a.hp, a.sp, a.lastLife)
+    a.cap = Math.round(a.u.boost * a.mods.fuel)
+    a.en = Math.min(a.cap, a.en + Math.max(0, a.cap - old))
+    a.reach = a.u.reach * a.mods.range
+    const previous = a.litSkills || []
+    a.litSkills = a.mods.active
+    const lit = a.litSkills.filter((s) => !previous.some((p) => s.id === p.id))
+    if (a === me) {
+      const list = $('#perks')
+      if (previous.some((p) => !a.litSkills.some((s) => s.id === p.id))) notifyTime = 0
+      if (!quiet && lit.length && a.hp > 0) {
+        const col = skillTint(lit.at(-1), a.model.asset?.fx)
+        notification.style.setProperty('--skill', '#' + col.getHexString())
+        notification.querySelector('b').textContent = lit.map((s) => s.name).join(' + ')
+        notification.hidden = false
+        notifyTime = 2.1
+        skillAnimation = notification.getAnimations()[0]
+        skillAnimation?.pause()
+        beep(670, 0.28, 1330, 0.054)
+        burst(a)
+      }
+      list.replaceChildren()
+      for (const [index, s] of (a.u.card?.passives || []).entries()) {
+        const active = a.litSkills.includes(s)
+        const tag = document.createElement('span')
+        tag.style.setProperty('--skill', '#' + skillTint(s, a.model.asset?.fx).getHexString())
+        const glyph = document.createElement('i'),
+          name = document.createElement('b'),
+          state = document.createElement('em')
+        glyph.textContent = String(index + 1).padStart(2, '0')
+        name.textContent = s.name
+        state.textContent = active
+          ? '已发动'
+          : skillRequirement(s, index, (100 * a.hp) / a.u.hp, a.sp, a.lastLife)
+        tag.append(glyph, name, state)
+        tag.classList.toggle('on', active)
+        tag.dataset.skill = s.id
+        list.append(tag)
+      }
+      list.hidden = !a.u.card
+    }
+  }
+  function damage(from, to, n, kind) {
+    const a = from.mods,
+      d = to.mods
+    if (!from.u.card && !to.u.card) return n
+    if (d.phase && !to.phaseLock && kind !== 'special') {
+      to.phaseLock = 4
+      if (to === me) say('伤害无效化')
+      return 0
+    }
+    const dist = from.p.distanceTo(to.p)
+    const defense = d.armor * (kind === 'melee' ? d.short : dist < 21 ? d.mid : d.long)
+    const resistance =
+      kind === 'shell' || kind === 'rapid' ? d.solid : kind === 'beam' || kind === 'heavy' ? d.beam : 1
+    const mult = kind === 'melee' ? a.melee : kind === 'special' ? a.special : 1
+    return Math.max(1, Math.round(n * a.damage * mult * defense * resistance))
+  }
+  function startSwing(a, target, slot) {
+    const g = a.u.card?.gear[slot]
+    const shape = meleeShape(g, a.size)
+    const delta = target.p.clone().sub(a.p)
+    shape.heading = Math.atan2(delta.x, delta.z)
+    shape.parts = multiHits(g)
+    shape.nextPart = 0
+    if (shape.parts > 1) shape.duration = 0.25 + shape.parts * 0.085
+    a.swing = shape
+    a.striking = shape.duration
+    a.action.slashDuration = shape.duration
+
+    a.strikeSlot = slot
+    a.action.blade = slot
+    a.action.punch = true
+    return shape
+  }
+  function strike(a, target, dt, dist, wall) {
+    if (a.striking <= 0) return
+    a.striking = Math.max(0, a.striking - dt)
+    const shape = a.swing
+    const phase = 1 - a.striking / shape.duration
+    if (
+      target.protected ||
+      a.stun ||
+      a.hp <= 0 ||
+      target.hp <= 0 ||
+      wall ||
+      !meleeContact(a, target, shape, shape.heading)
+    )
+      return
+    const gap = shape.parts > 1 ? 0.62 / (shape.parts - 1) : 0
+    const start = shape.parts > 1 ? 0.18 : 0.31
+    const part = gap ? Math.floor((phase - start) / gap) : 0
+    if (phase < start || phase > 0.94 || part < shape.nextPart || part >= shape.parts) return
+    shape.nextPart = part + 1
+    const power = a.strikePower || a.u.melee
+    const dealt = damage(a, target, power, 'melee')
+    hurt(target, dealt)
+    if (shape.nextPart === shape.parts) a.striking = 0
+    a.dash = 0
+    const blade = a.model.asset?.fx.melee
+    if (blade) {
+      const finish = shape.nextPart === shape.parts
+      localFx.push(
+        impact(scene, blade, center(target).lerp(center(a), 0.28), (finish ? 0.94 : 0.56) * contact, true),
+      )
+      sample(blade.impact, 0.16)
+    }
+    if (dealt) stagger(target, a.rack[a.strikeSlot].stagger, true)
+    if (a === me) {
+      const hud = $('#field').dataset
+      hud.meleeSlot = String(a.strikeSlot + 1)
+      hud.meleePart = String(shape.nextPart)
+      hud.meleeDamage = String(dealt)
+    }
+    if (target.down) burst(target)
+    shake = shape.nextPart === shape.parts ? 0.09 : 0.035
+  }
+  function stagger(a, points, melee = false) {
+    if (!a.hp || a.protected) return
+    if (applyStagger(a, points)) {
+      a.down = 1.6
+      a.protected = 2.2
+      a.stun = a.down
+      sample(a.model.asset?.fx.sound('knockdown'), 0.16)
+      say(a === bot ? '击倒  ·  解除锁定' : '被击倒  ·  暂时无敌', 1.35)
+    } else if (melee || points >= 300) a.stun = Math.max(a.stun, hitStop(a, points, melee))
+    else return
+    a.queuedMelee = null
+    a.lockTime = a.stun
+    a.speed.set(0, 0, 0)
+    a.vy = a.striking = a.auxWait = a.dash = 0
+    a.windup = null
+    a.powered = a.lift = a.heldFire = false
+    a.action = { x: 0, z: 0, hit: true }
+    const attacker = a === bot ? me : bot
+    if (a.down) {
+      attacker.queuedMelee = null
+      attacker.windup = null
+      attacker.striking = attacker.auxWait = 0
+      attacker.heldFire = false
+    }
+  }
+  function hurt(a, n, grantAttacker = true) {
+    if (a.protected || a.hp <= 0 || n <= 0) return
+    let actual = Math.min(a.hp, n)
+    a.action.hit = true
+    a.hp -= actual
+    record[a === bot ? 'damage' : 'taken'] += actual
+
+    const attacker = a === bot ? me : bot
+    gainSP(a, actual, true, a.hp <= 0)
+    gainSP(attacker, actual, false, a.hp <= 0, grantAttacker)
+    refresh(a)
+    if (grantAttacker) refresh(attacker)
+    if (a === me) {
+      flash = 0.79
+      shake = 0.064
+      beep(149, 0.104, 57, 0.055)
+    }
+    hitFx(center(a), a === bot ? 0xffab26 : 0xff5523)
+  }
+  function burst(a) {
+    let obj = fx(scene, ring, 0x19eaff, center(a))
+    obj.rotation.x = Math.PI / 2
+    obj.scale.setScalar(a.size)
+    fxs.push({ obj, life: 0.44, wave: a.size })
+  }
+  function jump(a) {
+    if (!a.ground || a.en < 7 || a.depleted) return
+    a.vy = 16.5
+    a.ground = false
+    if (!a.mods.freeLift) a.en -= 7
+    a.charge = 0.32
+    if (a === me && !sample(a.model.asset?.fx.sound('jump_01'), 0.115)) beep(240, 0.18, 652)
+  }
+  function dash(a, v) {
+    if (a.powered || a.dash > 0 || a.en < 8 || a.depleted) return
+    a.dir.copy(v).normalize()
+    a.dash = 0.15
+    a.action.dashStart = true
+    if (!a.mods.free) a.en -= 8
+    a.charge = 0.32
+    if (a === me) {
+      record.dashes++
+      if (!sample(a.model.asset?.fx.sound('boost_forward_01'), 0.12)) beep(396, 0.2, 68)
+    }
+  }
+  function step(a, v, dt, boost = false, vertical = 0) {
+    const cast = a === me ? casting : null
+    if (a.stun > 0 || cast) {
+      v.set(0, 0, 0)
+      boost = false
+      vertical = 0
+    }
+    const prev = a.p.clone()
+    // A tap buys a short impulse. Holding either control uses one reservoir.
+    if (a.depleted && a.en >= 12 && !boost && vertical <= 0) a.depleted = false
+    const active = a.en > 0 && !a.depleted
+    const sprint = a.dash > 0 || (boost && active)
+    if (sprint && !a.powered) a.action.dashStart = true
+    a.powered = sprint
+    a.lift = vertical > 0 && active
+    if (sprint && a.striking > 0 && a === me) {
+      a.dir.subVectors(bot.p, me.p).setY(0).normalize()
+    } else if (sprint && v.lengthSq() > 0.01) a.dir.copy(v).normalize()
+    else if (sprint && a.dash <= 0) a.dir.copy(forward)
+    const burn = (sprint && a.dash <= 0 && !a.mods.free ? 24 : 0) + (a.lift && !a.mods.freeLift ? 18 : 0)
+    if (burn > 0 && !a.surge) {
+      a.en = Math.max(0, a.en - burn * dt)
+      a.charge = 0.32
+      if (!a.en) {
+        a.depleted = true
+        if (a === me) say('推进耗尽 · 松开并落地恢复')
+      }
+    }
+    const move = sprint ? a.dir : v
+    const desired = move
+      .clone()
+      .multiplyScalar(
+        a.u.speed *
+          a.mods.speed *
+          (sprint ? a.mods.boost * (a.u.thrust || 1) * (a.dash > 0 ? 2.95 : 2.36) : 1),
+      )
+    a.speed.lerp(desired, 1 - Math.exp(-dt * (sprint ? 32 : 24) * (a.u.response || 1)))
+    if (cast) a.speed.copy(cast.direction).multiplyScalar(cast.stride(dt) / Math.max(dt, 0.00001))
+    if (a.speed.lengthSq() < 0.001) a.speed.set(0, 0, 0)
+    if (a === me) {
+      const delta = bot.p.clone().sub(me.p)
+      delta.y = 0
+      const range = delta.length()
+      delta.normalize()
+      const toward = a.speed.dot(delta)
+      const allowed = Math.max(0, range - 2.7 * contact) / Math.max(dt, 0.001)
+      if (toward > allowed) a.speed.addScaledVector(delta, allowed - toward)
+    }
+    const count = Math.max(1, Math.ceil((a.speed.length() * dt) / 0.48))
+    for (let i = 0; i < count; i++) {
+      for (const axis of ['x', 'z']) {
+        const old = a.p[axis],
+          edge = bounds[axis === 'x' ? 0 : 1]
+        a.p[axis] = clamp(old + (a.speed[axis] * dt) / count, -edge, edge)
+        if (
+          groundAt(a.p.x, a.p.z) > Math.max(prev.y, groundAt(prev.x, prev.z)) + 0.96 * a.size ||
+          blocks.some((b) => inside(a.p, b, 0.74 * a.size) && prev.y < b.h - 0.001)
+        ) {
+          a.p[axis] = old
+          a.speed[axis] = 0
+        }
+      }
+    }
+    let floor = groundAt(a.p.x, a.p.z)
+    for (const b of blocks)
+      if (inside(a.p, b, 0.74 * a.size) && prev.y >= b.h - 0.001) floor = Math.max(floor, b.h)
+    if (cast) a.vy = 0
+    else if (vertical < 0 && !a.ground) a.vy = -14
+    else if (a.lift) a.vy = T.MathUtils.lerp(a.vy, vertical * 8.8, 1 - Math.exp(-dt * 17))
+    else if (sprint && !a.ground && active) a.vy *= Math.exp(-dt * 15)
+    else a.vy -= 31 * dt
+    a.p.y += a.vy * dt
+    if (a.p.y > Math.max(14, floor + 4, groundAt(spawnX, spawnZ) + 14)) {
+      a.p.y = Math.max(14, floor + 4, groundAt(spawnX, spawnZ) + 14)
+      a.vy = 0
+    }
+    a.ground = a.p.y <= floor + 0.001
+    if (a.ground) {
+      a.p.y = floor
+      a.vy = 0
+      if (a.charge <= 0 && !burn) a.en = Math.min(a.cap, a.en + 32 * dt * a.mods.charge)
+    }
+    tickRack(a, dt)
+    for (const k of [
+      'stealth',
+      'surge',
+      'evade',
+      'cd',
+      'phaseLock',
+      'down',
+      'dash',
+      'charge',
+      'stun',
+      'recover',
+      'protected',
+      'jumpCD',
+    ])
+      a[k] = Math.max(0, a[k] - dt)
+    if (!a.recover) a.stagger = 0
+    if (a.down > 0 && !a.ground && a.down < 1.18) {
+      a.down = a.stun = 1.18
+      a.protected = 1.78
+    }
+    a.shade.position.set(a.p.x, floor + 0.043, a.p.z)
+    a.action.x = move.x
+    a.action.z = move.z
+    a.action.boosting = sprint
+    a.action.lift = a.lift
+  }
+  function animateUnit(a, target, dt) {
+    const ranged = a === me && kinds && !a.action.punch && !a.striking && !a.rack[weapon].melee
+    const d = ranged ? muzzleTarget.clone().sub(center(a)) : target.p.clone().sub(a.p)
+    const horizontal = Math.hypot(d.x, d.z)
+    if (a === me && morph?.key && !a.stun) {
+      a.model.change(morph.key, morph.age / morph.duration)
+      a.action = { x: 0, z: 0 }
+      return
+    }
+    const input = a.action
+    if (input.punch && a.model.asset) localFx.push(slashArc(scene, a, !!(a.reverse = !a.reverse)))
+    const heading =
+      a.striking > 0
+        ? a.swing.heading
+        : target.protected || a.down
+          ? a.model.root.rotation.y
+          : Math.atan2(d.x, d.z)
+    a.model.root.rotation.y = heading
+    a.model.advance(t, dt, {
+      ...input,
+      down: a.down,
+      stun: a.stun,
+      lockTime: a.lockTime,
+      ground: a.ground,
+      vy: a.vy,
+      x: input.x * Math.cos(heading) - input.z * Math.sin(heading),
+      z: input.z * Math.cos(heading) + input.x * Math.sin(heading),
+      pitch: clamp(Math.atan2(d.y, horizontal), -0.68, 0.68),
+    })
+    a.action = { x: 0, z: 0 }
+  }
+  // One gameplay projectile can have several visual sources. Multiple emitters
+  // share a single damage event, and never multiply the recorded hit count.
+  function launch(a, target, damage, big = false, slot = big ? 2 : 1) {
+    const { profile: baseProfile, points } = a.model.discharge(big, slot)
+    const spec = a.rack[slot]
+    const profile = { ...baseProfile, size: a.size, radius: spec.radius }
+    if (spec.radius) profile.kind = 'shell'
+    const gun = a.u.card?.gear[slot]
+    profile.family = family(gun, profile.kind)
+    if (profile.family === 'solid' && profile.kind !== 'rapid') profile.kind = 'shell'
+    if (profile.family === 'cannon') {
+      profile.big = true
+      profile.kind = 'heavy'
+    }
+    if (profile.family === 'beam') {
+      profile.big = false
+      profile.kind = 'beam'
+    }
+    if (profile.family === 'scatter' || profile.family === 'pods') {
+      profile.kind = gun?.type === 2 && !/光束/.test(gun.name) ? 'rapid' : 'beam'
+      profile.rapid = profile.kind === 'rapid'
+      profile.big = false
+      profile.body = null
+    }
+    profile.shape = footprint(gun, profile.kind)
+    profile.edge = gun?.extentB > 0 && gun.extentA > 0 ? gun.extentB / gun.extentA : 0.7
+    const enemy = a === bot
+    const aim = enemy ? center(target) : muzzleTarget.clone()
+    if (enemy && target.mods.jam && !a.mods.radar && aim.distanceTo(a.p) > 8) {
+      aim.addScaledVector(target.speed, -0.6)
+    }
+    const from = center(a)
+    if (enemy && !target.mods.jam) {
+      // NPCs react to the previous position. Neither side predicts future movement.
+      aim.addScaledVector(target.speed, -0.045)
+    }
+    // Keep a long attachment from starting a shot beyond a close target.
+    const maxDistance = from.distanceTo(aim) - 0.4
+    for (const point of points) {
+      const arm = point.clone().sub(from)
+      if (arm.length() > maxDistance) point.copy(from).add(arm.setLength(Math.max(0.1, maxDistance)))
+    }
+    const offsets = clusterOffsets(profile.family)
+    const pod = profile.family === 'pods',
+      scatter = profile.family === 'scatter'
+    const volley = { counted: false, contacts: 0 }
+    const axis = aim.clone().sub(from).normalize()
+    const right = axis
+      .clone()
+      .cross(V(0, 1, 0))
+      .normalize()
+    const up = right.clone().cross(axis).normalize()
+    const length =
+      profile.kind === 'shell'
+        ? 5.8
+        : profile.rapid
+          ? 2.6
+          : profile.family === 'cannon'
+            ? 24
+            : enemy
+              ? 4.2
+              : 11.5
+    const speed =
+      spec.shellSpeed ||
+      (enemy ? 25 : profile.kind === 'shell' ? 45 : profile.rapid ? 103 : profile.big ? 160 : 175)
+    if (!sample(profile.sound, enemy ? 0.074 : big ? 0.21 : 0.155)) beep(enemy ? 414 : 722, 0.07, 135, 0.026)
+    for (const [j, [x, y]] of offsets.entries()) {
+      const source = points[0].clone()
+      if (pod) {
+        source
+          .copy(from)
+          .addScaledVector(right, x * 3.4 * a.size)
+          .addScaledVector(up, y * 3.2 * a.size)
+          .addScaledVector(axis, 1.25)
+        if (blocked(from, source)) source.copy(from).addScaledVector(up, a.size)
+      }
+      if (blocked(from, source)) source.copy(from)
+      const origins =
+        offsets.length === 1 ? points.map((p) => (blocked(from, p) ? from.clone() : p)) : [source.clone()]
+      const dir = aim.clone().sub(source).normalize()
+      if (scatter)
+        dir
+          .addScaledVector(right, x * 0.086)
+          .addScaledVector(up, y * 0.086)
+          .normalize()
+      const delay = pod ? 0.18 + j * 0.13 : 0
+      if (pod) localFx.push(remotePod(scene, from, source, axis, delay, profile))
+      const trails = origins.map((p) => {
+        if (!pod && j === 0) localFx.push(muzzleFlash(scene, profile, p))
+        const trail = bolt(scene, profile, enemy)
+        if (pod) trail.group.visible = false
+        return trail
+      })
+      projectiles.push({
+        source,
+        current: source.clone(),
+        dir,
+        points: origins,
+        aim,
+        profile,
+        trails,
+        target,
+        damage: damage / offsets.length,
+        attacker: a,
+        stagger: spec.stagger,
+        slot,
+        speed,
+        length,
+        big,
+        enemy,
+        travel: 0,
+        limit: gun?.range ? (gun.range / 100) * a.mods.range : a.reach,
+        fade: 0,
+        first: true,
+        volley,
+        delay,
+      })
+    }
+    const field = $('#field')
+    if (!enemy) {
+      delete field.dataset.impact
+      field.dataset.family = profile.family
+      field.dataset.pellets = String(offsets.length)
+      field.dataset.contacts = '0'
+      field.dataset.kind = profile.kind
+      field.dataset.diameter = profile.shape.width.toFixed(3)
+      field.dataset.body = profile.body?.tex || ''
+      field.dataset.fx = profile.path
+      field.dataset.emitters = String(points.length)
+      field.dataset.tracer = profile.trace?.tex || ''
+      field.dataset.sfx = profile.sound ? 'zsd' : 'tone'
+    }
+  }
+  function resolve(s, pos, contact) {
+    s.current.copy(pos)
+    s.travel = pos.distanceTo(s.source)
+    s.fade = 0.14
+    if (!contact) return
+    const radius = s.profile.radius
+    const direct = contact === 'unit' ? s.target : null
+    let total = 0,
+      scale = 0
+    if (respawn <= 0)
+      for (const unit of combatants) {
+        if (unit === s.attacker) continue
+        const factor = damageScale(pos, radius, unit, unit === direct, blocked, s.profile.edge)
+        if (!factor) continue
+        if (!s.enemy && !s.volley.counted) record.hits++
+        s.volley.counted = true
+        s.volley.contacts++
+        if (!s.enemy) $('#field').dataset.contacts = String(s.volley.contacts)
+        const before = unit.hp
+        const dealt = damage(s.attacker, unit, s.damage * factor, s.profile.kind)
+        hurt(unit, dealt)
+        const actual = before - unit.hp
+        total += actual
+        scale = Math.max(scale, factor)
+        if (actual > 0 && unit.hp > 0 && !s.volley.staggered) {
+          stagger(unit, s.stagger)
+          s.volley.staggered = true
+        }
+        if (actual && s.big) shake = Math.max(shake, 0.17 * factor)
+        if (actual && radius && !s.enemy) {
+          blastPoint.copy(center(unit))
+          blastUntil = t + 0.72
+          blastNumber.querySelector('b').textContent = '−' + actual
+          blastNumber.classList.toggle('direct', unit === direct)
+        }
+      }
+    const intensity = radius
+      ? clamp(radius * 0.28, 0.45, 1.5)
+      : direct
+        ? s.target.size
+        : s.attacker.size * 0.83
+    if (
+      s.profile.family !== 'scatter' ||
+      !s.volley.spark ||
+      (contact === 'unit' && s.volley.contacts === 1)
+    ) {
+      localFx.push(impact(scene, s.profile, pos, intensity))
+      s.volley.spark = true
+    }
+    if (!s.enemy) {
+      const log = $('#field').dataset
+      log.impact = contact
+      if (radius) {
+        log.blastContact = contact
+        log.blastRadius = String(radius)
+        log.blastPoint = pos
+          .toArray()
+          .map((v) => v.toFixed(2))
+          .join(',')
+        log.blastDamage = String(total)
+        log.blastScale = scale.toFixed(3)
+      }
+    }
+    if (!s.volley.sound) sample(s.profile.impact, s.enemy ? 0.065 : s.big ? 0.14 : 0.068)
+    s.volley.sound = true
+  }
+  function flight(dt) {
+    localFx.update(dt)
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      const s = projectiles[i]
+      if (s.delay > 0) {
+        s.delay -= dt
+        if (s.delay > 0) continue
+        s.trails.forEach((o) => (o.group.visible = true))
+        localFx.push(muzzleFlash(scene, s.profile, s.source))
+      }
+      if (s.fade > 0) {
+        s.fade -= dt
+        if (s.fade <= 0) {
+          for (const trail of s.trails) trail.dispose()
+          projectiles.splice(i, 1)
+          continue
+        }
+      } else {
+        // Sweep the complete step, including frames that cross a whole target.
+        const to = Math.min(s.limit, s.travel + (s.first ? Math.min(dt, 0.012) : dt) * s.speed)
+        s.first = false
+        const next = s.source.clone().addScaledVector(s.dir, to)
+        const fraction =
+          respawn <= 0 && !s.target.protected && s.target.hp > 0
+            ? sweep(s.current, next, s.target, s.profile.shape)
+            : Infinity
+        const hit = Number.isFinite(fraction)
+        if (hit) next.lerpVectors(s.current, next, fraction)
+        let surface = obstruction(s.current, next)
+        if (surface) {
+          let lo = 0,
+            hi = 1
+          for (let j = 0; j < 9; j++) {
+            const mid = (lo + hi) * 0.5
+            const hitSurface = obstruction(s.current, s.current.clone().lerp(next, mid))
+            if (hitSurface) {
+              hi = mid
+              surface = hitSurface
+            } else lo = mid
+          }
+          const outside = s.current.clone().lerp(next, lo).addScaledVector(s.dir, -0.006)
+          if (surface === 'ground') outside.y = Math.max(outside.y, groundAt(outside.x, outside.z) + 0.012)
+          resolve(s, outside, surface)
+        } else if (hit) resolve(s, next, 'unit')
+        else if (to === s.limit) resolve(s, next, s.profile.radius ? 'range' : null)
+        else {
+          s.travel = to
+          s.current.copy(next)
+        }
+      }
+      const alpha = s.fade ? s.fade / 0.14 : 1
+      const tail = Math.max(0, s.travel - s.length * alpha)
+      const dist = Math.max(0.01, s.source.distanceTo(s.aim))
+      for (let j = 0; j < s.trails.length; j++) {
+        const from = s.points[j],
+          diff = from.clone().sub(s.source)
+        const base = s.source
+          .clone()
+          .addScaledVector(s.dir, tail)
+          .addScaledVector(diff, Math.max(0, 1 - tail / dist))
+        const tip = s.current.clone().addScaledVector(diff, Math.max(0, 1 - s.travel / dist))
+        s.trails[j].draw(base, tip, camera.position, alpha)
+      }
+    }
+    $('#field').dataset.projectiles = String(projectiles.length)
+  }
+  function attack(dt) {
+    updateForm(dt)
+    let x = sx + Number(keys.has('KeyD')) - Number(keys.has('KeyA')),
+      z = sy + Number(keys.has('KeyW')) - Number(keys.has('KeyS'))
+    let right = V(-forward.z, 0, forward.x)
+    let v = forward.clone().multiplyScalar(z).addScaledVector(right, x).clampLength(0, 1)
+    let dir = bot.p.clone().sub(me.p)
+    dir.y = 0
+    let len = dir.length()
+    dir.normalize()
+    if (len < 2.9 * contact && v.dot(dir) > 0) v.addScaledVector(dir, -v.dot(dir))
+    const pressed = [...held.values()]
+    const boost = outer || keys.has('ShiftLeft') || keys.has('ShiftRight') || pressed.includes('boost')
+    const vertical = keys.has('KeyC')
+      ? -1
+      : keys.has('Space') || pressed.includes('jump')
+        ? 1
+        : [...tilt.values()][0]?.axis || 0
+    let locked = me.stun > 0 || !!morph || !!casting
+    if (locked) actions.clear()
+    if (actions.has('ult') && me.model.asset) {
+      actions.delete('ult')
+      if (me.sp < 100) say('必杀能量不足')
+      else if (me.protected || bot.protected || !bot.hp) say('暂时无法施放')
+      else if (me.striking || me.auxWait) say('动作未结束')
+      else {
+        startCast()
+        locked = true
+        actions.clear()
+      }
+    }
+    if (!locked && (actions.has('jump') || (vertical > 0 && me.ground))) jump(me)
+    if (actions.has('boost')) dash(me, v.length() > 0.1 ? v : forward)
+    if (bot.protected) {
+      for (const key of ['strike', 'fire', 'aux', 'ult']) actions.delete(key)
+    }
+    const trigger =
+      !bot.protected &&
+      !locked &&
+      (manualFire || keys.has('KeyJ') || actions.has('fire') || pressed.includes('fire'))
+    const bladeSlot = me.rack[weapon].melee
+    const utility = me.rack[2].utility
+    if (utility && (actions.has('aux') || (trigger && weapon === 2))) {
+      actions.delete('aux')
+      if (!me.cd && ready(me.rack[2])) {
+        spend(me.rack[2], me.mods.rate)
+        me.cd = 0.45
+        if (utility === '修理') {
+          me.hp = Math.min(me.u.hp, me.hp + Math.round(me.u.hp * 0.22))
+          refresh(me)
+        }
+        if (utility === '增幅') {
+          me.en = me.cap
+          me.surge = 3
+        }
+        if (utility === '突进') dash(me, v.lengthSq() ? v : forward)
+        if (utility === '隐身') me.stealth = 3
+        burst(me)
+        say(utility + '已启动')
+      }
+    }
+    const quickBlade = actions.has('aux') && me.u.card?.gear[2]?.type === 1
+    if (quickBlade) actions.delete('aux')
+    if (!me.rack[0].melee) actions.delete('strike')
+    if (!kinds?.[2]) actions.delete('aux')
+    const requested = quickBlade ? 2 : actions.has('strike') ? 0 : weapon
+    if (locked || bot.protected) me.queuedMelee = null
+    else if (
+      (quickBlade || actions.has('strike') || (actions.has('fire') && bladeSlot)) &&
+      me.rack[requested].melee
+    ) {
+      me.queuedMelee = { slot: requested, expires: t + 0.36 }
+    }
+    if (me.queuedMelee?.expires < t) me.queuedMelee = null
+    const slot = me.queuedMelee?.slot ?? weapon
+    if (
+      (me.queuedMelee || (trigger && bladeSlot)) &&
+      !locked &&
+      !bot.protected &&
+      me.cd <= 0 &&
+      me.striking <= 0 &&
+      me.rack[slot].melee &&
+      !me.rack[slot].utility &&
+      ready(me.rack[slot]) &&
+      !me.auxWait
+    ) {
+      me.queuedMelee = null
+      const swing = startSwing(me, bot, slot)
+      if (len > swing.reach && len < swing.charge + swing.reach) {
+        if (!me.powered) dash(me, dir)
+        if (me.en > 0 && !me.depleted) {
+          me.dash = Math.max(me.dash, 0.24 + 0.1 * (1 - contact))
+          me.dir.copy(dir)
+        }
+      }
+      spend(me.rack[slot], me.mods.rate)
+      me.strikePower = [me.u.melee, me.u.damage, me.u.aux][slot]
+      me.cd = Math.max(0.43 / me.mods.rate, swing.duration)
+      me.windup = null
+      if (!sample(me.model.asset?.fx.sound('atk01_stay01'), 0.15)) beep(660, 0.14, 117)
+    }
+    let wasBlocked = blocked(center(me), center(bot)),
+      side = Math.sin(t * 1.34) > 0.1 ? -1 : 1
+    let ai = dir
+      .clone()
+      .multiplyScalar(
+        len > (bot.u.card?.gear[1]?.type === 1 ? 3.5 * contact : 15) || wasBlocked
+          ? -0.56
+          : len < 8
+            ? 0.48
+            : 0,
+      )
+      .addScaledVector(right, 0.39 * side)
+    if (!bot.stun && (wasBlocked || (bot.hp < bot.u.hp * 0.48 && len < 12)) && bot.jumpCD <= 0) {
+      jump(bot)
+      bot.jumpCD = 3.6
+    }
+    if (
+      bot.model.asset &&
+      !bot.stun &&
+      !bot.striking &&
+      !me.protected &&
+      !wasBlocked &&
+      len > 9 &&
+      bot.ground &&
+      t > 2.5 &&
+      bot.evade <= 0
+    ) {
+      dash(bot, right.clone().multiplyScalar(side))
+      bot.evade = 3.4
+    }
+    if (bot.dash > 0) ai.copy(bot.dir)
+    if (bot.stun > 0 || bot.striking > 0) ai.set(0, 0, 0)
+    step(me, v, dt, !casting && boost, casting ? 0 : vertical)
+    step(bot, ai, dt)
+    hazard(dt)
+    if (me.hp <= 0) return
+    let p = center(me),
+      q = center(bot),
+      dist = p.distanceTo(q),
+      wall = blocked(p, q)
+    const botBlade = bot.u.card?.gear[1]?.type === 1
+    if (
+      bot.model.asset &&
+      bot.rack[0].melee &&
+      !bot.stun &&
+      !me.protected &&
+      ready(bot.rack[0]) &&
+      !wall &&
+      bot.cd <= 0 &&
+      dist < 4.8 * contact
+    ) {
+      spend(bot.rack[0], bot.mods.rate)
+      startSwing(bot, me, 0)
+      bot.cd = 0.85 / bot.mods.rate
+    }
+    strike(me, bot, dt, dist, wall)
+    strike(bot, me, dt, dist, wall)
+    if (me.stun) actions.clear()
+    if (actions.has('ult') && !bot.protected && bot.hp > 0) {
+      if (me.sp < 100) say(finisher?.duration ? '必杀能量不足' : '爆发能量不足')
+      else if (wall) say('掩体遮挡')
+      else {
+        me.action.special = true
+        beam(p, q, 0x59ffff, 0.61)
+        burst(me)
+        burst(bot)
+        hurt(bot, spendSpecial(), false)
+        shake = 0.17
+        beep(820, 0.5, 57, 0.14)
+      }
+    }
+    if (
+      (actions.has('aux') || (trigger && weapon === 2 && !bladeSlot && !me.stun)) &&
+      !utility &&
+      kinds?.[2] &&
+      bot.hp > 0 &&
+      !bot.protected &&
+      ready(me.rack[2]) &&
+      me.cd <= 0.16 &&
+      !me.action.punch
+    ) {
+      me.action.special = true
+      me.auxWait = 0.65
+    }
+    const firing =
+      trigger && !bot.protected && ready(me.rack[weapon]) && weapon !== 2 && !bladeSlot && !me.stun
+    let fireNow = firing && me.cd <= 0 && bot.hp > 0
+    if (me.model.asset) {
+      if (me.action.special) {
+        me.windup = null
+        me.cd = 0.65
+        fireNow = false
+      }
+      if (me.windup !== null) me.windup = Math.max(0, me.windup - dt)
+      if (fireNow && !me.heldFire && me.windup === null) me.windup = 0.085
+      fireNow = me.windup === null ? fireNow : me.windup === 0 && bot.hp > 0
+      if (fireNow) me.windup = null
+      me.heldFire = firing
+    }
+    me.action.trigger = (firing || me.windup !== null) && me.striking <= 0
+    me.action.firstRanged = weapon === 0 && !bladeSlot
+    me.action.shot = fireNow
+    if (!casting) animateUnit(me, bot, dt)
+    if (me.auxWait > 0) {
+      me.auxWait = Math.max(0, me.auxWait - dt)
+      if (me.model.discharge(true).ready || me.auxWait <= dt) {
+        me.auxWait = 0
+        spend(me.rack[2], me.mods.rate)
+        record.shots++
+        launch(me, bot, Math.round((me.u.aux || me.u.skill * 0.54) * me.mods.aux), true)
+      }
+    }
+    if (fireNow) {
+      record.shots++
+      spend(me.rack[weapon], me.mods.rate)
+      me.cd = me.model.asset ? 0.1 : me.u.rate / me.mods.rate
+      if (me.model.asset) launch(me, bot, weapon === 0 ? me.u.first : me.u.damage, false, weapon)
+      else {
+        let from = me.model.origin()
+        let end = q.clone(),
+          ok = !wall && dist <= me.u.reach
+        if (wall) {
+          let lo = 0,
+            hi = 1
+          for (let j = 0; j < 8; j++) {
+            let mid = (lo + hi) / 2
+            if (blocked(p, p.clone().lerp(q, mid))) hi = mid
+            else lo = mid
+          }
+          end = p.clone().lerp(q, lo)
+        } else if (!ok) end = p.clone().lerp(q, me.u.reach / dist)
+        beam(from, end, me.u.light, selected === 2 ? 0.17 : 0.069)
+        beep(722, 0.1, 138, 0.042)
+        if (ok) {
+          record.hits++
+          hurt(bot, me.u.damage)
+        } else hitFx(end, 0xeafcff, 3)
+      }
+    }
+    const botFires =
+      !me.stealth &&
+      ready(bot.rack[1]) &&
+      !me.protected &&
+      !botBlade &&
+      bot.cd <= 0 &&
+      !wall &&
+      bot.stun <= 0 &&
+      bot.hp > 0 &&
+      dist <= bot.reach
+    bot.action.shot = botFires
+    bot.action.trigger = !me.protected && !botBlade && !bot.stun && !wall && bot.cd < 0.22
+    animateUnit(bot, me, dt)
+    if (botFires) {
+      spend(bot.rack[1], bot.mods.rate)
+      bot.cd = (bot.i === 2 ? 1.06 : 0.62) / bot.mods.rate / bot.mods.reload[1]
+      if (bot.model.asset) launch(bot, me, bot.u.card ? bot.u.damage : bot.i === 2 ? 175 : 97)
+      else {
+        const source = bot.model.origin()
+        let obj = fx(scene, ball, 0xff4219, source)
+        obj.scale.setScalar(0.32)
+        shots.push({
+          obj,
+          v: p.clone().sub(source).normalize().multiplyScalar(23),
+          life: 2.5,
+          damage: bot.i === 2 ? 175 : 97,
+        })
+      }
+    }
+    actions.clear()
+  }
+  function effects(dt) {
+    flight(dt)
+    for (let e of fxs) {
+      e.life -= dt
+      if (e.v) {
+        e.obj.position.addScaledVector(e.v, dt)
+        e.v.y -= 15 * dt
+      }
+      if (e.beam) e.obj.scale.x = e.obj.scale.z *= Math.exp(-dt * 14)
+      if (e.wave) e.obj.scale.addScalar(dt * 12 * e.wave)
+      if (e.life <= 0) e.obj.removeFromParent()
+    }
+    fxs = fxs.filter((e) => e.life > 0)
+    for (let s of shots) {
+      let old = s.obj.position.clone()
+      s.obj.position.addScaledVector(s.v, dt)
+      s.life -= dt
+      if (blocked(old, s.obj.position)) s.life = 0
+      else if (s.obj.position.distanceTo(center(me)) < 1.33 * me.size && respawn <= 0) {
+        hurt(me, s.damage)
+        s.life = 0
+      }
+      if (s.life <= 0) s.obj.removeFromParent()
+    }
+    shots = shots.filter((s) => s.life > 0)
+  }
+  function follow(dt) {
+    let d = bot.p.clone().sub(me.p)
+    d.y = 0
+    let angle = Math.atan2(d.x, -d.z) - yaw
+    const distance = center(me).distanceTo(center(bot))
+    const melee = me.rack[weapon].melee || me.rack[weapon].utility
+    const freeAim = !!kinds && !melee
+    const eligible =
+      !bot.protected &&
+      !me.stun &&
+      distance <= (me.u.lockRange || 38) * me.mods.range &&
+      (!bot.mods.jam || me.mods.radar) &&
+      !blocked(center(me), center(bot))
+    assisting = freeAim && assistOn() && eligible
+    if (!freeAim && !bot.protected && !casting) {
+      yaw += spanAngle(angle) * (1 - Math.exp(-15 * dt))
+      pitch *= Math.exp(-dt * 8)
+    }
+    forward.set(Math.sin(yaw), 0, -Math.cos(yaw))
+    if (t === 0) me.model.root.rotation.y = Math.PI
+    const flightView = me.model.asset ? (me.powered ? 1 : !me.ground ? 0.65 : 0) : 0
+    zoom += (flightView - zoom) * (1 - Math.exp(-dt * 7))
+    // At altitude look over the backpack towards the opponent; otherwise
+    // the two silhouettes overlap when the line of sight slopes down.
+    const drop = me.model.asset && !freeAim ? clamp(me.p.y - bot.p.y, 0, 14) : 0
+    let narrow = camera.aspect < 1,
+      near = clamp((10 - d.length()) / 7, 0, 1),
+      back = 1.9 * zoom + (me.model.asset ? -0.72 : 0) + (narrow ? 10.64 : 8.22) + near * 0.75,
+      side = (me.model.asset && !narrow ? -0.85 + zoom * 0.55 : 0) + (narrow ? 0.75 : 2.08) + near * 0.43
+    if (assisting && !casting) {
+      const adjust = (error) => turnAssist(error, dt)
+      const retract = boom.fraction
+      const ratio = (d.length() + back * retract) / (20 + back * retract)
+      const offset = Math.asin(clamp((side * retract * (1 - ratio)) / Math.max(0.1, d.length()), -0.8, 0.8))
+      yaw += adjust(spanAngle(angle - offset))
+      const camY = T.MathUtils.lerp(
+        2.1 * me.size,
+        5.24 - (1 - me.size) * 3.9 + zoom * 0.78 + near * 2.83,
+        retract,
+      )
+      const y = camY + (center(bot).y - me.p.y - camY) / ratio - 1.56 * me.size
+      pitch = clamp(pitch + adjust(Math.atan2(y, 20) - pitch), -1.05, 0.93)
+      forward.set(Math.sin(yaw), 0, -Math.cos(yaw))
+    }
+    const right = V(-forward.z, 0, forward.x)
+    camera.position.copy(me.p).addScaledVector(forward, -back).addScaledVector(right, side)
+    if (world.corridor)
+      camera.position.x = clamp(camera.position.x, -17.5 * terrainScale, 17.5 * terrainScale)
+    camera.position.y +=
+      5.24 - (1 - me.size) * 3.9 + drop * 0.55 + zoom * 0.78 + near * 2.83 + shake * (Math.random() - 0.5)
+    const pivot = center(me)
+    pivot.y += 0.54 * me.size
+    const arm = boom.move(camera, pivot, dt)
+    const opacity = 0.045 + 0.955 * T.MathUtils.smoothstep(arm, 0.13, 0.72)
+    fade.set(me.model.root, opacity)
+    const telemetry = $('#field').dataset
+    telemetry.boom = arm.toFixed(3)
+    telemetry.opacity = opacity.toFixed(3)
+    telemetry.cameraY = (camera.position.y - me.p.y).toFixed(3)
+    const aim = me.p
+      .clone()
+      .addScaledVector(forward, 7)
+      .addScaledVector(right, side * 0.39)
+    aim.y = 1.43 * me.size + drop * 0.29 + me.p.y * 0.64 + bot.p.y * 0.26 - near * 1.05
+    if (freeAim) {
+      sightPoint.copy(center(me)).addScaledVector(forward, 20)
+      sightPoint.y += Math.tan(pitch) * 20
+      const axis = sightPoint.clone().sub(camera.position).normalize()
+      const depth = clamp(center(bot).sub(camera.position).dot(axis), back * arm + 1, back * arm + 80)
+      muzzleTarget.copy(camera.position).addScaledVector(axis, depth)
+      camera.lookAt(sightPoint)
+      camera.rotateX(-0.089)
+    } else {
+      muzzleTarget.copy(center(bot))
+      camera.lookAt(aim)
+    }
+    camera.updateMatrixWorld()
+    sight.hidden = !freeAim || respawn > 0
+    if (freeAim) {
+      const cross = sightPoint.clone().project(camera)
+      sight.style.top = 50 - cross.y * 50 + '%'
+      sight.style.left = 50 + cross.x * 50 + '%'
+      sight.classList.toggle('guided', assisting)
+      sight.querySelector('span').textContent = assisting ? '辅助' : assistOn() ? '失锁' : '手动'
+      assistant.classList.toggle('active', assisting)
+      $('#field').dataset.aim = assisting ? 'assist' : 'manual'
+      $('#field').dataset.aimError = muzzleTarget.distanceTo(center(bot)).toFixed(3)
+    } else {
+      assistant.classList.remove('active')
+      $('#field').dataset.aim = 'melee'
+    }
+    assistant.hidden = !freeAim
+
+    let screen = center(bot).project(camera)
+    if (bot.model.asset) {
+      const depth = center(bot).applyMatrix4(camera.matrixWorldInverse).z
+      const size =
+        (3.77 * bot.size * camera.projectionMatrix.elements[5] * window.innerHeight) / Math.max(2, -2 * depth)
+      ui.target.style.setProperty('--bracket', clamp(size + 9, 34, 88).toFixed(1) + 'px')
+    }
+    const outside = screen.z > 1 || Math.abs(screen.x) > 1 || Math.abs(screen.y) > 1
+    const guide = $('#bearing')
+    guide.hidden = !freeAim || !outside || !!bot.protected || respawn > 0
+    guide.textContent = spanAngle(angle) > 0 ? '敌机　›' : '‹　敌机'
+    guide.style.left = spanAngle(angle) > 0 ? '91%' : '9%'
+    ui.target.hidden = !!bot.protected || respawn > 0 || outside
+    ui.target.classList.toggle('unlocked', freeAim && !assisting)
+    ui.target.style.left = clamp(50 + screen.x * 50, 12, 88) + '%'
+    ui.target.style.top = clamp(50 - screen.y * 50, 16, 82) + '%'
+  }
+  function hud() {
+    let p = center(me),
+      q = center(bot),
+      dist = p.distanceTo(q)
+    ui.time.textContent = time(Math.ceil(remaining))
+    ui.blue.textContent = blue
+    ui.red.textContent = red
+    ui.hp.textContent = me.u.name + '　' + me.hp + ' / ' + me.u.hp
+    ui.health.style.width = (me.hp / me.u.hp) * 100 + '%'
+    const ratio = me.en / me.cap
+    gauge.querySelector('i').style.width = ratio * 100 + '%'
+    gauge.dataset.state = me.depleted
+      ? 'empty'
+      : ratio < 0.25
+        ? 'low'
+        : me.lift || me.powered
+          ? 'burn'
+          : 'ready'
+    gauge.querySelector('b').textContent =
+      (me.depleted ? '耗尽  ' : me.lift ? '上升  ' : me.powered ? '推进中  ' : '') +
+      Math.floor(me.en) +
+      ' / ' +
+      me.cap
+    blastNumber.hidden = blastUntil <= t
+    if (!blastNumber.hidden) {
+      const projected = blastPoint.clone().project(camera)
+      const life = (blastUntil - t) / 0.72
+      blastNumber.hidden = projected.z > 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1
+      blastNumber.style.left =
+        clamp(
+          50 + 50 * projected.x + (projected.x > 0.5 ? -1 : 1) * Math.max(11, 11500 / innerWidth),
+          8,
+          92,
+        ) + '%'
+      blastNumber.style.top = clamp(50 - 50 * projected.y - 5 - (1 - life) * 9, 10, 85) + '%'
+      blastNumber.style.opacity = clamp(life * 3, 0, 1)
+    }
+    notification.hidden = notifyTime <= 0
+    if (notifyTime > 0 && skillAnimation) skillAnimation.currentTime = (2.1 - notifyTime) * 1000
+    speedFX.hidden = !me.model.asset || (!me.powered && !me.lift)
+    ui.fuel.style.width = (me.en / me.cap) * 100 + '%'
+    ui.energy.textContent = '推进　' + Math.floor(me.en) + ' / ' + me.cap
+    const altitude = Math.max(0, me.p.y - groundAt(me.p.x, me.p.z))
+    $('#flight').textContent =
+      (me.depleted
+        ? me.en >= 12
+          ? '松开重启'
+          : '恢复'
+        : me.lift
+          ? '上升'
+          : me.powered
+            ? '推进中'
+            : !me.ground
+              ? '滑翔'
+              : '') + (!me.ground ? '  ' + altitude.toFixed(1) + ' m' : '')
+    ui.fuel.style.background = me.depleted ? '#ff7d46' : me.powered || me.lift ? '#50edff' : ''
+    $('#boost').classList.toggle('active', me.powered)
+    $('#jump').classList.toggle('active', me.lift)
+    const field = $('#field')
+    field.dataset.ultimate = $('#ult').dataset.mode
+    field.dataset.cast = movie ? 'movie' : casting?.mode || castResult
+    field.dataset.pulses = String(pulseHits)
+    field.dataset.form = me.model.asset?.id || ''
+    field.dataset.changing = morph?.key || (morph ? 'switch' : '')
+    field.dataset.exhaust = String(me.model.root.userData.exhaust || 0)
+    field.dataset.motion = me.model.root.userData.motion || ''
+    field.dataset.size = me.size.toFixed(3)
+    field.dataset.enemySize = bot.size.toFixed(3)
+    field.dataset.meleeReach = String(me.swing?.reach || 0)
+    field.dataset.stun = me.stun.toFixed(3)
+    field.dataset.enemyStun = bot.stun.toFixed(3)
+    field.dataset.sp = String(me.sp)
+    field.dataset.enemySP = String(bot.sp)
+    field.dataset.enemyPassives = bot.mods.active.map((s) => s.id).join(',')
+    field.dataset.skillEffects = me.litSkills.map((s) => s.effect || 'generic').join(',')
+    field.dataset.particles = String(me.model.emitters?.().length || 0)
+    field.dataset.passives = me.mods.active.map((s) => s.id).join(',')
+    field.dataset.enemyMotion = bot.model.root.userData.motion || ''
+    field.dataset.distance = dist.toFixed(2)
+    field.dataset.location = me.p
+      .toArray()
+      .map((x) => x.toFixed(2))
+      .join(',')
+    field.dataset.foe = bot.p
+      .toArray()
+      .map((x) => x.toFixed(2))
+      .join(',')
+    field.dataset.down = me.down.toFixed(3)
+    field.dataset.enemyDown = bot.down.toFixed(3)
+    field.dataset.protection = me.protected.toFixed(3)
+    field.dataset.enemyProtection = bot.protected.toFixed(3)
+    field.dataset.stagger = bot.stagger
+    field.dataset.ammo = me.rack.map((w) => w.ammo).join(',')
+    $('#lockout').classList.toggle('channeling', casting?.mode === 'area')
+    $('#lockout').style.setProperty(
+      '--remaining',
+      casting?.mode === 'area' ? Math.max(0, 100 * (1 - casting.time / casting.duration)) + '%' : '0%',
+    )
+    $('#lockout').hidden = !(me.stun || me.protected || bot.protected)
+    $('#lockout').textContent =
+      casting?.mode === 'area'
+        ? '范围必杀 · ' + Math.max(0, casting.duration - casting.time).toFixed(1) + ' s'
+        : me.down
+          ? '倒地  ' + me.down.toFixed(1) + ' s'
+          : me.protected
+            ? '起身无敌  ' + me.protected.toFixed(1) + ' s'
+            : me.stun
+              ? '硬直  ' + me.stun.toFixed(1) + ' s'
+              : (bot.down ? '敌方倒地' : '敌方起身无敌') + '  ' + bot.protected.toFixed(1) + ' s'
+    $('#radar').hidden = !me.mods.radar
+    $('#radar i').style.transform =
+      'translate(' + clamp((q.x - p.x) * 0.96, -27, 27) + 'px,' + clamp((q.z - p.z) * 0.96, -27, 27) + 'px)'
+    field.dataset.height = altitude.toFixed(2)
+    field.dataset.en = me.en.toFixed(2)
+    field.dataset.ground = String(me.ground)
+    ui.target.classList.toggle('hasStagger', bot.stagger > 0)
+    ui.target.style.setProperty('--knock', (100 * bot.stagger) / downThreshold + '%')
+    ui.enemy.textContent = bot.u.name + '　' + bot.hp
+    ui.bar.style.width = (100 * bot.hp) / bot.u.hp + '%'
+    ui.dist.textContent =
+      bot.mods.jam && !me.mods.radar
+        ? '锁定干扰'
+        : bot.stun
+          ? '硬直 ' + bot.stun.toFixed(1) + ' s'
+          : blocked(p, q)
+            ? '掩体遮挡'
+            : dist > me.reach
+              ? '超出射程'
+              : Math.round(dist) + ' m'
+    if (kinds) {
+      slots.forEach((b, i) => {
+        const w = me.rack[i],
+          refilling = w.cap && !w.ammo
+        const left = refilling ? w.timer / me.mods.reload[i] : w.cd
+        const fraction = refilling ? w.timer / w.refill : w.cd / (w.cycle || 1)
+        const stock = w.cap ? w.ammo + '/' + w.cap : '∞'
+        if (b.dataset.stock !== stock) {
+          b.dataset.stock = stock
+          b.dataset.ammo = ammoBand(w.ammo, w.cap)
+          b.style.setProperty('--stock', w.cap ? (100 * w.ammo) / w.cap + '%' : '100%')
+        }
+        b.style.setProperty('--ready', 100 * (1 - fraction) + '%')
+        b.classList.toggle('waiting', !!left)
+        if (i === weapon) triggerButton.style.setProperty('--wait', clamp(fraction, 0, 1) * 360 + 'deg')
+        const counter = b.querySelector('small')
+        const next =
+          (w.cap ? w.ammo + '/' + w.cap : '') +
+          (left ? (w.cap ? ' ' : '') + Math.max(0.1, left).toFixed(1) + 's' : !w.cap ? '∞' : '')
+        if (counter.textContent !== next) {
+          counter.textContent = next
+          counter.dataset.infinite = String(next === '∞')
+          counter.dataset.compact = String(next.length > 9)
+          b.setAttribute('aria-label', i + 1 + '号 ' + b.title + ' ' + (next === '∞' ? '就绪' : next))
+        }
+        b.dataset.cooldown = left.toFixed(3)
+      })
+    }
+    const waiting = respawn > 0 || casting || bot.protected > 0 || me.stun > 0 || !!morph || !!movie
+    ui.sp.textContent = waiting && me.sp >= 100 ? '—' : Math.floor(me.sp) + '%'
+    const meter = $('#spMeter')
+    if (meter.dataset.value !== String(me.sp)) {
+      meter.dataset.value = String(me.sp)
+      meter.querySelector('strong').textContent = 'SP ' + Math.floor(me.sp) + '%'
+      meter.querySelectorAll('i').forEach((cell, i) => {
+        const pct = clamp(me.sp * 3 - i * 100, 0, 100)
+        cell.style.setProperty('--fill', pct + '%')
+        cell.classList.toggle('full', pct >= 100)
+      })
+    }
+    $('#ult').classList.toggle('ready', !waiting && me.sp >= 100)
+    ui.flash.style.opacity = flash
+    if (noticeTime <= 0) ui.notice.textContent = ''
+  }
+  function update(dt) {
+    if (done) return
+    if (!movie) {
+      remaining = Math.max(0, remaining - dt)
+      t += dt
+      noticeTime -= dt
+      notifyTime -= dt
+      flash = Math.max(0, flash - dt * 3)
+      shake = Math.max(0, shake - dt * 0.68)
+      if (respawn > 0) {
+        respawn -= dt
+        actions.clear()
+        if (respawn <= 0) reset()
+      } else {
+        attack(dt)
+        updateCast(dt)
+      }
+    }
+    if (movie) {
+      direct(dt)
+      if (movie) {
+        hud()
+        return
+      }
+    }
+    effects(dt)
+    if (respawn <= 0 && (!me.hp || !bot.hp)) {
+      let a = !bot.hp ? bot : me
+      if (!bot.hp) blue++
+      if (!me.hp) red++
+      zone.visible = false
+      alert = null
+      a.model.root.visible = a.shade.visible = false
+      hitFx(center(a), 0xff6916, 40)
+      if (a.model.asset) {
+        localFx.push(impact(scene, a.model.asset.fx.melee, center(a), 2.65 * a.size))
+        sample(a.model.asset.fx.sound('knockdown'), 0.16)
+      }
+      beep(220, 0.43, 34, 0.2)
+      say(!bot.hp ? '击破  +1' : '机体受损  ·  重新出击', 1.4)
+      stopCast('cancel')
+      respawn = 1.4
+    }
+    for (const effect of activeFX) effect.update(t, dt, respawn > 0)
+    follow(dt)
+    hud()
+    if (blue >= 3 || red >= 3 || (remaining <= 0 && !casting)) {
+      done = state.paused = true
+      clean()
+      finish({
+        ...record,
+        date: new Date().toLocaleString('sv-SE'),
+        score: blue + ' : ' + red,
+        result: blue === red ? '平局' : blue > red ? '胜利' : '战败',
+        seconds: Math.ceil(90 - remaining),
+      })
+    }
+  }
+  follow(0.1)
+  hud()
+  return state
+}

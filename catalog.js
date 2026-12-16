@@ -1,0 +1,319 @@
+import { family } from './collision.js'
+import { blastRadius, shellSpeed } from './ordnance.js'
+// The custom catalog stores records in 256-byte tiles. Recover the blank
+// tile from padding in the unit table, then validate all three schemas.
+const decoder = new TextDecoder('utf-16le')
+const clip = (v, a, b) => (Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : a)
+const text = (r, i, n = 100) =>
+  decoder
+    .decode(r.subarray(i, i + n))
+    .split('\0')[0]
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
+const u = (r, i) => r[i] + 256 * r[i + 1]
+const id = (r, i) => u(r, i) + 65536 * u(r, i + 2)
+const signed = (r, i) => (u(r, i) << 16) >> 16
+const float = (r, i) => new DataView(r.buffer, r.byteOffset, r.length).getFloat32(i, true)
+function padding(raw) {
+  const bins = new Uint32Array(65536),
+    mask = new Uint8Array(256)
+  for (let i = 270; i < raw.length; i++) {
+    const p = ((i - 270) & 255) * 256
+    if (++bins[p + raw[i]] > bins[p + mask[p / 256]]) mask[p / 256] = raw[i]
+  }
+  return mask
+}
+function records(b, width, mask, parse) {
+  const stride = Math.ceil(width / 256) * 256,
+    count = id(b, 6)
+  if (
+    b[0] !== 249 ||
+    b[1] !== 248 ||
+    id(b, 2) !== width ||
+    b.length !== 270 + count * stride ||
+    b[14] !== 165
+  )
+    throw Error('数据表版本不匹配')
+  const records = new Map(),
+    r = new Uint8Array(width)
+  for (let j = 270; j < b.length; j += stride) {
+    for (let i = 0; i < width; i++) r[i] = b[j + (i ^ 165)] ^ mask[(i ^ 165) & 255]
+    const key = id(r, 0)
+    const entry = parse(r)
+    if (entry) records.set(key, { id: key, ...entry })
+  }
+  return records
+}
+function weapon(r) {
+  const file = (i) => text(r, i, 60).toLowerCase()
+  return {
+    name: text(r, 5),
+    type: r[107],
+    power: id(r, 108),
+    range: id(r, 114),
+    flightHint: u(r, 112),
+    axisX: float(r, 148),
+    axisY: float(r, 152),
+    extentA: float(r, 156),
+    extentB: float(r, 160),
+    factor: float(r, 118),
+    magazine: r[123] === 1,
+    rounds: u(r, 124),
+    refillFrames: u(r, 126),
+    intervalFrames: u(r, 130),
+    stagger: u(r, 137),
+    lastStagger: u(r, 139),
+    trace: file(164),
+    hit: file(224),
+    sound: file(288),
+    body: file(348),
+    action: file(613),
+  }
+}
+function passive(r) {
+  const name = text(r, 5),
+    desc = text(r, 481, 300),
+    n = (i) => clip(signed(r, i), -100, 400),
+    f = (i) => clip(float(r, i), 0, 3)
+  const hp = r[105] === 2 ? clip(u(r, 106), 1, 100) : Number(desc.match(/(\d+)%\s*以下/)?.[1] || 100)
+  return {
+    name,
+    desc,
+    effect: text(r, 308, 60).toLowerCase(),
+    badge: u(r, 376),
+    spRate: /SP/i.test(desc) ? clip(u(r, 228) / 100, 0, 2) : 0,
+    hp,
+    move: n(208),
+    boost: n(210),
+    agility: n(214),
+    fuel: n(220),
+    attack: n(222),
+    defense: n(224),
+    lock: clip(u(r, 226), 0, 5000),
+    beam: f(258),
+    solid: f(262),
+    resist: f(278),
+    recovery: f(216),
+    reload: [f(238), f(242), f(246)],
+    flags: u(r, 302),
+  }
+}
+export async function readCatalog(pack) {
+  const raw = await pack.read('gdrs\\0237.gdt'),
+    mask = padding(raw)
+  const guns = records(await pack.read('gdrs\\0238.gdt'), 1871, mask, weapon)
+  const skills = records(await pack.read('gdrs\\0253.gdt'), 882, mask, passive)
+  const models = new Set(pack.names)
+  const units = records(raw, 4976, mask, (r) => {
+    const code = text(r, 612, 60)
+      .toLowerCase()
+      .match(/^mdrs\\([\w.-]+)\.mod$/)?.[1]
+    const hp = id(r, 321)
+    if (!models.has(code) || hp < 3000 || hp > 100000) return
+    return {
+      code,
+      title: text(r, 5),
+      nextId: id(r, 316),
+      rank: ['', 'C', 'B', 'A', 'S'][r[308]],
+      hp,
+      attack: u(r, 556),
+      defense: u(r, 558),
+      mobility: r[542],
+      boostStat: r[543],
+      response: r[545],
+      thrustStat: u(r, 548),
+      lockRange: u(r, 573),
+      passives: [575, 579].map((p) => skills.get(id(r, p))).filter(Boolean),
+      gear: [585, 589, 593, 597].map((p) => guns.get(id(r, p))),
+    }
+  })
+  const byModel = new Map()
+  for (const m of units.values()) if (!byModel.has(m.code)) byModel.set(m.code, m)
+  for (const u of units.values()) {
+    const dest = units.get(u.nextId)
+    if (dest && dest.code !== u.code) {
+      u.other = dest.code
+      u.reversible = dest.nextId === u.id
+    }
+  }
+  byModel.byId = units
+  if (!byModel.size) throw Error('未找到匹配的数据')
+  return byModel
+}
+export function tune(card, defaults) {
+  const [blade, main, aux, special] = card.gear
+  // Raw power is per event. Combat factors, burst sizes and timing below
+  // translate the data to a short, single-opponent arcade round.
+  const power = (slot, defaultValue) => (slot?.power > 1 && slot.power <= 30000 ? slot.power : defaultValue)
+  const burst = (w) => (w?.power < 150 ? 8 : w?.power < 400 ? 4 : w?.power < 800 ? 2 : 1)
+  const ratio = clip(card.attack / 130, 0.76, 1.3)
+  // The float at 118 describes attack tempo, not a damage multiplier.
+  const shot = (g, d) =>
+    Math.round(clip(power(g, d) * (g?.type === 1 ? 1 : burst(g)) * ratio, g?.type === 1 ? 1 : 240, 3400))
+  return {
+    ...defaults,
+    card,
+    hp: card.hp,
+    role: (card.rank || 'MS') + ' 级',
+    desc: card.title,
+    speed: clip(card.mobility / 8, 7, 12.5),
+    boost: Math.round(clip(100 + ((card.boostStat || 45) - 45) * 0.65, 80, 135)),
+    thrust: clip((card.thrustStat || 20) / 20, 0.82, 1.18),
+    response: clip((card.response || 55) / 55, 0.75, 1.3),
+    lockRange: clip((card.lockRange || 3800) / 100, 8, 60),
+    first: shot(blade, 1100),
+    damage: shot(main, 1100),
+    aux: shot(aux, 1450),
+    melee: shot(blade, 1100),
+    skill: Math.round(clip(power(special, 5500), 3000, 7800)),
+    rate: clip((main?.power || 1050) / 3400, 0.21, 0.64),
+    reach: Math.round(clip((main?.range || 2800) / 100, 16, 80)),
+  }
+}
+// Slot thresholds are an approximation. The passive table provides HP and last-life conditions.
+export function skillRequirement(s, index, hpPercent = 101, sp = 0, lastLife = false) {
+  const missing = []
+  if (s.id !== 70020 && sp < ((index + 1) * 100) / 3) missing.push('SP ' + (index + 1) + '格')
+  if ((s.id === 70020 || s.id === 70324) && !lastLife) missing.push('最后出击')
+  if (s.hp < 100 && hpPercent > s.hp) missing.push('HP≤' + s.hp + '%')
+  return missing.join(' · ')
+}
+export function modifiers(card, hp, sp = 0, lastLife = false) {
+  const m = {
+    speed: 1,
+    boost: 1,
+    charge: 1,
+    spGain: 1,
+    fuel: 1,
+    damage: 1,
+    melee: 1,
+    special: 1,
+    aux: 1,
+    armor: 1,
+    beam: 1,
+    solid: 1,
+    short: 1,
+    long: 1,
+    mid: 1,
+    rate: 1,
+    range: 1,
+    reload: [1, 1, 1],
+    active: [],
+  }
+  if (!card) return m
+  m.armor = clip(130 / card.defense, 0.84, 1.17)
+  for (const [index, s] of card.passives.entries()) {
+    if (hp <= 0 || hp > card.hp || skillRequirement(s, index, (hp * 100) / card.hp, sp, lastLife)) continue
+    m.active.push(s)
+    const d = s.desc
+    if (/SP/i.test(d) && /积蓄|蓄积|储蓄|积累|蓄能/.test(d)) m.spGain *= s.spRate || 1.3
+    m.speed += (s.move + s.agility * 0.45) / 100
+    m.boost += s.boost / 100
+    m.damage += s.attack / 100
+    m.armor *= 1 - clip(s.defense / 100 + s.resist, -0.35, 0.6)
+    m.beam *= 1 - clip(s.beam, 0, 0.85)
+    m.solid *= 1 - clip(s.solid, 0, 0.85)
+    m.range += s.lock / 10000
+    if (/机动|移动速度/.test(d) && !s.agility && !s.move) m.speed += 0.11
+    if (/弹药|装填|回弹/.test(d)) {
+      for (let i = 0; i < 3; i++)
+        if (!/[123]号/.test(d) || d.includes(i + 1 + '号'))
+          m.reload[i] *= 1 + clip(s.reload[i] || 0.22, 0, 0.75)
+    }
+    if (s.fuel) m.fuel += clip(s.fuel / 100, -0.35, 1)
+    else if (/推进槽|气槽容量|推进燃料增加|气槽提升|附加燃料/.test(d + s.name)) m.fuel += 0.2
+    if (/回气|气槽恢|气槽回|推进恢复|推进力恢复/.test(d)) m.charge += clip(s.recovery || 0.35, 0.25, 1)
+    if (/不消耗|无限推进|无限气槽|燃料消耗为[0零]/.test(d)) {
+      m.free = true
+      m.freeLift = !/平推/.test(d)
+    }
+    if (/攻击速度|攻速/.test(d)) m.rate += /大幅/.test(d) ? 0.28 : 0.14
+    if (/最大化|会心/.test(d)) m.damage += 0.15
+    if (/雷达|显示所有敌军位置/.test(d)) m.radar = true
+    if (/追加伤害|附加.*伤害|近距离攻击.*伤害/.test(d)) m.melee += 0.27
+    if (/必杀.*(上升|提升|增加)/.test(d)) m.special += 0.18
+    if (/近距离.*防御/.test(d)) m.short *= 0.76
+    if (/中距离.*(防御|伤害减少)/.test(d)) m.mid *= 0.76
+    if (/远距离.*防御/.test(d)) m.long *= 0.76
+    if (/受到.*伤害.*(降低|减少)/.test(d) && !s.resist) m.armor *= 0.85
+    if (/浮游炮|武器强化|性能提升|无限弹药/.test(d)) m.aux += 0.18
+    if (/射程/.test(d)) m.range += 0.12
+    if (s.id === 70031) m.jam = true
+    if (s.id === 70138) {
+      m.phase = true
+      m.range += 0.15
+    }
+    if (s.id === 70019) m.cleanse = true
+    if (s.id === 70020) m.lastStand = true
+    if (/无限弹药/.test(s.name)) {
+      const idx = s.name.includes('3号') ? 2 : 1
+      m.reload[idx] *= 1.6
+    }
+  }
+  return m
+}
+
+// V5.3 timing is interpreted in 60 Hz animation ticks. One multi-muzzle
+// volley counts as one trigger event. Melee without ammo uses its combo rhythm.
+export function weaponSpec(g, i) {
+  const melee = g ? g.type === 1 : i === 0
+  const cap = clip(g?.rounds || 0, 0, 300)
+  const delay = melee ? 0.43 : clip((g?.intervalFrames || (i === 1 ? 22 : 42)) / 60, 0.12, 3)
+  const utility =
+    g?.power === 0
+      ? /修理/.test(g.name)
+        ? '修理'
+        : /增幅/.test(g.name)
+          ? '增幅'
+          : /突进/.test(g.name)
+            ? '突进'
+            : '隐身'
+      : null
+  const radius = i === 3 || ['scatter', 'pods'].includes(family(g)) ? 0 : blastRadius(g)
+  return {
+    radius,
+    shellSpeed: radius ? shellSpeed(g) : 0,
+    utility,
+    melee,
+    cap,
+    delay,
+    full: !!g?.magazine,
+    refill: cap ? clip((g.refillFrames || 180) / 60, 0.2, 45) : 0,
+    stagger: clip(g?.stagger ?? (melee ? 200 : 0), 0, 1000),
+  }
+}
+export function createRack(card) {
+  return [0, 1, 2].map((i) => {
+    const spec = weaponSpec(card?.gear[i], i)
+    return { ...spec, ammo: spec.cap, cd: 0, timer: 0, cycle: 0 }
+  })
+}
+export function ready(w) {
+  return w.cd <= 0 && (!w.cap || w.ammo > 0)
+}
+export function spend(w, rate = 1) {
+  w.cycle = w.cd = w.delay / rate
+  if (w.cap && --w.ammo < w.cap && !w.timer && (!w.full || !w.ammo)) w.timer = w.refill
+}
+export function tickRack(a, dt) {
+  a.rack.forEach((w, i) => {
+    w.cd = Math.max(0, w.cd - dt)
+    if (w.timer <= 0) return
+    w.timer = Math.max(0, w.timer - dt * a.mods.reload[i])
+    if (w.timer <= 0) {
+      w.ammo = w.full ? w.cap : Math.min(w.cap, w.ammo + 1)
+      if (w.ammo < w.cap) w.timer = w.refill
+    }
+  })
+}
+
+// Events use actual post-mitigation damage. Carry SP across lives within a match.
+export function gainSP(unit, amount, taken, destroyed, award = true) {
+  if (!award || amount <= 0) return
+  const pool = unit.u.card?.hp ? unit.u.hp : unit.u.hp || 1200
+  const points = Math.min(1, amount / pool) * (taken ? 94 : 80)
+  unit.sp = Math.min(
+    100,
+    unit.sp + points * (taken ? unit.mods.spGain : 1) + (destroyed ? (taken ? 20 : 12) : 0),
+  )
+}
