@@ -3521,6 +3521,129 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
  #hud.localHUD #actions #transform.timed span {font-size:10px}
 }
 
+
+.libQuery {display:flex;gap:6px;min-width:0}
+#catalog #libRank {width:86px;flex:none}
+#catalog #filter {min-width:0;flex:1}
+#lounge {border:none;padding:0;color:#142e56;background:linear-gradient(128deg,#fff,#e9f1fc);width:min(840px,96vw);max-width:96vw;max-height:96dvh;overflow:auto;border-radius:14px;box-shadow:0 24px 100px #00174261}
+#lounge::backdrop {background:#031632a8;backdrop-filter:blur(6px)}
+#lounge button,#lounge select,#lounge input {font:inherit;font-weight:bold;min-width:0;border-radius:7px;padding:9px 13px}
+#lounge button {color:white;background:#1454dc;cursor:pointer}
+#lounge select,#lounge input {border:1px solid #b8cbee;background:white;color:#13336c;outline-color:#2469fe}
+#lounge button:disabled {opacity:.47;cursor:default}
+.hallHead {display:flex;align-items:center;gap:18px;border-bottom:1px solid #c7d7ec;background:white;padding:12px 4%}
+.hallHead b {font:italic 1000 17px Arial;letter-spacing:-1px}
+.hallHead em{color:#175aff}
+.hallHead h2 {margin:0;font-size:20px;color:#112c59}
+#lounge #exitHall {margin-left:auto;background:#e7efff;color:#204b9b}
+#hall,#arenaTable {padding:clamp(12px,3vh,26px) 4%}
+.hallModes,.joinLine,.versus,#rulesBar {display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#hall .hallModes button {position:relative;isolation:isolate;overflow:hidden;display:grid;text-align:left;gap:10px;padding:clamp(15px,4vh,34px) 7%;background:linear-gradient(120deg,#112957,#1254b2);border-radius:10px}
+#hall .hallModes #createRoom{background:linear-gradient(110deg,#164dee,#2394ef)}
+.hallModes button:after{content:"";position:absolute;width:35%;height:180%;top:-35%;right:-5%;transform:skew(-28deg);background:linear-gradient(90deg,#ffffff10 0 8%,transparent 8% 16%,#ffffff17 16% 24%,transparent 24% 32%,#ffffff25 32%);z-index:-1}
+#hall button:hover,#arenaTable button:hover{filter:brightness(1.1)}
+.hallModes small{letter-spacing:.12em;font:italic 800 11px Arial;color:#a8eeff}
+.hallModes strong {font-size:clamp(21px,3vw,34px);font-style:italic}
+.hallModes span,#hubLog {font-size:13px}
+.joinLine{grid-template-columns:1fr minmax(130px,28%);margin-top:16px}
+#hall #roomCode{font-size:18px;letter-spacing:.1em}
+#hall #joinRoom,#arenaTable #roomAction{background:linear-gradient(125deg,#ff8921,#f9540e)}
+#hubLog{margin:14px 0 0;color:#385887}
+#rulesBar {grid-template-columns:1fr 1.6fr 1fr 1fr;gap:8px}
+.versus {position:relative;margin:15px 0}
+.versus article{--side:#1153d8;--pale:#e7efff;display:flex;flex-direction:column;min-width:0;background:white;border:1px solid #cedbf2;border-top:4px solid var(--side);border-radius:9px;overflow:hidden}
+.versus article:last-child,.asGuest .versus article:first-child{--side:#dd453c;--pale:#ffefeb}
+.asGuest .versus article:last-child{--side:#1153d8;--pale:#e7efff}
+.versus article>div {position:relative;flex:1;min-height:132px;display:flex;flex-direction:column;justify-content:center;padding:12px 10px 12px 37%;background:linear-gradient(116deg,var(--pale) 0 34%,white 35%)}
+.versus .sideTitle {position:absolute;left:10px;top:8px;font-size:12px;font-weight:800;color:var(--side)}
+.versus .sideState {position:absolute;right:12px;top:7px;color:#58719c;font-size:12px}
+.versus .ready .sideState{color:#008765}
+.sidePortrait {position:absolute;left:2%;width:33%;height:77%;object-fit:contain;bottom:3%;filter:drop-shadow(0 5px 6px #13429b3d)}
+.sideRank {font:italic 1000 22px Arial;color:var(--side);margin-top:12px}
+.sideName {margin:3px 0;font-size:clamp(13px,1.9vw,18px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sideMeta {font-size:12px;color:#536b92}
+.versus i{position:absolute;left:50%;top:41%;transform:translate(-50%,-50%);background:#142c55;color:white;z-index:1;font:italic 1000 15px/40px Arial;text-align:center;border:3px solid #edf4ff;border-radius:50%;width:46px}
+#lounge .versus select,#lounge #invite {margin:5px 10px 10px;font-size:13px;color:#254374;background:#eef4ff}
+#arenaTable footer{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#roomRule,#roomLog{display:block;font-size:13px}
+#roomLog{color:#0b56c8;margin-top:3px}
+#lounge #roomAction {width:30%;font-size:20px;font-style:italic}
+@media(max-height:500px){
+ #lounge{font-size:13px;max-width:94vw;width:min(790px,94vw)}
+ .hallHead{padding:6px 3%}.hallHead h2{font-size:16px}
+ #lounge :is(button,input,select){padding:7px 9px}
+ #arenaTable {padding:8px 3%}
+ .versus {margin:9px 0}
+ .versus article>div{min-height:100px;padding-top:5px;padding-bottom:4px}
+ #lounge .versus select,#lounge #invite{margin:2px 6px 5px}
+ .sideRank {font-size:17px;margin-top:16px}.sideName {margin:2px 0}
+ #roomRule,#roomLog,.sideMeta{font-size:11px}
+ #lounge #roomAction{font-size:17px}
+}
+@media(max-width:540px){#rulesBar{grid-template-columns:1fr 1fr}.hallHead b{display:none}.versus article>div{padding:116px 7px 10px;text-align:center}.sidePortrait{top:25px;height:100px;width:100%}.versus article .sideTitle{font-size:10px}.sideMeta{font-size:10px}#roomLog,#roomRule{font-size:11px}#lounge #roomAction{font-size:15px}}
+
+
+#boxPreview{display:grid;gap:6px;grid-template-columns:repeat(6,minmax(0,1fr))}
+#collection #boxPreview .unitTile:disabled{opacity:1;cursor:default}
+#boxPreview .unitTile em{display:block;background:#1246a1;color:white}
+#boxPreview .unitTile:not(:disabled) em{background:#007866}
+#favUnit,#unitOrder,.lotteryHead button{border:1px solid #bfd0ee;background:#edf4ff;color:#1a51b2;font-size:13px;padding:7px 10px;border-radius:6px;font-weight:700;flex-shrink:0}
+#favUnit[aria-pressed=true]{background:#fff2dd;color:#a54c00}
+#roomView .roomSearch{gap:6px}
+#roomView #unitOrder{width:auto}
+#roomView #findUnit{min-width:0}
+#roomView #rankFilter{width:95px}
+.lotteryHead button {font:800 21px/1 Arial;padding:4px 16px}
+@media(max-width:650px){
+ #boxPreview{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #roomView .roomSearch{flex-wrap:wrap}
+ #roomView #findUnit{flex:1}
+ #roomView #rankFilter{width:78px}
+}
+
+
+#collection .unitTile img{object-fit:contain;object-position:50% 50%}
+#collection #boxPreview .unitTile em{padding:3px 4px;line-height:1;font-size:10px}
+@media (orientation:landscape) and (max-height:550px){
+ #collection{padding:8px 2vw 12px;width:min(960px,97vw);max-height:97dvh}
+ #collection .roomHead{height:32px;margin:0}
+ #collection .roomHead h2{font-size:18px}
+ #collection .roomHead .wallet button{height:30px;width:30px}
+ #collection .roomTabs button{font-size:13px;padding:4px 0}
+ #collection .pools{margin:6px 0}
+ #collection .pools button{font-size:12px;padding:5px}
+ #collection .capsuleStage{height:clamp(75px,23vh,114px);margin:5px 0;padding:4px;gap:0;overflow:hidden}
+ #collection .capsuleStage .machine{transform:scale(.41);margin-left:-24px;margin-right:-20px}
+ #collection .drawInfo{max-width:none;width:calc(100% - 134px);display:grid;grid-template-columns:1fr auto;align-items:center}
+ #collection .drawInfo small,#collection .drawInfo p:not(#poolInfo){display:none}
+ #collection .drawInfo h3{font-size:17px;line-height:1.3;margin:0}
+ #collection .drawInfo #poolInfo{font-size:12px;margin:4px 0 0;line-height:1.25}
+ #collection .drawActions{grid-column:2;grid-row:1/3;display:flex;gap:8px;margin:0}
+ #collection .drawActions button{font-size:13px;padding:10px 12px}
+ #collection .teamHead{margin:6px 0;font-size:12px;gap:10px}
+ #collection .lotteryHead button{padding:3px 18px}
+ #collection .unitTile b{margin:3px 4px 0}
+ #collection #boxPreview .unitTile small{display:none}
+ #collection #boxPreview .unitTile img{height:clamp(50px,17vh,85px)}
+ #collection #boxPreview .unitTile{min-height:0;padding-bottom:5px}
+ #collection #roomView .applyRow{position:sticky;bottom:-12px;padding:8px 0 12px;background:#f5f9ff;z-index:3}
+ #collection #roomView .roomSearch{margin:7px 0}
+ #collection #roomView #album{max-height:clamp(83px,calc(100dvh - 270px),220px)}
+ #collection #roomView #lineup .unitTile img{height:62px;width:62px}
+ #collection #roomView #lineup .unitTile{height:64px;grid-template-columns:62px 1fr}
+ #collection #roomView #saveTeam{padding:8px 12px}
+}
+@media (max-width:700px) and (orientation:landscape){
+ #lounge .versus article>div {min-height:92px}
+ #collection .capsuleStage .machine{transform:scale(.34);margin-left:-36px;margin-right:-40px}
+ #collection .drawInfo{width:calc(100% - 96px)}
+ #collection .drawInfo h3{font-size:14px}
+ #collection .drawActions button{padding:9px 7px;font-size:12px}
+ #boxPreview{grid-template-columns:repeat(6,minmax(0,1fr))}
+ #collection #boxPreview .unitTile em{font-size:9px}
+ #collection #boxPreview .unitTile strong{font-size:10px;padding:3px}
+}
+
 #boot{position:fixed;inset:0;z-index:10000;background:radial-gradient(ellipse at 50% 20%,#164574,transparent 64%),#07172f;display:flex;justify-content:center;align-items:center;flex-direction:column;color:#e5f6ff;font-size:16px}#boot h2{font:bold italic clamp(42px,7vw,74px)/1 Arial;letter-spacing:-.05em;margin:0 0 24px}#boot h2 em{color:#ff8239}#bootLine{width:min(78vw,350px);height:6px;background:#2b5174;transform:skew(-20deg);margin-bottom:16px}#bootMeter{display:block;width:2%;height:100%;background:#4ae3ff;transition:width .18s;box-shadow:0 0 12px #49d6ff}#boot button{background:#0b62cf;color:white;margin:12px 5px;padding:12px;border-radius:6px}#bootLabel{font-weight:600;letter-spacing:.07em}</style>
 </head>
 <body><section id="boot" role="status"><h2>ORBIT <em>RUSH</em></h2><div id="bootLine"><i id="bootMeter"></i></div><div id="bootLabel">正在连接机库</div><div><button id="bootRetry" hidden>重新加载</button><button id="bootSkip" hidden>基础版试玩</button></div></section>
@@ -3609,6 +3732,29 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
   <div id="actions"><button id="fire"><i data-i="aim"></i><span>射击</span><kbd>J</kbd></button><button id="boost" aria-label="推进" title="推进"><i data-i="fast"></i><span>推进</span><kbd>⇧</kbd></button><button id="jump" aria-label="跳跃" title="跳跃"><i data-i="up"></i><span>跳跃</span><kbd>空格</kbd></button><button id="transform" title="切换形态" hidden aria-label="变形"><i data-i="swap"></i><span>变形</span><kbd>R</kbd></button><button id="assist" title="按住辅助瞄准" aria-label="按住辅助瞄准"><i data-i="aim"></i><span>瞄准</span><kbd>F</kbd></button><button id="strike"><i data-i="slash"></i>近击<kbd>K</kbd></button><button id="ult"><i data-i="nova"></i><strong>爆发</strong> <span>0%</span><kbd>L</kbd></button></div>
  </div>
 </main>
+<dialog id="lounge" aria-labelledby="loungeName">
+ <div class="hallHead"><b>ORBIT <em>RUSH</em></b><h2 id="loungeName">对战大厅</h2><button id="exitHall">‹　返回</button></div>
+ <section id="hall">
+  <div class="hallModes"><button id="cpuRoom"><small>01　/　PRACTICE</small><strong>练习房</strong><span>自选对手 · 1 对 1</span></button>
+  <button id="createRoom"><small>02　/　VERSUS</small><strong>创建好友房</strong><span>房主选图 · 邀请对战</span></button></div>
+  <div class="joinLine"><input id="roomCode" inputmode="numeric" maxlength="6" placeholder="输入 6 位房号" aria-label="房号"><button id="joinRoom">加入房间　›</button></div>
+  <p id="hubLog" role="status"></p>
+ </section>
+ <section id="arenaTable" hidden>
+  <form id="rulesBar">
+   <select name="mode" aria-label="对战模式"><option value="points">积分战</option><option value="stock">生存战</option><option value="duel">三分战</option></select>
+   <select name="map" aria-label="场地"></select>
+   <select name="rank" aria-label="限定等级"><option value="">全等级</option><option value="S">限 S 级</option><option value="A">限 A 级</option><option value="B">限 B 级</option><option value="C">限 C 级</option></select>
+   <select name="seconds" aria-label="时限"><option value="90">90 秒</option><option value="180">3 分钟</option><option value="300">5 分钟</option></select>
+  </form>
+  <div class="versus">
+    <article><div id="selfSeat"></div><select id="selfPick" aria-label="我方机体"></select></article>
+    <i>VS</i>
+    <article><div id="rivalSeat"></div><select id="rivalPick" aria-label="对手机体"></select><button id="invite">复制邀请链接</button></article>
+  </div>
+  <footer><div><small id="roomRule"></small><b role="status" id="roomLog"></b></div><button id="roomAction">准备</button></footer>
+ </section>
+</dialog>
 <dialog id="library" aria-labelledby="libTitle">
  <div class="kicker">LOCAL FILES　/　<span id="slot"></span></div>
  <h2 id="libTitle">机体库</h2>
@@ -3618,7 +3764,7 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
  </select>
  <button id="team" hidden>载入我的小队　<small>FSZY1　/　FENGLING1　/　KEXI1</small></button>
  <div id="catalog" hidden>
- <input type="search" id="filter" placeholder="输入中文名称或机体代号" aria-label="搜索机体" autocomplete="off" spellcheck="false">
+ <div class="libQuery"><select id="libRank" aria-label="机体等级"><option value="">全等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select><input type="search" id="filter" placeholder="输入中文名称或机体代号" aria-label="搜索机体" autocomplete="off" spellcheck="false"></div>
  <select id="codes" aria-label="模型代号"></select>
  </div>
  <p id="feedback" role="status">同时选中索引和数据文件。仅在本机读取，关闭页面后需重新选择。</p>
@@ -3630,7 +3776,7 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
 <section id="roomView">
 <div class="teamHead"><b>我的小队</b><span>选机位，再点收藏机体替换或交换</span></div>
 <div id="lineup"></div>
-<div class="roomSearch"><b>机体收藏</b><input type="search" id="findUnit" placeholder="搜索名称或代号" aria-label="搜索收藏"><select id="rankFilter" aria-label="等级"><option value="">全部等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select></div>
+<div class="roomSearch"><button id="favUnit" aria-pressed="false">☆ 收藏</button><select id="unitOrder" aria-label="排序"><option value="new">最近</option><option value="star">★ 优先</option><option value="rank">等级</option><option value="use">出击</option></select><input type="search" id="findUnit" placeholder="搜索名称或代号" aria-label="搜索收藏"><select id="rankFilter" aria-label="等级"><option value="">全部等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select></div>
 <div id="album"></div>
 <div class="applyRow"><small id="roomNote" role="status"></small><button id="saveTeam">保存并回机库　›</button></div>
 </section>
@@ -3647,10 +3793,12 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
 <div class="drawInfo"><small>UNIT COLLECTION</small><h3>机体补给站</h3><p id="poolInfo"></p><p>每张券随机获得一台未收藏机体。完成对战可获得 1 张券，胜利额外获得 1 张。</p>
 <div class="drawActions"><button id="drawOne">扭一次　×1</button><button id="drawFive">五连扭　×5</button></div></div>
 </div>
+<div class="teamHead lotteryHead"><button id="prevBox" aria-label="上一台扭蛋机">‹</button><b id="boxName"></b><button id="nextBox" aria-label="下一台扭蛋机">›</button><span>单抽概率 · 已拥有不重复</span></div>
+<div id="boxPreview"></div>
 <div class="teamHead"><b id="newLabel">最近获得</b><span>点击机体加入小队</span></div>
 <div id="drawResults"></div>
 </section>
 </dialog>
 <dialog id="modal"><div id="panel"></div></dialog>
-<script src="./game.js"></script></body></html>
+<script src="./game.js?v=d56987c0731a"></script></body></html>
 
