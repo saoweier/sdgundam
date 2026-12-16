@@ -3814,6 +3814,12 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
  .fitStage{height:220px}
  .fitFoot small{display:none}
 }
+/* The slot is still recovering but a swap or boost can now release it. */
+#hud #weapons button.canCancel {
+  box-shadow: inset 0 0 0 2px #50ffcf, 0 0 12px #00ffbf8c;
+}
+#hud #weapons button.canCancel:after {background: #50ffcf}
+#hud #weapons button.canCancel small {color: #78ffcf}
 #boot{position:fixed;inset:0;z-index:10000;background:radial-gradient(ellipse at 50% 20%,#164574,transparent 64%),#07172f;display:flex;justify-content:center;align-items:center;flex-direction:column;color:#e5f6ff;font-size:16px}#boot h2{font:bold italic clamp(42px,7vw,74px)/1 Arial;letter-spacing:-.05em;margin:0 0 24px}#boot h2 em{color:#ff8239}#bootLine{width:min(78vw,350px);height:6px;background:#2b5174;transform:skew(-20deg);margin-bottom:16px}#bootMeter{display:block;width:2%;height:100%;background:#4ae3ff;transition:width .18s;box-shadow:0 0 12px #49d6ff}#boot button{background:#0b62cf;color:white;margin:12px 5px;padding:12px;border-radius:6px}#bootLabel{font-weight:600;letter-spacing:.07em}</style>
 </head>
 <body><section id="boot" role="status"><h2>ORBIT <em>RUSH</em></h2><div id="bootLine"><i id="bootMeter"></i></div><div id="bootLabel">正在连接机库</div><div><button id="bootRetry" hidden>重新加载</button><button id="bootSkip" hidden>基础版试玩</button></div></section>
@@ -3992,5 +3998,5 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
 </section>
 </dialog>
 <dialog id="modal"><div id="panel"></div></dialog>
-<script src="./game.js?v=5f226bec8614"></script></body></html>
+<script src="./game.js?v=1b6ba6a457d1"></script></body></html>
 
