@@ -49,7 +49,7 @@ function openHall() {
     maps,
     mapIndex,
     own: mechs[selected].asset.id,
-    async prepare(own, enemy, map, solo) {
+    async prepare(own, enemy, map, solo, range) {
       const created = []
       const dispose = () => {
         for (const m of created) m.dispose()
@@ -72,6 +72,11 @@ function openHall() {
         const model = await load(enemy)
         const unit = { ...tune(model.asset.card, defaults[1]), name: enemy.toUpperCase() }
         const rival = { model, unit }
+        if (range)
+          rival.targets = [
+            { model: await load(enemy), unit },
+            { model: await load(enemy), unit },
+          ]
         if (!solo && unit.card.other) {
           const c = current.catalog.byId.get(unit.card.nextId)
           if (c)
@@ -98,6 +103,7 @@ function openHall() {
       $('#modal').close()
       leave()
       opponent?.alt?.model.dispose()
+      opponent?.targets?.forEach((rig) => rig.model.dispose())
       opponent?.model.dispose()
       opponent = null
     },

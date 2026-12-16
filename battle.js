@@ -1,3 +1,4 @@
+import { targeting, detectable } from './aim.js'
 import { rules } from './room-rules.js'
 import { castUltimate, ultimateSpec, ultNames } from './ultimate.js'
 import { chaseCamera, pilotFade, turnAssist } from './follow.js'
@@ -168,7 +169,20 @@ export function battle({
   }
   let me = make(selected),
     bot = make((selected + 1 + (mapIndex % 2)) % 3, opponent)
-  const activeFX = [particles(scene, me), particles(scene, bot)]
+  const rangeMode = arena?.mode === 'range' && !net
+  const rivals = [bot, ...(rangeMode ? opponent.targets.map((rig) => make(bot.i, rig)) : [])]
+  const combatants = [me, ...rivals]
+  const activeFX = combatants.map((a) => particles(scene, a))
+  const markers = rivals.map((a, index) => {
+    if (!rangeMode) return null
+    const marker = document.createElement('span')
+    marker.className = 'rangeMark'
+    marker.textContent = String(index + 1).padStart(2, '0')
+    marker.dataset.index = index + 1
+    marker.hidden = true
+    $('#hud').append(marker)
+    return marker
+  })
   const gauge = $('#boostGauge'),
     notification = $('#perkAlert'),
     speedFX = $('#speedFX')
@@ -197,7 +211,24 @@ export function battle({
     manualFire = false,
     mouseAssist = false
   assistant.hidden = sight.hidden = !kinds
-  const assistOn = () => !!(keys.has('KeyF') || mouseAssist || [...held.values()].includes('assist'))
+  const tracker = targeting()
+  const preference = 'orbitRush.autoAim.v1'
+  let autoAim = true,
+    fPressed = null,
+    lookDirty = false
+  try {
+    autoAim = localStorage.getItem(preference) !== 'off'
+  } catch {}
+  const assistOn = () => autoAim || mouseAssist || keys.has('KeyF')
+  function toggleAssist() {
+    autoAim = !autoAim
+    tracker.clear()
+    assisting = false
+    try {
+      localStorage.setItem(preference, autoAim ? 'on' : 'off')
+    } catch {}
+    say(autoAim ? '自动索敌 · 开' : '自由瞄准', 0.7)
+  }
   const boom = chaseCamera(blocks, world.groundAt && groundAt),
     fade = pilotFade()
   const spanAngle = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle))
@@ -492,6 +523,10 @@ export function battle({
     if (!movie) return
     movie = null
     me.protected = bot.protected = 0
+    if (rangeMode)
+      rivals.forEach((u) => {
+        u.model.root.visible = u.shade.visible = !!u.hp
+      })
     stage.visible = true
     scene.background = baseSky
     me.shade.visible = bot.shade.visible = true
@@ -525,6 +560,11 @@ export function battle({
     clean()
     if (!watching) transmit('movie')
     movie = { hit, time: 0, react: 0, lastHit: -1 }
+    if (rangeMode)
+      rivals.forEach((u, i) => {
+        markers[i].hidden = true
+        if (u !== bot) u.model.root.visible = u.shade.visible = false
+      })
     stage.visible = false
     scene.background = new T.Color(0x03091c)
     for (const effect of activeFX) effect.update(t, 0, true)
@@ -654,7 +694,6 @@ export function battle({
   const blastNumber = $('#blastNumber')
   let blastUntil = 0
   const blastPoint = V()
-  const combatants = [me, bot]
   function clearFx() {
     blastNumber.hidden = true
     blastUntil = 0
@@ -822,6 +861,7 @@ export function battle({
   if (net) net.receive = incoming
 
   function reset() {
+    tracker.clear()
     remotePose = null
     nextPose = 0
     mirrorForm(false)
@@ -862,7 +902,7 @@ export function battle({
       'body',
     ])
       delete $('#field').dataset[key]
-    for (let a of [me, bot]) {
+    for (let a of combatants) {
       const base = a.base
       const losses = a === me ? red : blue
       const lives = a === me ? modeRules.mine : modeRules.theirs
@@ -911,6 +951,28 @@ export function battle({
       a.litSkills = []
       refresh(a, true)
       a.p.set(spawnX, 0, spawnZ + ((a === me) !== !!remoteHome ? 10 : -10))
+      if (rangeMode && a !== me) {
+        const side = [0, -1, 1][rivals.indexOf(a)]
+        // Look for a clear lane near the same elevation as the center target.
+        if (side) {
+          let best = Infinity
+          for (const x of [8, 7, 9, 6, 10, 5, 11])
+            for (const z of [0, 3, 6, 9, 12, -3]) {
+              const pos = V(spawnX + x * side, 0, spawnZ - 10 + z)
+              pos.y = groundAt(pos.x, pos.z)
+              const penalty =
+                (blocked(center(me), pos.clone().add(V(0, 1.56 * a.size, 0))) ? 1000 : 0) +
+                Math.abs(pos.y - me.p.y) +
+                Math.abs(8 - x) +
+                Math.abs(z) * 0.25
+              if (penalty < best) {
+                best = penalty
+                a.p.copy(pos)
+              }
+            }
+        }
+        a.homeX = a.p.x
+      }
       a.p.y = groundAt(a.p.x, a.p.z)
       a.model.reset()
       a.model.root.visible = a.shade.visible = true
@@ -923,13 +985,15 @@ export function battle({
     zoom = 0
     forward.set(0, 0, remoteHome ? 1 : -1)
     say(
-      arena
-        ? modeRules.label
-        : blue
-          ? '避开红圈  ·  伺机反击'
-          : me.u.card
-            ? ''
-            : '长按推进加速  ·  按住跳跃升空',
+      rangeMode
+        ? '拖动准星切换目标'
+        : arena
+          ? modeRules.label
+          : blue
+            ? '避开红圈  ·  伺机反击'
+            : me.u.card
+              ? ''
+              : '长按推进加速  ·  按住跳跃升空',
       1.65,
     )
   }
@@ -940,6 +1004,8 @@ export function battle({
     held.clear()
     tilt.clear()
     lookPointers.clear()
+    fPressed = null
+    tracker.clear()
     manualFire = mouseAssist = assisting = false
     actions.clear()
     stick = null
@@ -967,6 +1033,7 @@ export function battle({
       if (net) net.receive = null
       mirrorForm(false)
       disposed = true
+      markers.forEach((m) => m?.remove())
       activeFX.forEach((f) => f.dispose())
       for (const obj of [...stage.children]) scene.add(obj)
       stage.removeFromParent()
@@ -991,7 +1058,7 @@ export function battle({
       border.material.dispose()
       fill.dispose()
       edge.dispose()
-      for (let a of [me, bot]) {
+      for (let a of combatants) {
         a.model.root.removeFromParent()
         a.model.root.scale.setScalar(1)
         a.p.set(0, 0, 0)
@@ -1070,10 +1137,17 @@ export function battle({
       } else equip(Number(e.code.slice(-1)) - 1)
       return
     }
+    if (e.code === 'KeyF' && kinds) fPressed = performance.now()
     keys.add(e.code)
     if (mapping[e.code]) actions.add(mapping[e.code])
   })
-  on(window, 'keyup', (e) => keys.delete(e.code))
+  on(window, 'keyup', (e) => {
+    keys.delete(e.code)
+    if (e.code === 'KeyF' && fPressed !== null) {
+      if (!state.paused && !movie && performance.now() - fPressed < 240) toggleAssist()
+      fPressed = null
+    }
+  })
   // Blank-space drags and drags on the trigger use the same orbit.
   on(aimPad, 'contextmenu', (e) => e.preventDefault())
   on(aimPad, 'pointerdown', (e) => {
@@ -1094,7 +1168,7 @@ export function battle({
         actions.add('fire')
       }
     }
-    lookPointers.set(e.pointerId, [e.clientX, e.clientY])
+    lookPointers.set(e.pointerId, [e.clientX, e.clientY, 0])
   })
   on(aimPad, 'pointermove', (e) => {
     const prev = lookPointers.get(e.pointerId)
@@ -1105,6 +1179,13 @@ export function battle({
     }
     const sens = (e.pointerType === 'mouse' ? 1.65 : 2.45) / Math.max(300, innerHeight)
     if (!me.stun && !casting) {
+      const travel = Math.hypot(e.clientX - prev[0], e.clientY - prev[1])
+      prev[2] += travel
+      if (travel > 0 && prev[2] >= (e.pointerType === 'mouse' ? 2 : 4)) {
+        tracker.drag()
+        assisting = false
+        lookDirty = true
+      }
       yaw += clamp((e.clientX - prev[0]) * sens, -1, 1)
       pitch = clamp(pitch - (e.clientY - prev[1]) * sens, -1.05, 0.93)
     }
@@ -1164,7 +1245,9 @@ export function battle({
     on(el, 'pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return
       el.setPointerCapture(e.pointerId)
-      actions.add(key)
+      if (key === 'assist') {
+        if (!movie && !state.paused) toggleAssist()
+      } else actions.add(key)
       held.set(e.pointerId, key)
       if (key === 'boost') tilt.set(e.pointerId, { y: e.clientY, axis: 0 })
       el.classList.add('down')
@@ -1183,7 +1266,10 @@ export function battle({
     }
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) on(el, event, release)
     on(el, 'click', (e) => {
-      if (!e.detail) actions.add(key)
+      if (!e.detail && !movie && !state.paused) {
+        if (key === 'assist') toggleAssist()
+        else actions.add(key)
+      }
     })
   }
   function hitFx(p, col, n = 8) {
@@ -1270,7 +1356,8 @@ export function battle({
     const g = a.u.card?.gear[slot]
     const shape = meleeShape(g, a.size)
     const delta = target.p.clone().sub(a.p)
-    shape.heading = Math.atan2(delta.x, delta.z)
+    shape.heading =
+      a === me && kinds && !assisting ? Math.atan2(forward.x, forward.z) : Math.atan2(delta.x, delta.z)
     shape.parts = multiHits(g)
     shape.nextPart = 0
     if (shape.parts > 1) shape.duration = 0.25 + shape.parts * 0.085
@@ -1334,7 +1421,7 @@ export function battle({
       a.protected = 2.2
       a.stun = a.down
       sample(a.model.asset?.fx.sound('knockdown'), 0.16)
-      say(a === bot ? '击倒  ·  解除锁定' : '被击倒  ·  暂时无敌', 1.35)
+      say(a !== me ? '击倒  ·  解除锁定' : '被击倒  ·  暂时无敌', 1.35)
     } else if (melee || points >= 300) a.stun = Math.max(a.stun, hitStop(a, points, melee))
     else return
     a.queuedMelee = null
@@ -1344,7 +1431,7 @@ export function battle({
     a.windup = null
     a.powered = a.lift = a.heldFire = false
     a.action = { x: 0, z: 0, hit: true }
-    const attacker = a === bot ? me : bot
+    const attacker = a !== me ? me : bot
     if (a.down) {
       attacker.queuedMelee = null
       attacker.windup = null
@@ -1358,9 +1445,9 @@ export function battle({
     a.action.hit = true
     a.hp -= actual
     if (a === bot) transmit('hit', { n: actual, sp: grantAttacker })
-    record[a === bot ? 'damage' : 'taken'] += actual
+    record[a !== me ? 'damage' : 'taken'] += actual
 
-    const attacker = a === bot ? me : bot
+    const attacker = a !== me ? me : bot
     gainSP(a, actual, true, a.hp <= 0)
     gainSP(attacker, actual, false, a.hp <= 0, grantAttacker)
     refresh(a)
@@ -1370,7 +1457,7 @@ export function battle({
       shake = 0.064
       beep(149, 0.104, 57, 0.055)
     }
-    hitFx(center(a), a === bot ? 0xffab26 : 0xff5523)
+    hitFx(center(a), a !== me ? 0xffab26 : 0xff5523)
   }
   function burst(a) {
     let obj = fx(scene, ring, 0x19eaff, center(a))
@@ -1414,7 +1501,8 @@ export function battle({
     a.powered = sprint
     a.lift = vertical > 0 && active
     if (sprint && a.striking > 0 && a === me) {
-      a.dir.subVectors(bot.p, me.p).setY(0).normalize()
+      if (!kinds || assisting) a.dir.subVectors(bot.p, me.p).setY(0).normalize()
+      else a.dir.copy(forward)
     } else if (sprint && v.lengthSq() > 0.01) a.dir.copy(v).normalize()
     else if (sprint && a.dash <= 0) a.dir.copy(forward)
     const burn =
@@ -1439,15 +1527,17 @@ export function battle({
     a.speed.lerp(desired, 1 - Math.exp(-dt * (sprint ? 32 : 24) * (a.u.response || 1)))
     if (cast) a.speed.copy(cast.direction).multiplyScalar(cast.stride(dt) / Math.max(dt, 0.00001))
     if (a.speed.lengthSq() < 0.001) a.speed.set(0, 0, 0)
-    if (a === me) {
-      const delta = bot.p.clone().sub(me.p)
-      delta.y = 0
-      const range = delta.length()
-      delta.normalize()
-      const toward = a.speed.dot(delta)
-      const allowed = Math.max(0, range - 2.7 * contact) / Math.max(dt, 0.001)
-      if (toward > allowed) a.speed.addScaledVector(delta, allowed - toward)
-    }
+    if (a === me)
+      for (const enemy of rivals) {
+        if (!enemy.hp) continue
+        const delta = enemy.p.clone().sub(me.p)
+        delta.y = 0
+        const range = delta.length()
+        delta.normalize()
+        const toward = a.speed.dot(delta)
+        const allowed = Math.max(0, range - 1.35 * (me.size + enemy.size)) / Math.max(dt, 0.001)
+        if (toward > allowed) a.speed.addScaledVector(delta, allowed - toward)
+      }
     const count = Math.max(1, Math.ceil((a.speed.length() * dt) / 0.48))
     for (let i = 0; i < count; i++) {
       for (const axis of ['x', 'z']) {
@@ -1775,7 +1865,14 @@ export function battle({
         // Sweep the complete step, including frames that cross a whole target.
         const to = Math.min(s.limit, s.travel + (s.first ? Math.min(dt, 0.012) : dt) * s.speed)
         s.first = false
-        if (s.guided && s.travel > 1.5 && !s.target.protected && !s.target.stealth && !s.target.mods.jam) {
+        if (
+          s.guided &&
+          s.target.hp > 0 &&
+          s.travel > 1.5 &&
+          !s.target.protected &&
+          !s.target.stealth &&
+          !s.target.mods.jam
+        ) {
           const wanted = center(s.target).sub(s.current).normalize()
           if (s.dir.dot(wanted) > 0.65) s.dir.lerp(wanted, Math.min(1, dt * 2.2)).normalize()
         }
@@ -1785,10 +1882,18 @@ export function battle({
           const lift = (v) => (4.9 * v * (span - v)) / (s.speed * s.speed)
           next.y += lift(to) - lift(s.travel)
         }
-        const fraction =
-          respawn <= 0 && !s.target.protected && s.target.hp > 0
-            ? sweep(s.current, next, s.target, s.profile.shape)
-            : Infinity
+        let fraction = Infinity,
+          firstHit = null
+        if (respawn <= 0) {
+          for (const candidate of s.enemy ? [me] : rivals) {
+            if (candidate.protected || candidate.hp <= 0) continue
+            const f = sweep(s.current, next, candidate, s.profile.shape)
+            if (f < fraction) {
+              firstHit = candidate
+              fraction = f
+            }
+          }
+        }
         const hit = Number.isFinite(fraction)
         if (hit) next.lerpVectors(s.current, next, fraction)
         let surface = obstruction(s.current, next)
@@ -1806,8 +1911,10 @@ export function battle({
           const outside = s.current.clone().lerp(next, lo).addScaledVector(s.dir, -0.006)
           if (surface === 'ground') outside.y = Math.max(outside.y, groundAt(outside.x, outside.z) + 0.012)
           resolve(s, outside, surface)
-        } else if (hit) resolve(s, next, 'unit')
-        else if (to === s.limit) resolve(s, next, s.profile.radius ? 'range' : null)
+        } else if (hit) {
+          s.target = firstHit
+          resolve(s, next, 'unit')
+        } else if (to === s.limit) resolve(s, next, s.profile.radius ? 'range' : null)
         else {
           s.travel = to
           s.current.copy(next)
@@ -1832,6 +1939,10 @@ export function battle({
     $('#field').dataset.projectiles = String(projectiles.length)
   }
   function attack(dt) {
+    if (lookDirty) {
+      lookDirty = false
+      follow(0)
+    }
     updateForm(dt)
     let x = sx + Number(keys.has('KeyD')) - Number(keys.has('KeyA')),
       z = sy + Number(keys.has('KeyW')) - Number(keys.has('KeyS'))
@@ -1920,7 +2031,11 @@ export function battle({
     ) {
       me.queuedMelee = null
       const swing = startSwing(me, bot, slot)
-      if (len > swing.reach && len < swing.charge + swing.reach) {
+      if (
+        (!kinds || assisting || dir.dot(forward) > 0.985) &&
+        len > swing.reach &&
+        len < swing.charge + swing.reach
+      ) {
         if (!me.powered) dash(me, dir)
         if (me.en > 0 && !me.depleted) {
           me.dash = Math.max(me.dash, 0.24 + 0.1 * (1 - contact))
@@ -1933,7 +2048,15 @@ export function battle({
       me.windup = null
       if (!sample(me.model.asset?.fx.sound('atk01_stay01'), 0.15)) beep(660, 0.14, 117)
     }
-    if (!net) {
+    if (rangeMode) {
+      step(me, v, dt, !casting && boost, casting ? 0 : vertical)
+      for (const [i, a] of rivals.entries()) {
+        if (!a.hp) continue
+        const x = a.homeX + Math.sin(t * 1.4 + i * Math.PI) * 1.25
+        step(a, V(clamp((x - a.p.x) * 0.65, -0.3, 0.3), 0, 0), dt)
+        animateUnit(a, me, dt)
+      }
+    } else if (!net) {
       let wasBlocked = blocked(center(me), center(bot)),
         side = Math.sin(t * 1.34) > 0.1 ? -1 : 1
       let ai = dir
@@ -1981,6 +2104,7 @@ export function battle({
     const botBlade = bot.u.card?.gear[1]?.type === 1
     if (
       !net &&
+      !rangeMode &&
       bot.model.asset &&
       bot.rack[0].melee &&
       !bot.stun &&
@@ -1995,7 +2119,7 @@ export function battle({
       bot.cd = 0.85 / bot.mods.rate
     }
     strike(me, bot, dt, dist, wall)
-    if (!net) strike(bot, me, dt, dist, wall)
+    if (!net && !rangeMode) strike(bot, me, dt, dist, wall)
     if (me.stun) actions.clear()
     if (actions.has('ult') && !bot.protected && bot.hp > 0) {
       if (me.sp < 100) say(finisher?.duration ? '必杀能量不足' : '爆发能量不足')
@@ -2078,6 +2202,10 @@ export function battle({
         } else hitFx(end, 0xeafcff, 3)
       }
     }
+    if (rangeMode) {
+      actions.clear()
+      return
+    }
     const botFires =
       !net &&
       !me.stealth &&
@@ -2137,22 +2265,77 @@ export function battle({
     }
     shots = shots.filter((s) => s.life > 0)
   }
+  function seek(dt) {
+    const from = center(me)
+    const maxDistance = (me.u.lockRange || 38) * me.mods.range
+    const candidates = []
+    for (const unit of rivals) {
+      const to = center(unit),
+        delta = to.clone().sub(from)
+      // Use the actual shoulder camera, including wall retraction. This keeps
+      // close or airborne targets aligned with the reticle, not screen center.
+      const flat = Math.hypot(delta.x, delta.z),
+        near = clamp((10 - flat) / 7, 0, 1)
+      const narrow = camera.aspect < 1,
+        arm = boom.fraction
+      const back = (1.9 * zoom - 0.72 + (narrow ? 10.64 : 8.22) + near * 0.75) * arm
+      const side = ((narrow ? 0.75 : 1.23 + 0.55 * zoom) + near * 0.43) * arm
+      const h = T.MathUtils.lerp(2.1 * me.size, 5.24 - (1 - me.size) * 3.9 + zoom * 0.78 + near * 2.83, arm)
+      const fwd = V(Math.sin(yaw), 0, -Math.cos(yaw))
+      const eye = me.p
+        .clone()
+        .addScaledVector(fwd, -back)
+        .addScaledVector(V(-fwd.z, 0, fwd.x), side)
+      eye.y += h
+      const cross = from.clone().addScaledVector(fwd, 20)
+      cross.y += Math.tan(pitch) * 20
+      const error = cross.sub(eye).angleTo(to.clone().sub(eye))
+      if (
+        error < Math.PI / 2 &&
+        detectable(
+          unit,
+          me.mods.radar,
+          delta.length(),
+          maxDistance,
+          () => blocked(from, to) || blocked(eye, to),
+        )
+      )
+        candidates.push({ unit, error })
+    }
+    const enabled = assistOn() && !me.stun && respawn <= 0 && !casting
+    const result = tracker.update(candidates, dt, enabled)
+    if (!casting && !me.striking && !movie) {
+      const choice =
+        result.locked ||
+        result.nearest ||
+        (rivals.includes(bot) && bot.hp && !bot.protected ? bot : null) ||
+        rivals.find((a) => a.hp && !a.protected) ||
+        rivals.find((a) => a.hp)
+      if (choice && choice !== bot) {
+        bot = choice
+        contact = (me.size + bot.size) * 0.5
+      }
+    }
+    assisting = !!result.locked && bot === result.locked
+    if (assistant.getAttribute('aria-pressed') !== String(autoAim)) {
+      assistant.setAttribute('aria-pressed', String(autoAim))
+      assistant.title = autoAim ? '关闭自动索敌 · F' : '开启自动索敌 · F'
+    }
+    const telemetry = $('#field').dataset
+    telemetry.autoAim = autoAim ? 'on' : 'off'
+    telemetry.targetIndex = String(rivals.indexOf(bot) + 1)
+    telemetry.tracking = assisting ? 'locked' : result.dragging ? 'drag' : assistOn() ? 'seek' : 'free'
+    telemetry.yaw = yaw.toFixed(3)
+    telemetry.pitch = pitch.toFixed(3)
+  }
   function follow(dt) {
+    const freeAim = !!kinds
+    if (freeAim) seek(dt)
+    else assisting = false
     let d = bot.p.clone().sub(me.p)
     d.y = 0
     let angle = Math.atan2(d.x, -d.z) - yaw
-    const distance = center(me).distanceTo(center(bot))
-    const melee = me.rack[weapon].melee || me.rack[weapon].utility
-    const freeAim = !!kinds && !melee
-    const eligible =
-      !bot.protected &&
-      (!bot.stealth || me.mods.radar) &&
-      bot.hp > 0 &&
-      !me.stun &&
-      distance <= (me.u.lockRange || 38) * me.mods.range &&
-      (!bot.mods.jam || me.mods.radar) &&
-      !blocked(center(me), center(bot))
-    assisting = freeAim && assistOn() && eligible
+
     if (!freeAim && !bot.protected && !casting) {
       yaw += spanAngle(angle) * (1 - Math.exp(-15 * dt))
       pitch *= Math.exp(-dt * 8)
@@ -2222,7 +2405,13 @@ export function battle({
       sight.style.top = 50 - cross.y * 50 + '%'
       sight.style.left = 50 + cross.x * 50 + '%'
       sight.classList.toggle('guided', assisting)
-      sight.querySelector('span').textContent = assisting ? '辅助' : assistOn() ? '失锁' : '手动'
+      sight.querySelector('span').textContent = assisting
+        ? '锁定'
+        : telemetry.tracking === 'drag'
+          ? '自由'
+          : assistOn()
+            ? '索敌'
+            : '手动'
       assistant.classList.toggle('active', assisting)
       $('#field').dataset.aim = assisting ? 'assist' : 'manual'
       $('#field').dataset.aimError = muzzleTarget.distanceTo(center(bot)).toFixed(3)
@@ -2232,6 +2421,24 @@ export function battle({
     }
     assistant.hidden = !freeAim
 
+    if (rangeMode) {
+      rivals.forEach((unit, i) => {
+        const projected = center(unit).project(camera)
+        const tag = markers[i]
+        tag.hidden =
+          unit === bot ||
+          unit.hp <= 0 ||
+          !!unit.protected ||
+          projected.z > 1 ||
+          Math.abs(projected.x) > 0.98 ||
+          Math.abs(projected.y) > 0.95 ||
+          blocked(center(me), center(unit))
+        if (!tag.hidden) {
+          tag.style.left = 50 + projected.x * 50 + '%'
+          tag.style.top = 50 - projected.y * 50 + '%'
+        }
+      })
+    }
     let screen = center(bot).project(camera)
     if (bot.model.asset) {
       const depth = center(bot).applyMatrix4(camera.matrixWorldInverse).z
@@ -2244,7 +2451,8 @@ export function battle({
     guide.hidden = !freeAim || (!!bot.stealth && !me.mods.radar) || !outside || !!bot.protected || respawn > 0
     guide.textContent = spanAngle(angle) > 0 ? '敌机　›' : '‹　敌机'
     guide.style.left = spanAngle(angle) > 0 ? '91%' : '9%'
-    ui.target.hidden = !!bot.protected || (!!bot.stealth && !me.mods.radar) || respawn > 0 || outside
+    ui.target.hidden =
+      !bot.hp || !!bot.protected || (!!bot.stealth && !me.mods.radar) || respawn > 0 || outside
     ui.target.classList.toggle('unlocked', freeAim && !assisting)
     ui.target.style.left = clamp(50 + screen.x * 50, 12, 88) + '%'
     ui.target.style.top = clamp(50 - screen.y * 50, 16, 82) + '%'
@@ -2368,7 +2576,8 @@ export function battle({
     field.dataset.ground = String(me.ground)
     ui.target.classList.toggle('hasStagger', bot.stagger > 0)
     ui.target.style.setProperty('--knock', (100 * bot.stagger) / downThreshold + '%')
-    ui.enemy.textContent = bot.u.name + '　' + bot.hp
+    ui.enemy.textContent =
+      (rangeMode ? '0' + (rivals.indexOf(bot) + 1) + ' · ' : '') + bot.u.name + '　' + bot.hp
     ui.bar.style.width = (100 * bot.hp) / bot.u.hp + '%'
     ui.dist.textContent =
       bot.mods.jam && !me.mods.radar
@@ -2454,7 +2663,21 @@ export function battle({
       }
     }
     effects(dt)
-    if (!remoteHome && respawn <= 0 && (!me.hp || !bot.hp)) {
+    if (rangeMode) {
+      for (const unit of rivals) {
+        if (unit.hp || unit.eliminated) continue
+        unit.eliminated = true
+        unit.model.root.visible = unit.shade.visible = false
+        hitFx(center(unit), 0xff6916, 40)
+        blue++
+        say('击破 ' + blue + ' / 3', 1.1)
+        if (unit === bot) {
+          stopCast('cancel')
+          me.striking = 0
+          me.queuedMelee = null
+        }
+      }
+    } else if (!remoteHome && respawn <= 0 && (!me.hp || !bot.hp)) {
       let a = !bot.hp ? bot : me
       if (!bot.hp) blue += modeRules.kill
       if (!me.hp) red += modeRules.loss
@@ -2472,7 +2695,7 @@ export function battle({
       stopCast('cancel')
       respawn = 1.4
     }
-    for (const effect of activeFX) effect.update(t, dt, respawn > 0)
+    activeFX.forEach((effect, i) => effect.update(t, dt, respawn > 0 || !!combatants[i].eliminated))
     follow(dt)
     hud()
     if (!remoteHome && (modeRules.end(blue, red) || (remaining <= 0 && !casting))) {

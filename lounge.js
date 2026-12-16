@@ -107,7 +107,13 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
       them,
       'rival',
       otherReady,
-      solo() ? '红方  /  训练电脑' : guest ? '蓝方  /  房主' : '红方  /  挑战者',
+      solo()
+        ? conf.mode === 'range'
+          ? '红方  /  移动靶 × 3'
+          : '红方  /  训练电脑'
+        : guest
+          ? '蓝方  /  房主'
+          : '红方  /  挑战者',
     )
     table.classList.toggle('asGuest', guest)
     main.disabled = busy || !eligible(me) || (!solo() && (!paired || !eligible(them)))
@@ -119,11 +125,13 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
           : '取消准备'
         : '准备'
     $('#roomRule').textContent =
-      conf.mode === 'points'
-        ? '击破得分   S 5  /  A 4  /  B 3  /  C 2'
-        : conf.mode === 'stock'
-          ? '出击次数   S 2  /  A 2  /  B 3  /  C 4'
-          : '先得 3 分获胜'
+      conf.mode === 'range'
+        ? '移动靶 × 3 · 拖动准星切换目标'
+        : conf.mode === 'points'
+          ? '击破得分   S 5  /  A 4  /  B 3  /  C 2'
+          : conf.mode === 'stock'
+            ? '出击次数   S 2  /  A 2  /  B 3  /  C 4'
+            : '先得 3 分获胜'
   }
   function sync() {
     if (!paired) return
@@ -162,6 +170,8 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
   function enter(type, code) {
     stop()
     role = type
+    settings.elements.mode.querySelector('[value="range"]')?.remove()
+    if (solo()) settings.elements.mode.add(new Option('多目标训练', 'range'))
     rev = 0
     matchId = 0
     panel.classList.add('tableOn')
@@ -319,7 +329,7 @@ export function lounge({ pack, maps, mapIndex, own, prepare, play, back }) {
     render()
     status('正在装配双方机体与场地…')
     try {
-      const next = await prepare(me, them, conf.map, solo())
+      const next = await prepare(me, them, conf.map, solo(), conf.mode === 'range')
       if (token !== instance || dead) {
         next.dispose()
         return

@@ -89,13 +89,13 @@
   <div id="blastNumber" hidden aria-hidden="true"><svg viewBox="0 0 32 32"><path fill="currentColor" d="M2 7l10 4 5-11 3 11 11-5-6 11 6 8-11-2-3 9-5-9-11 3 6-10z"/></svg><b></b></div>
   <div id="weapons" role="group" aria-label="武器切换" hidden><button><b>1</b><i class="weaponArt"></i><span>近击</span><small></small></button><button><b>2</b><i class="weaponArt"></i><span>主射</span><small></small></button><button><b>3</b><i class="weaponArt"></i><span>副射</span><small></small></button></div>
   <div id="cut" hidden><strong></strong><span></span><i></i></div>
-  <div id="actions"><button id="fire"><i data-i="aim"></i><span>射击</span><kbd>J</kbd></button><button id="boost" aria-label="推进" title="推进"><i data-i="fast"></i><span>推进</span><kbd>⇧</kbd></button><button id="jump" aria-label="跳跃" title="跳跃"><i data-i="up"></i><span>跳跃</span><kbd>空格</kbd></button><button id="transform" title="切换形态" hidden aria-label="变形"><i data-i="swap"></i><span>变形</span><kbd>R</kbd></button><button id="assist" title="按住辅助瞄准" aria-label="按住辅助瞄准"><i data-i="aim"></i><span>瞄准</span><kbd>F</kbd></button><button id="strike"><i data-i="slash"></i>近击<kbd>K</kbd></button><button id="ult"><i data-i="nova"></i><strong>爆发</strong> <span>0%</span><kbd>L</kbd></button></div>
+  <div id="actions"><button id="fire"><i data-i="aim"></i><span>射击</span><kbd>J</kbd></button><button id="boost" aria-label="推进" title="推进"><i data-i="fast"></i><span>推进</span><kbd>⇧</kbd></button><button id="jump" aria-label="跳跃" title="跳跃"><i data-i="up"></i><span>跳跃</span><kbd>空格</kbd></button><button id="transform" title="切换形态" hidden aria-label="变形"><i data-i="swap"></i><span>变形</span><kbd>R</kbd></button><button id="assist" title="自动索敌 · F" aria-label="自动索敌" aria-pressed="true"><i data-i="aim"></i><span>瞄准</span><kbd>F</kbd></button><button id="strike"><i data-i="slash"></i>近击<kbd>K</kbd></button><button id="ult"><i data-i="nova"></i><strong>爆发</strong> <span>0%</span><kbd>L</kbd></button></div>
  </div>
 </main>
 <dialog id="lounge" aria-labelledby="loungeName">
  <div class="hallHead"><b>ORBIT <em>RUSH</em></b><h2 id="loungeName">对战大厅</h2><button id="exitHall">‹　返回</button></div>
  <section id="hall">
-  <div class="hallModes"><button id="cpuRoom"><small>01　/　PRACTICE</small><strong>练习房</strong><span>自选对手 · 1 对 1</span></button>
+  <div class="hallModes"><button id="cpuRoom"><small>01　/　PRACTICE</small><strong>练习房</strong><span>自选对手 · 多目标训练</span></button>
   <button id="createRoom"><small>02　/　VERSUS</small><strong>创建好友房</strong><span>房主选图 · 邀请对战</span></button></div>
   <div class="joinLine"><input id="roomCode" inputmode="numeric" maxlength="6" placeholder="输入 6 位房号" aria-label="房号"><button id="joinRoom">加入房间　›</button></div>
   <p id="hubLog" role="status"></p>

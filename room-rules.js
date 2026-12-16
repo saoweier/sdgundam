@@ -13,13 +13,14 @@ export function rules(mode = 'duel', seconds = 90, own = 'A', rival = 'A') {
     timed,
     mine,
     theirs,
-    label: survival ? '剩余机数' : timed ? '积分战' : '先胜 3 分',
+    label: mode === 'range' ? '击破 3 靶' : survival ? '剩余机数' : timed ? '积分战' : '先胜 3 分',
     score: (blue, red) =>
       survival ? [Math.max(0, mine.length - red), Math.max(0, theirs.length - blue)] : [blue, red],
     kill: timed ? points[rival] : 1,
     loss: timed ? points[own] : 1,
     end: (blue, red) => !timed && (blue >= theirs.length || red >= mine.length),
     outcome(blue, red, hp, enemyHP) {
+      if (mode === 'range') return blue >= 3 ? 1 : -1
       if (!survival) return blue - red
       const left = (list, lost, fraction) =>
         lost >= list.length
