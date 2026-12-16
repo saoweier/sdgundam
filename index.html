@@ -3688,6 +3688,132 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
   padding:2px 5px;
   border-radius:4px;
 }
+
+/* Single-pilot hangar and workshop */
+#collection:has(#roomView:not([hidden])){width:min(970px,97vw);max-height:97dvh;padding-inline:2vw}
+.fleet{display:grid;grid-template-columns:32% 1fr;gap:14px;margin-top:12px;height:clamp(288px,calc(95dvh - 160px),480px)}
+.fleet *{min-width:0;min-height:0}
+#pilotCard{display:grid;grid-template-rows:1fr auto auto;border-radius:9px;overflow:hidden;background:#122f60;color:white}
+.pilotHero,.fitStage{position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 42%,#fff,#d6eaff 56%,#abc5eb)}
+#pilotArt,#paintView{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#pilotArt{filter:drop-shadow(0 8px 5px #0b33733b)}
+#favUnit,#pilotState{position:absolute;top:7px;z-index:1}
+#favUnit{right:6px}
+#pilotState{left:0;font-weight:bold;background:#1155de;padding:5px 12px;border-radius:0 5px 5px 0}
+.pilotText{padding:10px 13px;line-height:1.65}
+.pilotText>*{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pilotCode{color:#abc5eb;font-size:11px}
+#pilotStats,#pilotBuild{font-size:13px}
+#pilotBuild{color:#7ee9ff}
+.pilotButtons,.fleetPages,.fitHeader,.fitFoot,.fitRow,.hallPilot,.seatControls{display:flex;align-items:center;gap:8px}
+.pilotButtons{padding:0 10px 10px}
+.pilotButtons button,.fleetPages button,#factory button{border-radius:6px;background:#dfecff;color:#1546a0;font-size:14px;padding:9px 12px;font-weight:bold}
+.pilotButtons button{flex:1}
+#collection #saveTeam,#factory #fitSave{background:linear-gradient(125deg,#ff8c22,#f4520b);color:white;flex:1.7}
+#collection .depot{display:grid;grid-template-rows:auto 1fr auto;gap:10px}
+#collection #roomView .roomSearch{margin:0;display:grid;grid-template-columns:22% 1fr 20% 19%}
+#collection #roomView .roomSearch>*{min-width:0;width:100%;max-width:none;margin:0;padding:7px}
+#collection #roomView #album{max-height:none;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);overflow:hidden}
+#collection #roomView #album .unitTile img{height:0;flex:1}
+#collection #album .unitTile[aria-pressed=true]{border-color:#125ae4;outline:2px solid #125ae4;outline-offset:-3px;background:#125ae4;color:#fff}
+#collection #album .unitTile[aria-pressed=true] small{color:#cfefff}
+#album i{border:1px dashed #b7cbe8;border-radius:7px;background:repeating-linear-gradient(-45deg,#e3ecf9 0 3px,transparent 3px 10px)}
+.fleetPages{justify-content:flex-end;color:#34547e;font-size:13px}
+.fleetPages button{font:800 22px/1 Arial;padding:5px 17px;border:1px solid #bad1f6;background:white}
+.fleetPages #roomNote{margin-right:auto;font-size:12px}
+#factory{width:min(910px,96vw);max-height:96dvh;overflow:auto;background:#f2f7ff;color:#143361;border-radius:10px;padding:0;touch-action:pan-y}
+.fitHeader,.fitFoot{padding:12px 2.4%;background:white}
+.fitHeader{background:#15366d;color:white}
+.fitHeader strong{font-size:19px;flex-shrink:0}
+#fitName{margin-left:10px;color:#b5deff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#factory #fitClose{margin-left:auto;font:22px/1 Arial;padding:5px 11px}
+.fitGrid{display:grid;grid-template-columns:40% minmax(0,1fr)}
+#paintView{cursor:grab;touch-action:none}
+#paintTip{position:absolute;bottom:3%;left:50%;transform:translateX(-50%);white-space:nowrap;color:white;background:#123565da;border-radius:18px;padding:5px 14px;pointer-events:none}
+.fitPanel{padding:5%;font-size:14px}
+#fitValues{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:15px;color:#4f6a93;font-size:13px}
+#fitValues div{padding:7px 10px;border-radius:6px;background:#e1edff}
+#fitValues b{display:block;color:#16336b;font-size:18px}
+#fitValues .plus{color:#007b63}
+#fitValues .minus{color:#cd4025}
+.fitRow>b{width:3.2em;flex-shrink:0;text-align:left}
+.fitRow>div{flex:1;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+#factory .fitRow button{padding:9px 0}
+#factory .fitRow button[aria-pressed=true]{background:#1558df;color:white}
+.fitPanel>small{display:block;margin:5px 0 15px calc(3.2em + 12px);font-size:12px;color:#3b5c8a}
+.fitPaint{border-top:1px solid #c1d3ea;padding-top:15px;display:grid;gap:9px}
+#factory .fitPaint button{height:30px;border:1px solid #273b6240}
+#factory .fitPaint button[aria-pressed=true]{outline:2px solid #1453d6;outline-offset:1px}
+.fitPanel details{margin-top:15px;color:#204a91;font-size:13px;line-height:1.6}
+.fitPanel summary{cursor:pointer}
+.fitFoot small{margin-right:auto;color:#4c6890}
+#factory #fitSave{flex:0 1 140px}
+#factory button:disabled{opacity:.5}
+.hallPilot{margin-bottom:14px}
+.hallPilot img{width:68px;height:62px;object-fit:contain}
+.hallPilot div{min-width:0}
+.hallPilot small,.hallPilot b{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#hallConfig,.sideKit{color:#325789;font-size:12px}
+#hallChange{margin-left:auto;flex-shrink:0}
+#lounge .seatControls{align-items:stretch;gap:0}
+#lounge .seatControls select{flex:1;min-width:0}
+#lounge #roomFit{margin:5px 10px 10px 0;font-size:13px}
+#lounge #unready{margin-left:auto;background:#d9e7ff;color:#1446ac}
+#lounge .ineligible .sideState{color:#c23b14;font-weight:800}
+@media(max-height:580px),(max-width:720px){
+ .fleet{height:clamp(212px,calc(96dvh - 96px),420px);margin-top:7px;gap:8px;grid-template-columns:33% 1fr}
+ .pilotText{padding:4px 8px;font-size:14px;line-height:1.35}
+ #pilotStats,#pilotBuild,#pilotCode,#pilotState,#favUnit{font-size:11px}
+ #pilotState,#favUnit{padding:4px 6px;top:4px}
+ .pilotButtons{padding:0 6px 6px;gap:5px}
+ .pilotButtons button,#collection #roomView #saveTeam{padding:7px 4px;font-size:13px}
+ #collection #roomView .roomSearch>*{padding:6px 2px;font-size:12px}
+ #collection .depot,#collection #album{gap:6px}
+ #collection #album .unitTile{padding-bottom:3px}
+ #collection #album .unitTile b{font-size:12px;margin:2px 3px 0}
+ #collection #album small{display:none}
+ .fleetPages button{padding:2px 14px}
+ .fleetPages #roomNote{font-size:11px}
+ .fitHeader,.fitFoot{padding:6px 2%}
+ .fitHeader strong{font-size:16px}
+ #factory #fitClose{padding:3px 10px}
+ .fitPanel{padding:10px 4%;font-size:13px}
+ #fitValues{margin-bottom:8px;font-size:11px}
+ #fitValues div{padding:4px 6px}
+ #fitValues b{font-size:14px}
+ #factory button,#factory .fitRow button{padding:6px;font-size:13px}
+ #factory .fitPaint button{height:24px}
+ .fitPanel>small{margin:2px 0 5px 50px;font-size:11px}
+ .fitPaint{padding-top:7px;gap:6px}
+ .fitPanel details{margin-top:6px;font-size:12px}
+ .hallPilot{margin-bottom:6px}
+ .hallPilot img{width:48px;height:42px}
+ #lounge #roomFit{margin:2px 6px 5px 0}
+ #hall{padding:6px 3%}
+ #hall .hallModes button{gap:5px;padding:10px 7%}
+ #hubLog,.joinLine{margin-top:8px}
+ .sideKit{font-size:11px}
+}
+@media(max-width:650px),(max-height:350px){
+ #pilotCode{display:none}
+ #pilotStats{font-size:10px;letter-spacing:-.35px}
+ #collection #roomView .roomSearch{gap:3px;grid-template-columns:23% 1fr 21% 19%}
+ #collection #roomView .roomSearch>*{font-size:11px}
+ .fitGrid{grid-template-columns:34% 1fr}
+ .fitPanel{padding:6px 3%}
+ #factory .fitRow button{padding:4px 0}
+ #factory .fitPaint button{height:20px}
+ #fitValues b{display:inline;font-size:11px}
+ #fitValues div{padding:5px 1px;text-align:center}
+ #hallConfig{display:none}
+}
+@media(orientation:portrait) and (max-width:540px){
+ .fleet,.fitGrid{height:auto;grid-template-columns:1fr}
+ #pilotCard{height:260px}
+ .depot{height:310px}
+ .fitStage{height:220px}
+ .fitFoot small{display:none}
+}
 #boot{position:fixed;inset:0;z-index:10000;background:radial-gradient(ellipse at 50% 20%,#164574,transparent 64%),#07172f;display:flex;justify-content:center;align-items:center;flex-direction:column;color:#e5f6ff;font-size:16px}#boot h2{font:bold italic clamp(42px,7vw,74px)/1 Arial;letter-spacing:-.05em;margin:0 0 24px}#boot h2 em{color:#ff8239}#bootLine{width:min(78vw,350px);height:6px;background:#2b5174;transform:skew(-20deg);margin-bottom:16px}#bootMeter{display:block;width:2%;height:100%;background:#4ae3ff;transition:width .18s;box-shadow:0 0 12px #49d6ff}#boot button{background:#0b62cf;color:white;margin:12px 5px;padding:12px;border-radius:6px}#bootLabel{font-weight:600;letter-spacing:.07em}</style>
 </head>
 <body><section id="boot" role="status"><h2>ORBIT <em>RUSH</em></h2><div id="bootLine"><i id="bootMeter"></i></div><div id="bootLabel">正在连接机库</div><div><button id="bootRetry" hidden>重新加载</button><button id="bootSkip" hidden>基础版试玩</button></div></section>
@@ -3705,7 +3831,7 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
   <div id="bars"></div><button id="details" hidden>技能与武装　›</button>
  </section>
  <aside><div class="indicator"><span></span>系统就绪</div><div>HANGAR &nbsp; / &nbsp; 01</div></aside>
- <div id="hint"><button id="import">机体库</button> <span><i data-i="rotate"></i> 拖动旋转</span> <select id="quick" hidden aria-label="快速换编队"></select><button id="review" aria-label="动作预览">动作预览</button></div>
+ <div id="hint"><button id="import">机体库</button> <span><i data-i="rotate"></i> 拖动旋转</span> <select id="quick" hidden aria-label="切换快捷组"></select><button id="review" aria-label="动作预览">动作预览</button></div>
  <section id="studio" hidden aria-label="动作预览">
   <div class="rail"><button id="return" aria-label="返回机库">‹　返回机库</button><b id="modelName"></b><select id="raw" aria-label="单段动作" hidden></select>
     <div><button id="viewReset">复位</button><button id="zoom" aria-label="切换近景">近景</button></div>
@@ -3718,7 +3844,7 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
     </div>
   </div>
  </section>
- <section id="roster"><h3>选择机体 <small>01 / 03</small></h3><div id="choices"></div></section>
+ <section id="roster"><h3>快捷出击 <small>01 / 03</small></h3><div id="choices"></div></section>
  <section id="mission">
   <select hidden id="stageSelect" aria-label="地图列表"></select><button id="map" aria-label="切换地图"><img alt=""><span><small></small><b></b></span><i data-i="swap"></i></button>
   <button id="go" aria-label="出击">出击 <i data-i="fast"></i></button>
@@ -3735,8 +3861,8 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
  <p class="lead">先验证双拇指能否流畅完成绕行、升空和追击，再决定联机与收集系统的投入。</p>
  <h3>从资料到试玩</h3>
  <div class="research">
- <article><b>选机与养成</b><p><a href="https://www.sdgore.com/" target="_blank" rel="noopener">SDGORE</a> 展示了经典 OC、G 改、扭蛋和公会入口。<a href="https://www.sdganda.com/units" target="_blank" rel="noopener">新漫猫机体库</a> 支持按品阶、类型和能力筛选，<a href="https://www.sdganda.com/units/15546" target="_blank" rel="noopener">机体详情</a> 还列出形态转换条件。可通过本地扭蛋收集机体，在我的房间自选三台出击机体。</p></article>
- <article><b>操作与节奏</b><p><a href="https://gd.17173.com/guide/20080802212059631.shtml" target="_blank" rel="noopener">早期操作指南</a> 中，跳跃与推进都会消耗燃料，远程可锁定。手机端改为自动追踪单一对手，长按连射，切换近击或远程武器，蓄满能量释放必杀。每局 90 秒，先击破三次获胜。</p></article>
+ <article><b>选机与养成</b><p><a href="https://www.sdgore.com/" target="_blank" rel="noopener">SDGORE</a> 展示了经典 OC、G 改、扭蛋和公会入口。<a href="https://www.sdganda.com/units" target="_blank" rel="noopener">新漫猫机体库</a> 支持按品阶、类型和能力筛选，<a href="https://www.sdganda.com/units/15546" target="_blank" rel="noopener">机体详情</a> 还列出形态转换条件。可通过本地扭蛋收集机体，在我的房间选择一台出击机体、搭配部件和技能卡。</p></article>
+ <article><b>操作与节奏</b><p><a href="https://gd.17173.com/guide/20080802212059631.shtml" target="_blank" rel="noopener">早期操作指南</a> 中，跳跃与推进都会消耗燃料，远程可锁定。手机端改为自动追踪单一对手，长按连射，切换近击或远程武器，蓄满能量释放必杀。网页版默认 5 分钟常规战，离线版为 90 秒三分战。</p></article>
  <article><b>建模与动作</b><p><a href="https://gd.17173.com/content/2008-09-01/20080901174347423.shtml" target="_blank" rel="noopener">早期评测</a> 提到接近三头身的比例。机库支持从本地资源包读取兼容的 MOD 模型与 ANI 骨骼动作。导入时保留当前机位的对战属性，贴图、装甲和动作随所选文件更新。</p></article>
  <article><b>地图与视线</b><p><a href="https://gd.17173.com/content/2009-01-31/1233400781.shtml" target="_blank" rel="noopener">玩家记录</a> 描述了高处视野与跳起观察。云港七号用错开的货箱形成侧路，落日环站用两道长墙分割中路。两张地图的尺寸、布局和配色均为独立设计。</p></article>
  </div>
@@ -3779,6 +3905,7 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
 <dialog id="lounge" aria-labelledby="loungeName">
  <div class="hallHead"><b>ORBIT <em>RUSH</em></b><h2 id="loungeName">对战大厅</h2><button id="exitHall">‹　返回</button></div>
  <section id="hall">
+  <div class="hallPilot"><img alt="" id="hallPic"><div><small>当前出击</small><b id="hallUnit"></b></div><span id="hallConfig"></span><button id="hallChange">换机 / 整备</button></div>
   <div class="hallModes"><button id="cpuRoom"><small>01　/　PRACTICE</small><strong>练习房</strong><span>自选对手 · 多目标训练</span></button>
   <button id="createRoom"><small>02　/　VERSUS</small><strong>创建好友房</strong><span>房主选图 · 邀请对战</span></button></div>
   <div class="joinLine"><input id="roomCode" inputmode="numeric" maxlength="6" placeholder="输入 6 位房号" aria-label="房号"><button id="joinRoom">加入房间　›</button></div>
@@ -3786,17 +3913,17 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
  </section>
  <section id="arenaTable" hidden>
   <form id="rulesBar">
-   <select name="mode" aria-label="对战模式"><option value="points">积分战</option><option value="stock">生存战</option><option value="duel">三分战</option></select>
+   <select name="mode" aria-label="对战模式"><option value="points">常规战</option><option value="stock">死亡竞赛</option><option value="duel">三分战</option></select>
    <select name="map" aria-label="场地"></select>
-   <select name="rank" aria-label="限定等级"><option value="">全等级</option><option value="S">限 S 级</option><option value="A">限 A 级</option><option value="B">限 B 级</option><option value="C">限 C 级</option></select>
+   <select name="rank" aria-label="限定等级"><option value="">全等级</option><option value="ABC">ABC 房</option><option value="SAB">S 至 B</option><option value="SA">S 至 A</option><option value="AB">A 至 B</option><option value="BC">B 至 C</option><option value="S">限 S 级</option><option value="A">限 A 级</option><option value="B">限 B 级</option><option value="C">限 C 级</option></select>
    <select name="seconds" aria-label="时限"><option value="90">90 秒</option><option value="180">3 分钟</option><option value="300">5 分钟</option></select>
   </form>
   <div class="versus">
-    <article><div id="selfSeat"></div><select id="selfPick" aria-label="我方机体"></select></article>
+    <article><div id="selfSeat"></div><section class="seatControls"><select id="selfPick" aria-label="我方机体"></select><button id="roomFit">整备</button></section></article>
     <i>VS</i>
     <article><div id="rivalSeat"></div><select id="rivalPick" aria-label="对手机体"></select><button id="invite">复制邀请链接</button></article>
   </div>
-  <footer><div><small id="roomRule"></small><b role="status" id="roomLog"></b></div><button id="roomAction">准备</button></footer>
+  <footer><div><small id="roomRule"></small><b role="status" id="roomLog"></b></div><button id="unready" hidden>取消准备</button><button id="roomAction">准备</button></footer>
  </section>
 </dialog>
 <dialog id="library" aria-labelledby="libTitle">
@@ -3804,9 +3931,9 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
  <h2 id="libTitle">机体库</h2>
  <button id="dismiss" aria-label="关闭导入">×</button>
  <label class="file">另选本地资源包<input id="pack" type="file" multiple accept=".zdx,.zpk" aria-label="选择资源包"></label>
- <select id="squads" aria-label="切换编队" hidden>
+ <select id="squads" aria-label="切换快捷组" hidden>
  </select>
- <button id="team" hidden>载入我的小队　<small>FSZY1　/　FENGLING1　/　KEXI1</small></button>
+ <button id="team" hidden>载入快捷机体　<small>FSZY1　/　FENGLING1　/　KEXI1</small></button>
  <div id="catalog" hidden>
  <div class="libQuery"><select id="libRank" aria-label="机体等级"><option value="">全等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select><input type="search" id="filter" placeholder="输入中文名称或机体代号" aria-label="搜索机体" autocomplete="off" spellcheck="false"></div>
  <select id="codes" aria-label="模型代号"></select>
@@ -3814,15 +3941,36 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
  <p id="feedback" role="status">同时选中索引和数据文件。仅在本机读取，关闭页面后需重新选择。</p>
  <div class="lib-actions"><button id="restore">恢复默认</button><button class="primary" id="install" disabled>装配到机库</button></div>
 </dialog>
+<dialog id="factory" aria-labelledby="fitName">
+<div class="fitHeader"><strong>机体整备</strong><span id="fitName"></span><button id="fitClose" aria-label="取消整备">×</button></div>
+<div class="fitGrid">
+ <div class="fitStage"><canvas id="paintView" aria-label="整备预览，左右拖动旋转机体"></canvas><small id="paintTip"></small></div>
+ <div class="fitPanel">
+  <div id="fitValues"></div>
+  <div class="fitRow"><b>部件</b><div id="partChoices"></div></div><small id="partHint"></small>
+  <div class="fitRow"><b>技能卡</b><div id="chipChoices"></div></div><small id="chipHint"></small>
+  <div class="fitPaint"><div class="fitRow"><b>机身</b><div id="bodyChoices"></div></div><div class="fitRow"><b>腿部</b><div id="legChoices"></div></div></div>
+  <details><summary>固有技能与武装</summary><p id="fitInnate"></p><p id="fitGear"></p></details>
+ </div>
+</div>
+<div class="fitFoot"><small>仅当前机体 · 关闭放弃修改</small><button id="fitDefault">恢复原厂</button><button id="fitSave">保存整备</button></div>
+</dialog>
 <dialog id="collection" aria-label="机体收藏">
 <div class="roomHead"><div><small>ORBIT RUSH　/　PILOT</small><h2 id="roomTitle">我的房间</h2></div><div class="wallet"><b id="tickets"></b> 张扭蛋券</div><button id="roomClose" aria-label="关闭">×</button></div>
 <div class="roomTabs"><button id="myTab">我的房间</button><button id="drawTab">扭蛋机</button><button id="storeTab">机体商城</button><span id="owned"></span></div>
 <section id="roomView">
-<div class="teamHead"><b>我的小队</b><span>选机位，再点收藏机体替换或交换</span></div>
-<div id="lineup"></div>
-<div class="roomSearch"><button id="favUnit" aria-pressed="false">☆ 收藏</button><select id="unitOrder" aria-label="排序"><option value="new">最近</option><option value="star">★ 优先</option><option value="rank">等级</option><option value="use">出击</option></select><input type="search" id="findUnit" placeholder="搜索名称或代号" aria-label="搜索收藏"><select id="rankFilter" aria-label="等级"><option value="">全部等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select></div>
-<div id="album"></div>
-<div class="applyRow"><small id="roomNote" role="status"></small><button id="saveTeam">保存并回机库　›</button></div>
+<div class="fleet">
+ <div id="pilotCard">
+  <div class="pilotHero"><small id="pilotState"></small><img id="pilotArt" alt=""><button id="favUnit" aria-pressed="false">☆ 收藏</button></div>
+  <div class="pilotText"><b id="pilotName"></b><small id="pilotCode"></small><div id="pilotStats"></div><span id="pilotBuild"></span></div>
+  <div class="pilotButtons"><button id="editFit">整备</button><button id="saveTeam">设为出击</button></div>
+ </div>
+ <div class="depot">
+  <div class="roomSearch"><select id="poolScope" aria-label="机库范围"><option value="owned">已拥有</option><option value="all">全机试驾</option></select><input type="search" id="findUnit" placeholder="名称或代号" aria-label="搜索机体" autocomplete="off"><select id="rankFilter" aria-label="等级"><option value="">全等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select><select id="unitOrder" aria-label="排序"><option value="new">最近</option><option value="star">★ 优先</option><option value="rank">等级</option><option value="use">出击</option></select></div>
+  <div id="album"></div>
+  <div class="fleetPages"><small id="roomNote" role="status"></small><button id="prevFleet" aria-label="上一页">‹</button><span id="fleetPage"></span><button id="nextFleet" aria-label="下一页">›</button></div>
+ </div>
+</div>
 </section>
 <section id="storeView" hidden>
 <div class="roomSearch"><b>定向兑换</b><input type="search" id="shopQuery" aria-label="搜索商城" placeholder="名称或代号"><select id="shopRank" aria-label="商城等级"><option value="">全部等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select></div>
@@ -3839,10 +3987,10 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
 </div>
 <div class="teamHead lotteryHead"><button id="prevBox" aria-label="上一台扭蛋机">‹</button><b id="boxName"></b><button id="nextBox" aria-label="下一台扭蛋机">›</button><span>单抽概率 · 已拥有不重复</span></div>
 <div id="boxPreview"></div>
-<div class="teamHead"><b id="newLabel">最近获得</b><span>点击机体加入小队</span></div>
+<div class="teamHead"><b id="newLabel">最近获得</b><span>点击查看机体</span></div>
 <div id="drawResults"></div>
 </section>
 </dialog>
 <dialog id="modal"><div id="panel"></div></dialog>
-<script src="./game.js?v=4e269290bb3c"></script></body></html>
+<script src="./game.js?v=d7be13bde531"></script></body></html>
 
