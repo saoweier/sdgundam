@@ -1,3 +1,4 @@
+import { timing } from './timing.js'
 import { family } from './collision.js'
 import { blastRadius, trajectory } from './ordnance.js'
 // The custom catalog stores records in 256-byte tiles. Recover the blank
@@ -255,10 +256,11 @@ export function modifiers(card, hp, sp = 0, lastLife = false) {
 
 // V5.3 timing is interpreted in 60 Hz animation ticks. One multi-muzzle
 // volley counts as one trigger event. Melee without ammo uses its combo rhythm.
-export function weaponSpec(g, i) {
+export function weaponSpec(g, i, asset) {
   const melee = g ? g.type === 1 : i === 0
   const cap = clip(g?.rounds || 0, 0, 300)
-  const delay = melee ? 0.43 : clip((g?.intervalFrames || (i === 1 ? 22 : 42)) / 60, 0.12, 3)
+  const sequence = timing(g, i, asset)
+  const delay = sequence[0].interval
   const utility =
     g?.power === 0
       ? /修理/.test(g.name)
@@ -278,27 +280,31 @@ export function weaponSpec(g, i) {
     melee,
     cap,
     delay,
+    sequence,
     full: !!g?.magazine,
     refill: cap ? clip((g.refillFrames || 180) / 60, 0.2, 45) : 0,
     stagger: clip(g?.stagger ?? (melee ? 200 : 0), 0, 1000),
   }
 }
-export function createRack(card) {
+export function createRack(card, asset) {
   return [0, 1, 2].map((i) => {
-    const spec = weaponSpec(card?.gear[i], i)
+    const spec = weaponSpec(card?.gear[i], i, asset)
     return { ...spec, ammo: spec.cap, cd: 0, timer: 0, cycle: 0 }
   })
 }
 export function ready(w) {
   return w.cd <= 0 && (!w.cap || w.ammo > 0)
 }
-export function spend(w, rate = 1) {
-  w.cycle = w.cd = w.delay / rate
+export function spend(w, rate = 1, delay = w.delay, continuous = false) {
+  w.cycle = delay / rate
+  w.cd = Math.max(0, w.cycle - (continuous ? Math.min(w.late || 0, w.cycle * 0.75) : 0))
+  w.late = 0
   if (w.cap && --w.ammo < w.cap && !w.timer && (!w.full || !w.ammo)) w.timer = w.refill
 }
 export function tickRack(a, dt) {
   a.rack.forEach((w, i) => {
-    w.cd = Math.max(0, w.cd - dt)
+    w.late = w.cd > 0 ? Math.max(0, dt - w.cd) : 0
+    w.cd = w.cd - dt < 1e-7 ? 0 : w.cd - dt
     if (w.timer <= 0) return
     w.timer = Math.max(0, w.timer - dt * a.mods.reload[i])
     if (w.timer <= 0) {

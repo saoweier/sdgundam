@@ -25,7 +25,7 @@ for card in manifest['rows']:
             if not w or w['id']!=u['weapon_code_'+str(i+1)]:continue
             g=guns.get(w['id'])
             if not g or g['weapon_type']!=w['type']:continue
-            weapons[w['id']]=[g[k] for k in ('weapon_type','bullet_speed','weapon_range','weapon_damage','ammo_quantity','ammo_recovery_speed','weapon_interval','down_1','down_2')]
+            weapons[w['id']]=[round(g[k],4) if k=='attack_speed' else g[k] for k in ('weapon_type','bullet_speed','weapon_range','weapon_damage','ammo_quantity','ammo_recovery_speed','weapon_interval','down_1','down_2','attack_speed')]
     if code in manifest['names'] and code not in seen:
         count[rank]+=1
         seen[code]=card['id'] in cards

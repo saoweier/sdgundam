@@ -508,7 +508,10 @@ export function slashArc(parent, a, reverse) {
       clean(group)
     },
     draw(age) {
-      const f = age / life
+      group.visible = a.swing === swing && !!a.striking && !swing?.cut
+      if (!group.visible) return
+      const peak = swing?.hits?.[0] || life / 2
+      const f = age < peak ? age / (2 * peak) : 0.5 + (0.5 * (age - peak)) / (life - peak)
       group.position.copy(a.p)
       group.position.y += swing?.height ?? 1.45 * a.size
       group.rotation.set(

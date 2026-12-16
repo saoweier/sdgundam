@@ -6,7 +6,7 @@ import * as T from 'three'
 export function readEvents(b, start, reader) {
   const { u, name, v } = reader
   let p = start + 256
-  const events = { lights: [], jets: [], audio: [], fire: [] }
+  const events = { lights: [], jets: [], audio: [], fire: [], follow: [], recovery: [] }
   if (b[p] !== 1) return events
   try {
     const count = u(p + 1)
@@ -28,6 +28,8 @@ export function readEvents(b, start, reader) {
           id = v.getFloat32(p + 8, true),
           path = deps[id]
         if (op === 12 && id === 1) events.fire.push(frame)
+        if (op === 12 && id === 2) events.follow.push(frame)
+        if (op === 12 && id === 3) events.recovery.push(frame)
         if (op === 11 && /^sdrs\\[\w.-]+\.zsd$/.test(path)) events.audio.push({ frame, path })
         if (op === 6 && /^fxrs\\[\w.-]+\.zfx$/.test(path)) {
           const bone = name(p + 44, 128)

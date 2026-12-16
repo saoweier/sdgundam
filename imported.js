@@ -215,7 +215,13 @@ export function imported(asset) {
   const firstGun = asset.card?.gear[0]
   const firstKey = clipFor(firstGun?.action, 'atk01_stay', 'atk02_stay')
   const firstRanged = firstGun && firstGun.type !== 1
-  function discharge(big = false, slot = big ? 2 : 1) {
+  function discharge(big = false, slot = big ? 2 : 1, timedKey) {
+    if (timedKey && clips.has(timedKey)) {
+      const key = current.startsWith(timedKey.split('_')[0] + '_') ? current : timedKey
+      const def = eventFor(key)
+      const profile = asset.fx.profile(key, def.frame, big, '', asset.card?.gear[slot])
+      return { profile, points: originPoints(def).map((p) => root.localToWorld(p)), ready: true }
+    }
     if (slot === 0 && firstRanged) {
       const def = eventFor(firstKey)
       const profile = asset.fx.profile(firstKey, def.frame, false, '', firstGun)
@@ -266,7 +272,7 @@ export function imported(asset) {
     showFX.render(current, def.profile, def.origins, age, eye, originPoints(def))
     root.userData.fx = age >= 0 && age < 0.29 ? def.profile.path : ''
   }
-  function pose(key, f, dt = 0, thrust = 0, flare = 0) {
+  function pose(key, f, dt = 0, thrust = 0, flare = 0, bladePose) {
     currentFrame = f
     currentJet = thrust
     const data = clips.get(key)
@@ -293,7 +299,7 @@ export function imported(asset) {
         b.quaternion.slerp(a.quaternion, mix)
         b.scale.lerp(a.scale, mix)
       })
-    const striking = key.startsWith('atk01') && !firstRanged
+    const striking = bladePose ?? (key.startsWith('atk01') && !firstRanged)
     // A number of rigs store both stowed and equipped variants in the same hand.
     for (const bone of striking ? stowed : hands) bone.scale.setScalar(0.000001)
     for (const [, bone] of storedEffects) if (bone.position.lengthSq() < 0.01) bone.scale.setScalar(0.000001)
@@ -357,16 +363,15 @@ export function imported(asset) {
   const combatScale = clamp(height * 0.1, 1.55, 2.55) / studioHeight
   scale = studioHeight / height
   for (const obj of [mesh, shell]) obj.scale.set(scale, scale, -scale)
-  let run, air, land, dash, shot, hit, slash, special, swap, combo, ground, direction, raise
+  let run, air, land, dash, shot, hit, swap, ground, direction
   function reset() {
     showFX.clear()
     previousPreviewKey = ''
     finisher.reset()
-    run = raise = 0
+    run = 0
     ground = true
     direction = 'forward'
-    combo = 0
-    air = land = dash = shot = hit = slash = special = swap = 10
+    air = land = dash = shot = hit = swap = 10
     pose('wait_01', 0)
   }
   const melee = (n) => clipFor('atk01_stay0' + n, 'atk01_stay' + n, 'atk01_stay01', 'atk01_dash02')
@@ -453,13 +458,10 @@ export function imported(asset) {
     }
     pose(key, last(key) * phase, 0, jet, light)
   }
-  let cruise = 0,
-    bladeSlot = 0
-  let slashDuration = 0.32
+  let cruise = 0
   function advance(t, dt, a) {
     if (a.stun > 0) {
-      shot = slash = special = swap = dash = 10
-      raise = 0
+      shot = swap = dash = 10
       if (a.down) {
         const key = clipFor('knockdown', 'knockdown_back', 'hurt_melee')
         const t = 1 - a.down / 1.6
@@ -482,14 +484,12 @@ export function imported(asset) {
     dash += dt
     shot += dt
     hit += dt
-    slash += dt
-    special += dt
     swap += dt
-    if (a.swap && clips.has('swap01') && special >= 0.65 && slash >= 0.32) {
+    if (a.swap && clips.has('swap01')) {
       swap = 0
       shot = 10
     }
-    if (a.shot || a.trigger || a.special || a.punch || a.hit || a.boosting || !a.ground) swap = 10
+    if (a.pose || a.shot || a.punch || a.hit || a.boosting || !a.ground) swap = 10
     const speed = Math.hypot(a.x, a.z),
       move = speed > 0.06
     run = move ? run + dt * clamp(speed, 0.45, 1) : 0
@@ -503,15 +503,7 @@ export function imported(asset) {
     if (a.ground && !ground) land = 0
     ground = a.ground
     if (a.shot) shot = 0
-    raise = a.trigger ? Math.min(0.09, raise + dt) : 0
     if (a.hit) hit = 0
-    if (a.punch) {
-      slashDuration = a.slashDuration || 0.32
-      bladeSlot = a.blade || 0
-      combo = slash > 0.9 ? 1 : (combo % 3) + 1
-      slash = 0
-    }
-    if (a.special) special = 0
     let key = 'wait_01',
       phase = ((t * 60) / last(key)) % 1,
       jet = 0
@@ -540,34 +532,24 @@ export function imported(asset) {
     if (swap < 0.24) {
       key = 'swap01'
       phase = swap / 0.24
-    } else if (special < 0.65) {
-      key = clipFor('atk03_' + suffix, burst)
-      phase = special / 0.65
-    } else if (slash < slashDuration) {
-      key = bladeSlot
-        ? clipFor('atk0' + (bladeSlot + 1) + '_stay', 'atk0' + (bladeSlot + 1) + '_stay01', melee(combo))
-        : melee(combo)
-      phase = slash / slashDuration
-    } else if (shot < 0.33 || a.trigger) {
-      key = a.firstRanged ? firstKey : clipFor('atk02_' + suffix, 'atk02_stay')
-      const fire = eventFor(key).ratio
-      phase =
-        shot < 0.33
-          ? a.trigger
-            ? fire + Math.sin(shot * 19) * 0.007
-            : fire + ((1 - fire) * Math.max(0, shot - 0.04)) / 0.29
-          : (fire * raise) / 0.09
+    } else if (a.pose?.key) {
+      key = a.pose.key
+      phase = clamp(a.pose.phase, 0, 1)
+      if (!a.pose.blade && suffix !== 'stay') {
+        const moveKey = key.replace(/_stay$/, '_' + suffix)
+        if (moveKey !== key && clips.has(moveKey)) {
+          const base = clamp(eventFor(key).ratio, 0.01, 0.99)
+          const marker = eventFor(moveKey).ratio
+          phase =
+            phase <= base ? (marker * phase) / base : marker + ((1 - marker) * (phase - base)) / (1 - base)
+          key = moveKey
+        }
+      }
     } else if (hit < 0.16) {
       key = clipFor('hurt_melee', key)
       phase = hit / 0.16
     }
-    pose(
-      key,
-      last(key) * phase,
-      a.shot && special >= 0.65 && slash >= 0.32 ? 0 : dt,
-      jet,
-      Math.max(0, 1 - shot / 0.086),
-    )
+    pose(key, last(key) * phase, a.shot ? 0 : dt, jet, Math.max(0, 1 - shot / 0.086), a.pose?.blade)
   }
   reset()
   return {

@@ -1,10 +1,10 @@
+import { swingTime, aimShot } from './timing.js'
 import { fitSkill } from './workshop.js'
 import { targeting, persistentTargeting, fireTrim, detectable } from './aim.js'
 import { rules } from './room-rules.js'
 import { castUltimate, ultimateSpec, ultNames } from './ultimate.js'
 import { chaseCamera, pilotFade, turnAssist } from './follow.js'
 import {
-  multiHits,
   applyStagger,
   downThreshold,
   family,
@@ -350,15 +350,18 @@ export function battle({
   function equip(i) {
     if (!kinds?.[i] || movie || casting || me.stun > 0 || morph) return
     if (weapon !== i) {
-      me.queuedMelee = null
+      me.queuedMelee = me.queuedShot = null
+      me.recoil = null
+      if (me.striking > 0) requestCancel(me)
       trim = null
     }
-    if (weapon !== i && me.auxWait) me.auxWait = 0
     if (weapon !== i && me.action) me.action.swap = true
+    if (weapon !== i) {
+      me.windup = null
+      me.heldFire = false
+    }
     weapon = i
     showWeapon(i)
-    me.windup = null
-    me.heldFire = false
   }
   if (kinds) {
     slots.forEach((b, i) => {
@@ -377,6 +380,7 @@ export function battle({
     if (alt === next) return
     const source = alt ? other : original
     const dest = next ? other : original
+    me.recoil = me.swing = me.queuedShot = null
     source.rack = me.rack
     source.slot = weapon
     fade.restore()
@@ -401,7 +405,7 @@ export function battle({
     me.queuedMelee = null
     me.base = unit
     me.u = { ...unit, hp: me.u.hp }
-    me.rack = dest.rack || createRack(me.u.card)
+    me.rack = dest.rack || createRack(me.u.card, me.model.asset)
     const fraction = me.en / me.cap
     me.lastHP = null
     refresh(me)
@@ -424,7 +428,6 @@ export function battle({
       morph ||
       me.stun ||
       me.striking > 0 ||
-      me.auxWait ||
       me.windup !== null ||
       me.hp <= 0 ||
       formButton.hidden
@@ -472,14 +475,7 @@ export function battle({
           ? '还原'
           : '变形'
     formButton.classList.toggle('timed', !!(morph || formCD))
-    formButton.disabled = !!(
-      casting ||
-      formCD ||
-      me.stun ||
-      me.auxWait ||
-      me.striking > 0 ||
-      me.windup !== null
-    )
+    formButton.disabled = !!(casting || formCD || me.stun || me.striking > 0 || me.windup !== null)
   }
   function describeUltimate() {
     const kind = me.model.asset ? ultimateSpec(me.u.card?.gear[3]).mode : ''
@@ -503,8 +499,8 @@ export function battle({
     castDamage = spendSpecial()
     castResult = ''
     pulseHits = 0
-    me.windup = me.queuedMelee = null
-    me.dash = me.striking = me.auxWait = me.vy = 0
+    me.windup = me.queuedMelee = me.recoil = me.queuedShot = null
+    me.dash = me.striking = me.vy = 0
     me.powered = me.lift = me.heldFire = false
     me.speed.set(0, 0, 0)
     me.action = { x: 0, z: 0 }
@@ -582,7 +578,7 @@ export function battle({
     me.protected = bot.protected = Infinity
     me.cd = 0.24
     me.windup = null
-    me.striking = me.auxWait = 0
+    me.striking = 0
     me.action = { x: 0, z: 0 }
     me.model.root.rotation.y = Math.atan2(bot.p.x - me.p.x, bot.p.z - me.p.z)
     me.model.reset()
@@ -764,7 +760,9 @@ export function battle({
     bot.u = { ...rig.unit, hp: bot.u.hp }
     bot.size = next ? clamp(bot.model.rawHeight * 0.1, 1.05, 2.55) / 3.77 : bot.model.combatScale
     bot.model.root.scale.setScalar(bot.size)
-    bot.rack = createRack(bot.u.card)
+    bot.recoil = bot.swing = bot.windup = null
+    bot.striking = 0
+    bot.rack = createRack(bot.u.card, bot.model.asset)
     bot.lastHP = null
     refresh(bot, true)
     scene.add(bot.model.root)
@@ -828,11 +826,16 @@ export function battle({
       !movie &&
       bot.u.card?.gear[d.slot]
     ) {
-      bot.action.shot = bot.action.trigger = true
-      bot.action.special = d.slot === 2
+      bot.action.shot = true
+      const p = bot.rack[d.slot].sequence[0]
+      bot.recoil = { ...p, start: t, rate: bot.mods.rate }
+      bot.striking = 0
       launch(bot, me, 0, d.slot === 2, d.slot, V(...d.aim), !!d.guided)
     } else if (d.type === 'swing' && [0, 1, 2].includes(d.slot) && bot.rack[d.slot].melee) {
-      startSwing(bot, me, d.slot)
+      startSwing(bot, me, d.slot, Number.isInteger(d.combo) && d.combo >= 0 && d.combo < 9 ? d.combo : 0)
+    } else if (d.type === 'cutSwing' && bot.striking) {
+      bot.striking = 0
+      bot.action.swap = true
     } else if (d.type === 'movie' && !movie && bot.model.finisher) {
       watching = true
       beginMovie(0)
@@ -868,7 +871,7 @@ export function battle({
     bot.action.x = clamp(d.vel[0] / 8, -1, 1)
     bot.action.z = clamp(d.vel[2] / 8, -1, 1)
     bot.shade.position.set(bot.p.x, floor + 0.043, bot.p.z)
-    for (const k of ['down', 'stun', 'protected', 'recover', 'striking']) bot[k] = Math.max(0, bot[k] - dt)
+    for (const k of ['down', 'stun', 'protected', 'recover']) bot[k] = Math.max(0, bot[k] - dt)
     if (!bot.recover) bot.stagger = 0
   }
   function sendPose() {
@@ -945,8 +948,11 @@ export function battle({
         phaseLock: 0,
         hp: previous || Math.round(a.u.hp * (lives?.[losses] ?? 1)),
         striking: 0,
-        auxWait: 0,
-        rack: createRack(a.u.card),
+        queuedShot: null,
+        recoil: null,
+        lastSlot: -1,
+        lastShot: -10,
+        rack: createRack(a.u.card, a.model.asset),
         down: 0,
         protected: 0,
         stagger: 0,
@@ -1037,7 +1043,7 @@ export function battle({
   }
   reset()
   function clean() {
-    me.queuedMelee = null
+    me.queuedMelee = me.queuedShot = null
     keys.clear()
     held.clear()
     tilt.clear()
@@ -1448,30 +1454,54 @@ export function battle({
     const mult = kind === 'melee' ? a.melee : kind === 'special' ? a.special : 1
     return Math.max(1, Math.round(n * a.damage * mult * defense * resistance))
   }
-  function startSwing(a, target, slot) {
+  function requestCancel(a) {
+    if (!a.striking || !a.swing) return
+    // Stop pending contact immediately. A buffered swap still waits for the release cue.
+    a.swing.cut = true
+    a.dash = 0
+    a.queuedMelee = null
+    advanceSwing(a)
+  }
+  function advanceSwing(a) {
+    if (!a.striking || !a.swing) return
+    const s = a.swing,
+      elapsed = t - s.start
+    if (s.cut && elapsed + 1e-7 >= s.cancel) {
+      a.striking = a.dash = 0
+      if (s.exit) dash(a, s.exit)
+      a.action.swap = true
+      if (a === me) transmit('cutSwing', {})
+    } else a.striking = s.duration - elapsed < 1e-7 ? 0 : s.duration - elapsed
+  }
+  function startSwing(a, target, slot, remoteIndex) {
     const g = a.u.card?.gear[slot]
     const shape = meleeShape(g, a.size)
     const delta = target.p.clone().sub(a.p)
     shape.heading =
       a === me && kinds && !assisting ? Math.atan2(forward.x, forward.z) : Math.atan2(delta.x, delta.z)
-    shape.parts = multiHits(g)
+    const w = a.rack[slot],
+      last = a.swing
+    const chain = last && !last.cut && a.strikeSlot === slot && t - last.start <= last.interval + 0.36
+    shape.combo = (remoteIndex ?? (chain ? last.combo + 1 : 0)) % w.sequence.length
+    Object.assign(shape, swingTime(w, shape.combo, a.mods.rate))
+    shape.start = t
+    shape.parts = shape.hits.length
     shape.nextPart = 0
-    if (shape.parts > 1) shape.duration = 0.25 + shape.parts * 0.085
     a.swing = shape
     a.striking = shape.duration
-    a.action.slashDuration = shape.duration
+    a.recoil = a.windup = a.queuedShot = null
+    a.heldFire = false
 
     a.strikeSlot = slot
-    a.action.blade = slot
     a.action.punch = true
-    if (a === me) transmit('swing', { slot })
+    if (a === me) transmit('swing', { slot, combo: shape.combo })
     return shape
   }
-  function strike(a, target, dt, dist, wall) {
+  function strike(a, target, wall) {
     if (a.striking <= 0) return
-    a.striking = Math.max(0, a.striking - dt)
     const shape = a.swing
-    const phase = 1 - a.striking / shape.duration
+    if (shape.cut || shape.nextPart >= shape.parts || t - shape.start + 1e-7 < shape.hits[shape.nextPart])
+      return
     if (
       target.protected ||
       a.stun ||
@@ -1481,15 +1511,10 @@ export function battle({
       !meleeContact(a, target, shape, shape.heading)
     )
       return
-    const gap = shape.parts > 1 ? 0.62 / (shape.parts - 1) : 0
-    const start = shape.parts > 1 ? 0.18 : 0.31
-    const part = gap ? Math.floor((phase - start) / gap) : 0
-    if (phase < start || phase > 0.94 || part < shape.nextPart || part >= shape.parts) return
-    shape.nextPart = part + 1
+    shape.nextPart++
     const power = a.strikePower || a.u.melee
     const dealt = damage(a, target, power, 'melee')
     hurt(target, dealt)
-    if (shape.nextPart === shape.parts) a.striking = 0
     a.dash = 0
     const blade = a.model.asset?.fx.melee
     if (blade) {
@@ -1520,18 +1545,19 @@ export function battle({
       say(a !== me ? '击倒  ·  解除锁定' : '被击倒  ·  暂时无敌', 1.35)
     } else if (melee || points >= 300) a.stun = Math.max(a.stun, hitStop(a, points, melee))
     else return
-    a.queuedMelee = null
+    a.queuedMelee = a.queuedShot = a.recoil = a.swing = null
     a.lockTime = a.stun
     a.speed.set(0, 0, 0)
-    a.vy = a.striking = a.auxWait = a.dash = 0
+    a.vy = a.striking = a.dash = 0
     a.windup = null
     a.powered = a.lift = a.heldFire = false
     a.action = { x: 0, z: 0, hit: true }
     const attacker = a !== me ? me : bot
     if (a.down) {
-      attacker.queuedMelee = null
+      attacker.queuedMelee = attacker.queuedShot = null
       attacker.windup = null
-      attacker.striking = attacker.auxWait = 0
+      // A knockdown ends damage, but the attacker still has to recover.
+      if (attacker.striking) attacker.swing.nextPart = attacker.swing.parts
       attacker.heldFire = false
     }
   }
@@ -1587,6 +1613,10 @@ export function battle({
       v.set(0, 0, 0)
       boost = false
       vertical = 0
+    }
+    if (a.striking && (a.swing?.nextPart > 0 || a.swing?.cut)) {
+      v.multiplyScalar(0.22)
+      boost = false
     }
     const prev = a.p.clone()
     // A tap buys a short impulse. Holding either control uses one reservoir.
@@ -1684,7 +1714,7 @@ export function battle({
       'protected',
       'jumpCD',
     ])
-      a[k] = Math.max(0, a[k] - dt)
+      a[k] = a[k] - dt < 1e-7 ? 0 : a[k] - dt
     if (!a.recover) a.stagger = 0
     if (a.down > 0 && !a.ground && a.down < 1.18) {
       a.down = a.stun = 1.18
@@ -1706,6 +1736,14 @@ export function battle({
       return
     }
     const input = a.action
+    if (a.striking && a.swing) {
+      input.pose = { key: a.swing.key, phase: 1 - a.striking / a.swing.duration, blade: true }
+    } else if (a.recoil && !input.pose) {
+      const r = a.recoil,
+        elapsed = (t - r.start) * r.rate + r.first
+      if (elapsed < r.duration) input.pose = { key: r.key, phase: elapsed / r.duration, blade: false }
+      else a.recoil = null
+    }
     if (input.punch && a.model.asset) localFx.push(slashArc(scene, a, !!(a.reverse = !a.reverse)))
     const heading =
       a.striking > 0
@@ -1738,7 +1776,7 @@ export function battle({
     remoteAim = null,
     remoteGuided = false,
   ) {
-    const { profile: baseProfile, points } = a.model.discharge(big, slot)
+    const { profile: baseProfile, points } = a.model.discharge(big, slot, a.rack[slot].sequence[0].key)
     const spec = a.rack[slot]
     const profile = { ...baseProfile, size: a.size, radius: spec.radius }
     if (spec.radius) profile.kind = 'shell'
@@ -2041,6 +2079,8 @@ export function battle({
       lookDirty = false
       follow(0)
     }
+    advanceSwing(me)
+    advanceSwing(bot)
     updateForm(dt)
     let x = sx + Number(keys.has('KeyD')) - Number(keys.has('KeyA')),
       z = sy + Number(keys.has('KeyW')) - Number(keys.has('KeyS'))
@@ -2064,7 +2104,7 @@ export function battle({
       actions.delete('ult')
       if (me.sp < 100) say('必杀能量不足')
       else if (me.protected || bot.protected || !bot.hp) say('暂时无法施放')
-      else if (me.striking || me.auxWait) say('动作未结束')
+      else if (me.striking || me.windup) say('动作未结束')
       else {
         startCast()
         locked = true
@@ -2072,7 +2112,13 @@ export function battle({
       }
     }
     if (!locked && (actions.has('jump') || (vertical > 0 && me.ground))) jump(me)
-    if (actions.has('boost')) dash(me, v.length() > 0.1 ? v : forward)
+    if (!locked && actions.has('boost')) {
+      const move = v.length() > 0.1 ? v : forward
+      if (me.striking && me.swing?.nextPart && me.en >= 8 && !me.depleted) {
+        me.swing.exit = move.clone()
+        requestCancel(me)
+      } else if (!me.striking) dash(me, move)
+    }
     if (bot.protected) {
       for (const key of ['strike', 'fire', 'aux', 'ult']) actions.delete(key)
     }
@@ -2084,7 +2130,7 @@ export function battle({
     const utility = me.rack[2].utility
     if (utility && (actions.has('aux') || (trigger && weapon === 2))) {
       actions.delete('aux')
-      if (!me.cd && ready(me.rack[2])) {
+      if (!me.cd && !me.striking && !me.windup && ready(me.rack[2])) {
         spend(me.rack[2], me.mods.rate)
         me.cd = 0.45
         if (utility === '修理') {
@@ -2107,7 +2153,9 @@ export function battle({
     if (!me.rack[0].melee) actions.delete('strike')
     if (!kinds?.[2]) actions.delete('aux')
     const requested = quickBlade ? 2 : actions.has('strike') ? 0 : weapon
-    if (locked || bot.protected) me.queuedMelee = null
+    if (quickBlade && me.striking && me.strikeSlot !== 2) requestCancel(me)
+    if (actions.has('strike') && me.striking && me.strikeSlot !== 0) requestCancel(me)
+    if (locked || bot.protected) me.queuedMelee = me.queuedShot = null
     else if (
       (quickBlade || actions.has('strike') || (actions.has('fire') && bladeSlot)) &&
       me.rack[requested].melee
@@ -2125,7 +2173,7 @@ export function battle({
       me.rack[slot].melee &&
       !me.rack[slot].utility &&
       ready(me.rack[slot]) &&
-      !me.auxWait
+      !me.windup
     ) {
       me.queuedMelee = null
       const swing = startSwing(me, bot, slot)
@@ -2140,11 +2188,10 @@ export function battle({
           me.dir.copy(dir)
         }
       }
-      spend(me.rack[slot], me.mods.rate)
+      spend(me.rack[slot], me.mods.rate, swing.lock)
       me.strikePower = [me.u.melee, me.u.damage, me.u.aux][slot]
-      me.cd = Math.max(0.43 / me.mods.rate, swing.duration)
       me.windup = null
-      if (!sample(me.model.asset?.fx.sound('atk01_stay01'), 0.15)) beep(660, 0.14, 117)
+      if (!sample(me.model.asset?.fx.sound(swing.key || 'atk01_stay01'), 0.15)) beep(660, 0.14, 117)
     }
     if (rangeMode) {
       step(me, v, dt, !casting && boost, casting ? 0 : vertical)
@@ -2210,14 +2257,15 @@ export function battle({
       ready(bot.rack[0]) &&
       !wall &&
       bot.cd <= 0 &&
+      !bot.striking &&
+      !bot.windup &&
       dist < 4.8 * contact
     ) {
-      spend(bot.rack[0], bot.mods.rate)
-      startSwing(bot, me, 0)
-      bot.cd = 0.85 / bot.mods.rate
+      const swing = startSwing(bot, me, 0)
+      spend(bot.rack[0], bot.mods.rate, swing.lock)
     }
-    strike(me, bot, dt, dist, wall)
-    if (!net && !rangeMode) strike(bot, me, dt, dist, wall)
+    strike(me, bot, wall)
+    if (!net && !rangeMode) strike(bot, me, wall)
     if (me.stun) actions.clear()
     if (actions.has('ult') && !bot.protected && bot.hp > 0) {
       if (me.sp < 100) say(finisher?.duration ? '必杀能量不足' : '爆发能量不足')
@@ -2232,53 +2280,57 @@ export function battle({
         beep(820, 0.5, 57, 0.14)
       }
     }
-    if (
-      (actions.has('aux') || (trigger && weapon === 2 && !bladeSlot && !me.stun)) &&
-      !utility &&
-      kinds?.[2] &&
-      bot.hp > 0 &&
-      !bot.protected &&
-      ready(me.rack[2]) &&
-      me.cd <= 0.16 &&
-      !me.action.punch
-    ) {
-      me.action.special = true
-      me.auxWait = 0.65
-    }
-    const firing =
-      trigger && !bot.protected && ready(me.rack[weapon]) && weapon !== 2 && !bladeSlot && !me.stun
-    let fireNow = firing && me.cd <= 0 && bot.hp > 0
-    if (me.model.asset) {
-      if (me.action.special) {
-        me.windup = null
-        me.cd = 0.65
-        fireNow = false
+    const quickShot = actions.has('aux') && kinds?.[2] && !utility && !me.rack[2].melee
+    const selectedGun = !bladeSlot && !me.rack[weapon].utility
+    const holding = trigger && selectedGun
+    if (me.stun || locked || bot.protected || !bot.hp) {
+      me.windup = me.queuedShot = null
+      me.heldFire = false
+    } else if (quickShot || (actions.has('fire') && selectedGun)) {
+      me.queuedShot = {
+        slot: quickShot ? 2 : weapon,
+        expires:
+          t + Math.max(0.2, me.striking && me.swing.cut ? me.swing.cancel - (t - me.swing.start) + 0.05 : 0),
       }
-      if (me.windup !== null) me.windup = Math.max(0, me.windup - dt)
-      if (fireNow && !me.heldFire && me.windup === null) me.windup = 0.085
-      fireNow = me.windup === null ? fireNow : me.windup === 0 && bot.hp > 0
-      if (fireNow) me.windup = null
-      me.heldFire = firing
+      if (quickShot && me.striking) requestCancel(me)
     }
-    me.action.trigger = (firing || me.windup !== null) && me.striking <= 0
-    me.action.firstRanged = weapon === 0 && !bladeSlot
+    if (me.queuedShot?.expires < t) me.queuedShot = null
+    const gunSlot = me.windup?.slot ?? me.queuedShot?.slot ?? weapon
+    const gun = me.rack[gunSlot]
+    const firing =
+      (holding || me.queuedShot || me.windup) &&
+      !me.stun &&
+      !locked &&
+      !bot.protected &&
+      bot.hp > 0 &&
+      !me.striking &&
+      !me.action.punch &&
+      !gun.melee &&
+      !gun.utility &&
+      ready(gun) &&
+      !me.cd
+    const sustained = me.heldFire && holding && me.lastSlot === gunSlot
+    let fireNow = false
+    if (firing) {
+      me.queuedShot = null
+      fireNow = me.model.asset ? aimShot(me, gunSlot, t) : true
+    }
+    me.heldFire = holding && !me.stun && !me.striking
+    me.action.trigger = !!(firing || me.windup)
     me.action.shot = fireNow
     if (!casting) animateUnit(me, bot, dt)
-    if (me.auxWait > 0) {
-      me.auxWait = Math.max(0, me.auxWait - dt)
-      if (me.model.discharge(true).ready || me.auxWait <= dt) {
-        me.auxWait = 0
-        spend(me.rack[2], me.mods.rate)
-        record.shots++
-        launch(me, bot, Math.round((me.u.aux || me.u.skill * 0.54) * me.mods.aux), true)
-      }
-    }
     if (fireNow) {
       record.shots++
-      spend(me.rack[weapon], me.mods.rate)
-      me.cd = me.model.asset ? 0.1 : me.u.rate / me.mods.rate
-      if (me.model.asset) launch(me, bot, weapon === 0 ? me.u.first : me.u.damage, false, weapon)
-      else {
+      spend(gun, me.mods.rate, gun.delay, sustained)
+      if (me.model.asset) {
+        const power =
+          gunSlot === 2
+            ? Math.round((me.u.aux || me.u.skill * 0.54) * me.mods.aux)
+            : gunSlot === 0
+              ? me.u.first
+              : me.u.damage
+        launch(me, bot, power, gunSlot === 2, gunSlot)
+      } else {
         let from = me.model.origin()
         let end = q.clone(),
           ok = !wall && dist <= me.u.reach
@@ -2304,24 +2356,30 @@ export function battle({
       actions.clear()
       return
     }
-    const botFires =
+    const botCanFire =
       !net &&
       !me.stealth &&
       ready(bot.rack[1]) &&
       !me.protected &&
       !botBlade &&
+      !bot.striking &&
+      !bot.rack[1].utility &&
       bot.cd <= 0 &&
       !wall &&
       bot.stun <= 0 &&
       bot.hp > 0 &&
       dist <= bot.reach
-    if (!net) bot.action.shot = botFires
-    if (!net) bot.action.trigger = !me.protected && !botBlade && !bot.stun && !wall && bot.cd < 0.22
+    const botFires = botCanFire && (!bot.model.asset || aimShot(bot, 1, t))
+    if (!net) {
+      bot.action.shot = botFires
+      bot.heldFire = !me.protected && !botBlade && !bot.stun && !wall && !bot.striking
+      if (!botCanFire) bot.windup = null
+    }
     animateUnit(bot, me, dt)
     sendPose()
     if (botFires) {
-      spend(bot.rack[1], bot.mods.rate)
-      bot.cd = (bot.i === 2 ? 1.06 : 0.62) / bot.mods.rate / bot.mods.reload[1]
+      spend(bot.rack[1], bot.mods.rate, bot.rack[1].delay, true)
+      if (!bot.model.asset) bot.cd = (bot.i === 2 ? 1.06 : 0.62) / bot.mods.rate
       if (bot.model.asset) launch(bot, me, bot.u.card ? bot.u.damage : bot.i === 2 ? 175 : 97)
       else {
         const source = bot.model.origin()
@@ -2718,8 +2776,17 @@ export function battle({
       slots.forEach((b, i) => {
         const w = me.rack[i],
           refilling = w.cap && !w.ammo
-        const left = refilling ? w.timer / me.mods.reload[i] : w.cd
-        const fraction = refilling ? w.timer / w.refill : w.cd / (w.cycle || 1)
+        const swing = me.striking && me.strikeSlot === i ? me.swing : null
+        const remain = swing
+          ? Math.max(0, (swing.cut ? swing.cancel : swing.duration) - (t - swing.start))
+          : 0
+        const left = Math.max(refilling ? w.timer / me.mods.reload[i] : 0, w.cd, remain)
+        const fraction = Math.max(
+          refilling ? w.timer / w.refill : 0,
+          w.cd / (w.cycle || 1),
+          swing ? remain / swing.duration : 0,
+        )
+        b.classList.toggle('canCancel', !!swing && !swing.cut && t - swing.start >= swing.cancel)
         const stock = w.cap ? w.ammo + '/' + w.cap : '∞'
         if (b.dataset.stock !== stock) {
           b.dataset.stock = stock
@@ -2777,7 +2844,7 @@ export function battle({
         }
       } else {
         attack(dt)
-        if (trim && trim.id === null && me.windup === null && !me.auxWait) trim = null
+        if (trim && trim.id === null && me.windup === null) trim = null
         updateCast(dt)
       }
     }

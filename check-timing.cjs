@@ -1,0 +1,142 @@
+const fs = require('node:fs'),
+  assert = require('node:assert/strict'),
+  es = require('esbuild'),
+  path = require('node:path')
+const dir = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/dist')
+const mod = {}
+new Function(
+  'module',
+  es.buildSync({
+    stdin: {
+      resolveDir: process.cwd(),
+      contents:
+        "export {model,animation} from './pack.js';export {openOnline} from './web-parts.js';export {applyReference} from './reference.js';export {createRack,ready,spend,tickRack} from './catalog.js';export {swingTime,aimShot} from './timing.js'",
+    },
+    platform: 'node',
+    format: 'cjs',
+    bundle: true,
+    write: false,
+  }).outputFiles[0].text,
+)(mod)
+const {
+  model,
+  animation,
+  openOnline,
+  applyReference,
+  createRack,
+  swingTime,
+  aimShot,
+  spend,
+  ready,
+  tickRack,
+} = mod.exports
+global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, name)))
+;(async () => {
+  const pack = await openOnline()
+  applyReference(pack.catalog)
+  const rows = [],
+    samples = {}
+  const all = [
+    ...new Set([
+      ...pack.names,
+      ...pack.names
+        .map((n) => pack.catalog.byId.get(pack.catalog.get(n).nextId)?.code)
+        .filter((n) => n && pack.catalog.has(n)),
+    ]),
+  ]
+  let markers = 0,
+    swings = 0,
+    ranged = 0
+  for (const code of all) {
+    const c = pack.catalog.get(code)
+    const raw = await pack.read('mdrs\\' + code + '.mod')
+    const { geometry, nodes, refs, events } = model(raw)
+    geometry.dispose()
+    const clips = new Map()
+    for (const [key, file] of refs) {
+      if (!/tk\d+_/.test(key) || (!key.includes('stay') && !key.includes('dash03'))) continue
+      try {
+        const { end } = animation(await pack.read(file), nodes)
+        clips.set(key, { end })
+      } catch {}
+    }
+    const rack = createRack(c, { clips, fx: { events } })
+    for (const [slot, w] of rack.entries()) {
+      const g = c.gear[slot]
+      if (!g || w.utility) continue
+      if (!w.melee) ranged++
+      for (const [n, p] of w.sequence.entries()) {
+        const label = [code, slot + 1, n + 1]
+        assert.ok(p.first > 0 && p.first < p.duration && p.cancel > 0 && p.interval > 0, label.toString())
+        if (w.melee) {
+          swings++
+          if (p.marker) markers++
+          assert.ok(p.cancel >= p.first && p.cancel <= p.duration && p.duration <= p.interval)
+          const fast = swingTime(w, n, 1.25)
+          assert.ok(fast.duration < p.duration && fast.cancel < p.cancel)
+          assert.ok(
+            p.hits.every((v, j) => v > 0 && v <= p.duration && (!j || v > p.hits[j - 1])),
+            label.toString(),
+          )
+        } else if (g.intervalFrames >= 3 && g.intervalFrames <= 600)
+          assert.equal(p.interval, g.intervalFrames / 60)
+        rows.push([
+          ...label,
+          g.id,
+          w.melee ? 'melee' : 'ranged',
+          g.reference ? 'public' : 'local',
+          +g.factor.toFixed(3),
+          g.intervalFrames,
+          p.key || 'fallback',
+          p.marker ?? '',
+          ...[p.first, p.cancel, p.interval].map((v) => Math.round(1000 * v)),
+        ])
+      }
+    }
+    if (['fszy1', 'fengling1', 'kexi1', 'baixue1'].includes(code)) samples[code] = rack
+  }
+  const csv =
+    'code,slot,step,weapon_id,kind,stats,attack_speed,interval_ticks,clip,recovery_marker,first_ms,cancel_ms_from_start_melee_or_after_shot_ranged,interval_ms\n' +
+    rows.map((row) => row.join(',')).join('\n') +
+    '\n'
+  fs.writeFileSync('Timing-Validation.csv', csv)
+  assert.equal(pack.names.length, 473)
+  console.log({
+    models: all.length,
+    swings,
+    markers,
+    ranged,
+    missing: rows.filter((x) => x[8] === 'fallback').length,
+  })
+  console.log(
+    rows
+      .filter((x) => x[2] === 1 && samples[x[0]])
+      .map((r) => r.join(' '))
+      .join('\n'),
+  )
+  assert.notEqual(samples.fszy1[0].delay, samples.kexi1[0].delay)
+  for (const [slot, ticks] of [
+    [1, 25],
+    [2, 30],
+  ]) {
+    const a = { rack: samples.fszy1, mods: { rate: 1, reload: [1, 1, 1] }, action: {}, cd: 0, windup: null }
+    const w = a.rack[slot]
+    const fires = []
+    for (let f = 0; f < 120 && fires.length < 3; f++) {
+      const dt = 1 / 60
+      tickRack(a, dt)
+      a.cd = Math.max(0, a.cd - dt)
+      if (ready(w) && a.cd <= 1e-7 && aimShot(a, slot, f * dt)) {
+        spend(w, 1, w.delay, true)
+        fires.push(f)
+      }
+      a.heldFire = true
+    }
+    assert.equal(fires.length, 3)
+    assert.equal(fires[1] - fires[0], ticks)
+    assert.equal(fires[2] - fires[1], ticks)
+  }
+})().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})

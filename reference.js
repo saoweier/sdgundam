@@ -24,7 +24,8 @@ export function applyReference(catalog) {
     c.gear = c.gear.map((g, i) => {
       const w = g && data.weapons[g.id]
       if (i >= 3 || !w || w[0] !== g.type || !g.power || !w[3]) return g
-      const [, flightHint, range, power, rounds, refillFrames, intervalFrames, stagger, lastStagger] = w
+      const [, flightHint, range, power, rounds, refillFrames, intervalFrames, stagger, lastStagger, speed] =
+        w
       return {
         ...g,
         reference: true,
@@ -33,6 +34,7 @@ export function applyReference(catalog) {
         power,
         rounds,
         refillFrames,
+        factor: speed > 0 && speed <= 10 ? speed : g.factor,
         intervalFrames,
         stagger,
         lastStagger,

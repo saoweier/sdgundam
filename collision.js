@@ -58,14 +58,12 @@ export function meleeShape(g, size) {
   const angle = /回转|旋转|回旋斩/.test(g?.name)
     ? Math.PI
     : bounded(Math.atan2(radius, forward) + 0.19, fist ? 0.59 : 0.74, fist ? 0.98 : 1.38)
-  const duration = bounded((0.32 * 1.7) / field(g?.factor, 1.7), 0.25, 0.43)
   return {
     reach,
     angle,
     // The swing pivots on the attacker. Oversized offsets must stay within its body.
     height: Math.min(3.4 * size, Math.max(0.15, field(g?.axisY, 50) * 0.017 * scale)),
     lift: radius * 0.48,
-    duration,
     charge: bounded((g?.range || 650) / 100, 3, 12),
   }
 }
