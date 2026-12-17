@@ -1,3 +1,4 @@
+import { bodyFor } from './body.js'
 import { standard, kitOK, kitLabel, fitted } from './workshop.js'
 import { connectDuel, newCode } from './duel-link.js'
 import { grade } from './reference.js'
@@ -99,7 +100,9 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
                 : id.toUpperCase()),
         ),
       )
-      if (kit !== standard) children.push(node('small', 'sideKit', kitLabel(kit)))
+      const body = bodyFor(c)
+      children.push(node('small', 'sideKit', '判定宽 ' + body.width.toFixed(2) + ' m' +
+        (kit === standard ? '' : ' · ' + kitLabel(kit))))
     } else children.push(node('div', 'emptySeat', '等待对手'))
     e.replaceChildren(...children)
     e.classList.toggle('ready', !!done)

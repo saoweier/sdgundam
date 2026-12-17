@@ -21,7 +21,7 @@ export function arenaMotion(blocks, bounds, heightAt) {
     return true
   }
   function recover(a) {
-    const p = a.p, r = a.size * 1.04
+    const p = a.p, r = a.model?.body ? a.model.body.radius * 0.92 : a.size * 1.04
     if (clear(p.x, p.z, p.y, r)) return
     // A wider form or a network correction can start inside a wall. Find
     // the nearest valid exit and check it against ALL adjacent colliders.
@@ -51,7 +51,7 @@ export function arenaMotion(blocks, bounds, heightAt) {
   }
   function move(a, dt) {
     recover(a)
-    const p = a.p, r = a.size * 1.04
+    const p = a.p, r = a.model?.body ? a.model.body.radius * 0.92 : a.size * 1.04
     const steps = Math.max(1, Math.ceil(a.speed.length() * dt / Math.min(0.18, r * 0.6)))
     for (let i = 0; i < steps; i++) {
       for (const axis of ['x', 'z']) {

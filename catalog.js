@@ -125,6 +125,8 @@ export async function readCatalog(pack) {
     return {
       code,
       title: text(r, 5),
+      // 0237, little-endian float immediately before dominance and the MOD path.
+      bodySize: Number(float(r, 603).toFixed(2)),
       nextId: id(r, 316),
       rank: ['', 'C', 'B', 'A', 'S'][r[308]],
       hp,

@@ -161,7 +161,7 @@ export function battle({
     const model = custom?.model || models[i],
       size = model.combatScale ?? 1,
       shade = shadow(scene, 3.83 * size)
-    model.root.scale.setScalar(size)
+    model.root.scale.setScalar(model.renderScale ?? size)
     scene.add(model.root)
     return {
       i,
@@ -446,9 +446,8 @@ export function battle({
     alt = next
     me.model = model
     me.p = model.root.position
-    me.size = clamp(model.rawHeight * 0.1, 1.05, 2.55) / 3.77
-    if (!alt) me.size = model.combatScale
-    model.root.scale.setScalar(me.size)
+    me.size = model.combatScale
+    model.root.scale.setScalar(model.renderScale ?? me.size)
     me.shade.scale.setScalar(me.size / original.model.combatScale)
     contact = (me.size + bot.size) * 0.5
 
@@ -1007,8 +1006,8 @@ export function battle({
     bot.model.reset()
     bot.p = bot.model.root.position
     bot.u = { ...rig.unit, hp: bot.u.hp }
-    bot.size = next ? clamp(bot.model.rawHeight * 0.1, 1.05, 2.55) / 3.77 : bot.model.combatScale
-    bot.model.root.scale.setScalar(bot.size)
+    bot.size = bot.model.combatScale
+    bot.model.root.scale.setScalar(bot.model.renderScale ?? bot.size)
     bot.recoil = bot.swing = bot.windup = null
     bot.striking = 0
     bot.rack = createRack(bot.u.card, bot.model.asset)
@@ -3237,6 +3236,8 @@ export function battle({
     field.dataset.motion = me.model.root.userData.motion || ''
     field.dataset.size = me.size.toFixed(3)
     field.dataset.enemySize = bot.size.toFixed(3)
+    field.dataset.bodyWidth = (me.model.body?.width ?? 2.26 * me.size).toFixed(3)
+    field.dataset.enemyWidth = (bot.model.body?.width ?? 2.26 * bot.size).toFixed(3)
     field.dataset.meleeReach = String(me.swing?.reach || 0)
     field.dataset.stun = me.stun.toFixed(3)
     field.dataset.enemyStun = bot.stun.toFixed(3)

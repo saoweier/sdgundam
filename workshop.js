@@ -1,3 +1,4 @@
+import { bodyFor } from './body.js'
 import { describe } from './weapon-effects.js'
 import { Color, Float32BufferAttribute } from 'three'
 import { tune, skillRequirement } from './catalog.js'
@@ -92,17 +93,28 @@ export function workshop({ card, kit, commit, preview, beep }) {
       stock = fitted(c, {})
     $('#partHint').textContent = parts[code[0]][1]
     $('#chipHint').textContent = chips[code[1]].desc
+    const body = bodyFor(c)
+    $('#fitBody').replaceChildren(...[
+      ['模型全高', body.top], ['机体主高', body.height], ['判定宽', body.width],
+    ].map(([label, value]) => {
+      const el = document.createElement('div')
+      const number = document.createElement('b')
+      number.textContent = value.toFixed(2)
+      el.append(label, number)
+      return el
+    }))
     $('#fitValues').replaceChildren(
       ...[
-        ['耐久', stock.hp, u.hp],
-        ['机动', Math.round(stock.speed * 8), Math.round(u.speed * 8)],
-        ['推进', stock.boost, u.boost],
-      ].map(([label, raw, val]) => {
+        ['耐久', stock.hp, u.hp, 21000],
+        ['机动', Math.round(stock.speed * 8), Math.round(u.speed * 8), 110],
+        ['推进', stock.boost, u.boost, 155],
+      ].map(([label, raw, val, max]) => {
         const el = document.createElement('div')
-        el.textContent = label + '  ' + raw
+        el.textContent = label
+        el.style.setProperty('--level', Math.min(val / max, 1) * 100 + '%')
         const b = document.createElement('b')
         b.className = val < raw ? 'minus' : val > raw ? 'plus' : ''
-        b.textContent = ' → ' + val
+        b.textContent = val === raw ? val : raw + ' → ' + val
         el.append(b)
         return el
       }),

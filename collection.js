@@ -1,3 +1,4 @@
+import { bodyFor, bodyLabel } from './body.js'
 import { searchable } from './weapon-effects.js'
 import { workshop, fitted, kitOK, standard, kitLabel } from './workshop.js'
 import { grade, rating } from './reference.js'
@@ -138,6 +139,48 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     beep()
     render(false)
   }
+  // Only the focused bay needs a 3D model. Keep the thumbnail while loading
+  // and never allow an older request to overwrite a new selection.
+  const turntable = $('#pilotModel')
+  let focusRig, focusKey, request = 0, timer, angle, drag
+  function releasePreview() {
+    request++
+    clearTimeout(timer)
+    focusRig?.dispose()
+    focusRig = focusKey = drag = null
+    turntable.hidden = true
+    $('#pilotArt').hidden = false
+  }
+  function showPreview(id, code) {
+    const key = id + '/' + code
+    if (key === focusKey) return
+    releasePreview()
+    focusKey = key
+    const ticket = request
+    timer = setTimeout(async () => {
+      try {
+        const rig = await preview(id)
+        if (ticket !== request || !dialog.open || !alive || drawing) return rig.dispose()
+        focusRig = rig
+        angle = -0.34
+        rig.draw(turntable, code, angle)
+        turntable.hidden = false
+        $('#pilotArt').hidden = true
+      } catch {
+        if (ticket === request) releasePreview()
+      }
+    }, 180)
+  }
+  turntable.onpointerdown = e => {
+    turntable.setPointerCapture(e.pointerId)
+    drag = { id: e.pointerId, x: e.clientX, angle }
+  }
+  turntable.onlostpointercapture = () => (drag = null)
+  turntable.onpointermove = e => {
+    if (!focusRig || drag?.id !== e.pointerId) return
+    angle = drag.angle + (e.clientX - drag.x) * 0.017
+    focusRig.draw(turntable, kit(focusId), angle)
+  }
   function pilot() {
     const id = focusId,
       g = card(id),
@@ -157,7 +200,10 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     $('#pilotCode').textContent = id.toUpperCase() + '　' + games + ' 战 ' + wins + ' 胜'
     $('#pilotStats').textContent =
       'HP ' + unit.hp + '　机动 ' + Math.round(unit.speed * 8) + '　推进 ' + unit.boost
+    $('#pilotBody').textContent = bodyLabel(g)
+    $('#pilotScale').textContent = '尺寸 ' + bodyFor(g).size
     $('#pilotBuild').textContent = kitLabel(code)
+    showPreview(id, code)
     $('#favUnit').textContent = pinned ? '★' : '☆'
     $('#favUnit').title = pinned ? '取消收藏' : '收藏'
     $('#favUnit').setAttribute('aria-label', $('#favUnit').title)
@@ -185,12 +231,24 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     if (order === 'star') list.sort((a, b) => Number(stars.has(b)) - Number(stars.has(a)))
     if (order === 'rank') list.sort((a, b) => rating[card(b).rank] - rating[card(a).rank])
     if (order === 'use') list.sort((a, b) => (stats[b]?.[0] || 0) - (stats[a]?.[0] || 0))
+    if (order === 'slim' || order === 'wide') {
+      const direction = order === 'slim' ? 1 : -1
+      list.sort((a, b) => direction * (bodyFor(card(a)).width - bodyFor(card(b)).width))
+    }
     const pages = Math.ceil(list.length / 6)
     if (page < 0) page = Math.floor(list.indexOf(focusId) / 6)
     page = Math.max(0, Math.min(page, pages - 1))
     const items = list.slice(6 * page, 6 * page + 6)
     const el = $('#album')
-    el.replaceChildren(...items.map((id) => tile(id)))
+    el.replaceChildren(...items.map((id) => {
+      const button = tile(id)
+      const width = document.createElement('span')
+      width.className = 'bayWidth'
+      width.textContent = '↔ ' + bodyFor(card(id)).width.toFixed(2)
+      width.title = '受击判定宽度（米）'
+      button.append(width)
+      return button
+    }))
     if (!items.length) el.textContent = '没有匹配的机体'
     else while (el.children.length < 6) el.append(document.createElement('i'))
     $('#fleetPage').textContent = (pages ? page + 1 : 0) + ' / ' + pages
@@ -398,6 +456,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
   )
   function render(draw) {
     const store = draw === 'shop'
+    if (draw) releasePreview()
     drawing = draw
     if (!store) confirming = false
     watch.disconnect()
@@ -489,6 +548,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     if (loading) e.preventDefault()
   }
   dialog.onclose = () => {
+    releasePreview()
     queue.clear()
     watch.disconnect()
     afterClose?.(team[selected])
@@ -547,6 +607,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
       return n
     },
     dispose() {
+      releasePreview()
       alive = false
       queue.clear()
       watch.disconnect()

@@ -140,9 +140,12 @@
 <dialog id="factory" aria-labelledby="fitName">
 <div class="fitHeader"><strong>机体整备</strong><span id="fitName"></span><button id="fitClose" aria-label="取消整备">×</button></div>
 <div class="fitGrid">
+ <div class="fitReadout">
+  <h3>机体性能</h3><div id="fitValues"></div>
+  <h3>机体尺寸 <small>换算 · m</small></h3><div id="fitBody"></div>
+ </div>
  <div class="fitStage"><canvas id="paintView" aria-label="整备预览，左右拖动旋转机体"></canvas><small id="paintTip"></small></div>
  <div class="fitPanel">
-  <div id="fitValues"></div>
   <div class="fitRow"><b>部件</b><div id="partChoices"></div></div><small id="partHint"></small>
   <div class="fitRow"><b>技能卡</b><div id="chipChoices"></div></div><small id="chipHint"></small>
   <div class="fitPaint"><div class="fitRow"><b>机身</b><div id="bodyChoices"></div></div><div class="fitRow"><b>腿部</b><div id="legChoices"></div></div></div>
@@ -157,12 +160,12 @@
 <section id="roomView">
 <div class="fleet">
  <div id="pilotCard">
-  <div class="pilotHero"><small id="pilotState"></small><img id="pilotArt" alt=""><button id="favUnit" aria-pressed="false">☆ 收藏</button></div>
-  <div class="pilotText"><b id="pilotName"></b><small id="pilotCode"></small><div id="pilotStats"></div><span id="pilotBuild"></span></div>
+  <div class="pilotHero"><small id="pilotState"></small><img id="pilotArt" alt=""><canvas id="pilotModel" hidden aria-label="左右拖动旋转预览"></canvas><span id="pilotScale"></span><button id="favUnit" aria-pressed="false">☆ 收藏</button></div>
+  <div class="pilotText"><b id="pilotName"></b><small id="pilotCode"></small><div id="pilotStats"></div><div id="pilotBody"></div><span id="pilotBuild"></span></div>
   <div class="pilotButtons"><button id="editFit">整备</button><button id="saveTeam">设为出击</button></div>
  </div>
  <div class="depot">
-  <div class="roomSearch"><select id="poolScope" aria-label="机库范围"><option value="owned">已拥有</option><option value="all">全机试驾</option></select><input type="search" id="findUnit" placeholder="机体 / 武器 / 效果" aria-label="搜索机体" autocomplete="off"><select id="rankFilter" aria-label="等级"><option value="">全等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select><select id="unitOrder" aria-label="排序"><option value="new">最近</option><option value="star">★ 优先</option><option value="rank">等级</option><option value="use">出击</option></select></div>
+  <div class="roomSearch"><select id="poolScope" aria-label="机库范围"><option value="owned">已拥有</option><option value="all">全机试驾</option></select><input type="search" id="findUnit" placeholder="机体 / 武器 / 效果" aria-label="搜索机体" autocomplete="off"><select id="rankFilter" aria-label="等级"><option value="">全等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select><select id="unitOrder" aria-label="排序"><option value="new">最近</option><option value="star">★ 优先</option><option value="rank">等级</option><option value="use">出击</option><option value="slim">窄到宽</option><option value="wide">宽到窄</option></select></div>
   <div id="album"></div>
   <div class="fleetPages"><small id="roomNote" role="status"></small><button id="prevFleet" aria-label="上一页">‹</button><span id="fleetPage"></span><button id="nextFleet" aria-label="下一页">›</button></div>
  </div>

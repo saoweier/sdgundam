@@ -1,3 +1,4 @@
+import { bodyFor } from './body.js'
 import { timing } from './timing.js'
 import { weaponSockets } from './sockets.js'
 import { sequence } from './special.js'
@@ -357,11 +358,12 @@ export function imported(asset) {
     bounds.expandByPoint(mesh.getVertexPosition(i, vec))
   const height = bounds.max.y
   if (!Number.isFinite(height) || height < 0.1) throw Error('模型尺寸无效')
-  // Keep the studio turntable framing separate from in-world height.
-  // A 19-unit idle model stands about 1.9 world units tall. Limit outliers
-  // from rigs with oversized attachments or unusual idle poses.
+  // Preserve the MOD's own scale in battle. Camera height follows the
+  // main body, not the tip of a tall cannon or the studio turntable.
   const studioHeight = 3.77
-  const combatScale = clamp(height * 0.1, 1.55, 2.55) / studioHeight
+  const body = bodyFor(asset.card, height)
+  const combatScale = body.height / studioHeight
+  const renderScale = height * 0.1 / studioHeight
   scale = studioHeight / height
   for (const obj of [mesh, shell]) obj.scale.set(scale, scale, -scale)
   let run, air, land, dash, shot, hit, swap, ground, direction
@@ -574,6 +576,8 @@ export function imported(asset) {
     sightOrigins: (slot) => sights?.[slot]?.map(p => root.localToWorld(p.clone())),
     emitters,
     combatScale,
+    renderScale,
+    body,
     rawHeight: height,
     change(key, phase) {
       pose(key, last(key) * phase)

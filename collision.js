@@ -17,7 +17,7 @@ export function footprint(g, kind) {
 // Test both end caps and the barrel. Return earliest hit fraction, including starts inside.
 export function sweep(p, q, target, shape) {
   const size = target.size
-  const rx = 1.13 * size + shape.width / 2,
+  const rx = (target.model?.body?.radius ?? 1.13 * size) + shape.width / 2,
     ry = 1.05 * size + shape.height / 2
   const x = (p.x - target.p.x) / rx,
     z = (p.z - target.p.z) / rx,
@@ -73,11 +73,12 @@ export function meleeContact(a, b, shape, heading) {
     dz = b.p.z - a.p.z
   const d = Math.hypot(dx, dz)
   const y = a.p.y + shape.height
-  if (d > shape.reach + b.size * 1.13 || y + shape.lift < b.p.y || y - shape.lift > b.p.y + 3.4 * b.size)
+  const radius = b.model?.body?.radius ?? b.size * 1.13
+  if (d > shape.reach + radius || y + shape.lift < b.p.y || y - shape.lift > b.p.y + 3.4 * b.size)
     return false
   if (d < 0.001) return true
   const dot = (Math.sin(heading) * dx + Math.cos(heading) * dz) / d
-  const edge = Math.asin(Math.min(0.9, (0.8 * b.size) / d))
+  const edge = Math.asin(Math.min(0.9, (0.708 * radius) / d))
   return dot >= Math.cos(Math.min(Math.PI, shape.angle + edge))
 }
 export function hitStop(target, points, melee) {

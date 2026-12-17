@@ -1,3 +1,4 @@
+import { bodyFor, bodyLabel } from './body.js'
 import { bindWeaponImages } from './weapon-images.js'
 import { bindSkillImages } from './skill-images.js'
 import { drawSkill } from './skill-ui.js'
@@ -556,6 +557,11 @@ $('#details').onclick = () => {
     $('#spec').append(p)
   }
   add(grade(c) + ' · ' + c.title, '耐久 ' + u.hp + '　攻击 ' + c.attack + '　防御 ' + c.defense)
+  const body = bodyFor(c)
+  add('机体尺寸 · 客户端参数 ' + body.size,
+    '模型全高 ' + body.top.toFixed(2) + ' m　' + bodyLabel(c) +
+    '　主高按待机姿势估算，判定宽为对战换算值。' +
+    (c.other ? '　变形后　' + bodyLabel(pack.catalog.get(c.other)) : ''))
   add(
     '机动与索敌 · 试玩换算',
     '移动 ' +

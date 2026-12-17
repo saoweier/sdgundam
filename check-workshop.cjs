@@ -52,7 +52,17 @@ const { chromium } = require('playwright'),
     await p.selectOption('#poolScope', 'all')
     assert.equal(await p.textContent('#fleetPage'), '1 / 79')
     await p.waitForSelector('#album img[src]')
-    await p.waitForTimeout(400)
+    await p.waitForSelector('#pilotModel:visible')
+    assert.match(await p.innerText('#pilotBody'), /判定宽 1\.21/)
+    for (const order of ['slim', 'wide']) {
+      await p.selectOption('#unitOrder', order)
+      const widths = await p.locator('#album .bayWidth').evaluateAll(nodes =>
+        nodes.map(el => Number(el.textContent.slice(2))))
+      assert.equal(widths.length, 6)
+      assert.ok(widths.every((w, i) => !i || (order === 'slim' ? w >= widths[i-1] : w <= widths[i-1])))
+    }
+    await p.selectOption('#unitOrder', 'new')
+    await p.waitForSelector('#album img[src]')
     await shot('fleet')
     await inspect('#collection')
     await p.tap('#editFit')
@@ -67,6 +77,7 @@ const { chromium } = require('playwright'),
       await p.tap('#' + sel + 'Choices [data-choice="' + i + '"]')
     assert.notEqual(await p.locator('#paintView').evaluate((c) => c.toDataURL()), old)
     assert.equal(await p.locator('#fitValues .plus').count(), 1)
+    assert.match(await p.innerText('#fitBody'), /1\.21/)
     await shot('workshop')
     await inspect('#factory')
     for (const [width, height] of [
@@ -76,6 +87,9 @@ const { chromium } = require('playwright'),
     ]) {
       await p.setViewportSize({ width, height })
       await inspect('#factory')
+      const [meter, stage, controls] = await Promise.all(['.fitReadout','.fitStage','.fitPanel'].map(
+        selector => p.locator(selector).boundingBox()))
+      assert.ok(meter.x + meter.width <= stage.x + 1 && stage.x + stage.width <= controls.x + 1)
       await shot('workshop-' + width)
     }
     await p.tap('#fitSave')
