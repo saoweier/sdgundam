@@ -3515,10 +3515,14 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
 #collection #roomView .roomSearch{margin:0;display:grid;grid-template-columns:22% 1fr 20% 19%}
 #collection #roomView .roomSearch>*{min-width:0;width:100%;max-width:none;margin:0;padding:7px}
 #collection #roomView #album{max-height:none;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,1fr);overflow:hidden}
-#collection #roomView #album .unitTile img{height:0;flex:1}
 #collection #album .unitTile[aria-pressed=true]{border-color:#125ae4;outline:2px solid #125ae4;outline-offset:-3px;background:#125ae4;color:#fff}
 #collection #album .unitTile[aria-pressed=true] small{color:#cfefff}
-#album i{border:1px dashed #b7cbe8;border-radius:7px;background:repeating-linear-gradient(-45deg,#e3ecf9 0 3px,transparent 3px 10px)}
+#album i{display:flex;flex-direction:column;border:1px solid #b7cbe8;border-radius:7px;overflow:hidden;
+  text-align:center;font:normal 12px/1.3 sans-serif;color:#45638a;background:#ebf3fc}
+#album i .bayStage{opacity:.55;filter:saturate(.4)}
+#album i b{padding:3px 0}
+@media(min-height:581px) and (min-width:721px){#album i b{padding:12px 0}}
+#collection.comparing #album i b{padding:4px;font-size:clamp(12px,1.6vw,17px)}
 .fleetPages{justify-content:flex-end;color:#34547e;font-size:13px}
 .fleetPages button{font:800 22px/1 Arial;padding:5px 17px;border:1px solid #bad1f6;background:white}
 .fleetPages #roomNote{margin-right:auto;font-size:12px}
@@ -3931,11 +3935,51 @@ canvas[data-texture] {
 .bayWidth{bottom:44px;right:0;border-radius:3px 0 0 0}
 #pilotBody{font-size:13px;color:#8cf2ff;font-variant-numeric:tabular-nums}
 #pilotBuild{color:#c2d7f7}
-#collection #roomView #album .unitTile img{
-  background:radial-gradient(ellipse 61% 22% at 50% 101%,#689ad0 0 54%,#dcfaff 56% 60%,#87bcef 62% 65%,transparent 67%),
-  linear-gradient(117deg,#effaff 0 16%,#d2e4fa 16.5% 18%,#f5faff 18.5% 70%,#dceaff 70.5% 81%,#c6dbf4 81.5%)}
-#collection #roomView #album .unitTile[aria-pressed=true] img{
-  background:radial-gradient(ellipse at 50% 95%,#e6fffe,#64cffc 60%,#3775d0)}
+#album{touch-action:pan-y;user-select:none}
+#collection #roomView #album .unitTile{cursor:grab;isolation:isolate}
+#collection #roomView #album .unitTile:active{cursor:grabbing}
+#album .unitTile[aria-pressed=true]{--bay-light:#7adfff;--bay-dark:#4b9de5;--bay-floor:#368ad7}
+.bayStage{position:relative;flex:1;min-height:0;width:100%;overflow:hidden;pointer-events:none;
+  background:linear-gradient(90deg,transparent 3%,#ffffff70 3.5% 4%,transparent 4.5% 95%,#ffffff70 95.5% 96%,transparent 96.5%),
+    radial-gradient(ellipse at 50% 68%,#fff 0%,var(--bay-light,#e9f6ff) 49%,var(--bay-dark,#a9c6e8) 106%)}
+.bayStage::before{content:"";position:absolute;inset:69% 0 0;border-top:1px solid #fff9;
+  background:repeating-linear-gradient(0deg,transparent 0 9px,#fff5 9px 10px),
+    repeating-linear-gradient(115deg,transparent 0 35px,#fff6 35px 36px),linear-gradient(#ffffff60,var(--bay-floor,#a7c2e0))}
+.bayStage canvas{position:absolute;inset:0;width:100%;height:100%}
+.bayStage span{position:absolute;inset:40% 0 auto;font-size:11px;color:#193c76}
+.bayStage canvas[data-model]+span{display:none}
+#album strong,#album em,.bayWidth{pointer-events:none}
+#album .bayWidth{font-size:10px;line-height:1.45;padding:0 4px;background:#14386cd9}
+#album .unitTile b{line-height:1.25}
+.bayGuide{margin-right:auto;font-size:12px;color:#43628d}
+#collection #bayZoom{font-weight:700;font-size:12px;font-family:inherit;font-style:normal;line-height:1.25;
+  background:#e1edff;color:#1045a8;padding:7px 12px}
+#album .bayHeight{display:none}
+@media(max-width:950px){.bayGuide{display:none}}
+@media(max-width:660px){#collection:not(.comparing) #roomNote{display:none}
+  #collection #bayZoom{padding:6px 7px;margin-right:auto}}
+#collection.comparing:has(#roomView){padding:10px 1.4vw;width:min(1320px,99vw);height:97dvh;max-width:99vw}
+#collection.comparing :is(.roomHead,.roomTabs,#pilotCard,.roomSearch){display:none}
+#collection.comparing #roomView{height:100%}
+#collection.comparing .fleet{display:block;height:100%;margin:0}
+#collection.comparing .depot{height:100%;grid-template-rows:minmax(0,1fr) auto}
+#collection.comparing #album .unitTile{padding:0}
+#collection.comparing #album .unitTile small{display:none}
+#collection.comparing #album .unitTile b{margin:0;padding:4px;font-size:clamp(12px,1.6vw,17px)}
+#collection.comparing #album :is(.bayHeight,.bayWidth){position:absolute;display:block;
+  bottom:clamp(26px,calc(2vw + 11px),35px);padding:1px 5px;color:#14396a;background:#f4fbffeb;
+  border-radius:3px;font:700 clamp(10px,1.1vw,14px)/1.4 Arial;font-variant-numeric:tabular-nums}
+#collection.comparing #album .bayHeight{left:2px}
+#collection.comparing #album .bayWidth{right:2px}
+#collection.comparing #bayZoom{color:white;background:#1459dc}
+#collection.comparing .bayGuide{display:inline}
+@media(max-width:560px){#collection.comparing .bayGuide{display:none}}
+@media(max-width:660px){#collection.comparing #album :is(.bayHeight,.bayWidth){bottom:25px;padding:1px 2px;font-size:9px}}
+@media(max-width:680px),(max-height:350px){
+  #collection #album .unitTile strong,#collection #album .unitTile em{font-size:9px;padding:2px 4px}
+  #collection #album .unitTile b{font-size:11px}
+  #album .bayWidth{font-size:9px;padding:0 2px}
+}
 .pilotHero::before,.fitStage::before{content:'';position:absolute;inset:6% 3%;pointer-events:none;
   background:repeating-linear-gradient(to bottom,#497bb787 0 1px,transparent 1px 8px) right / 6px 100% no-repeat,
   repeating-linear-gradient(to bottom,#497bb787 0 1px,transparent 1px 40px) right / 14px 100% no-repeat}
@@ -4144,8 +4188,8 @@ canvas[data-texture] {
  </div>
  <div class="depot">
   <div class="roomSearch"><select id="poolScope" aria-label="机库范围"><option value="owned">已拥有</option><option value="all">全机试驾</option></select><input type="search" id="findUnit" placeholder="机体 / 武器 / 效果" aria-label="搜索机体" autocomplete="off"><select id="rankFilter" aria-label="等级"><option value="">全等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select><select id="unitOrder" aria-label="排序"><option value="new">最近</option><option value="star">★ 优先</option><option value="rank">等级</option><option value="use">出击</option><option value="slim">窄到宽</option><option value="wide">宽到窄</option></select></div>
-  <div id="album"></div>
-  <div class="fleetPages"><small id="roomNote" role="status"></small><button id="prevFleet" aria-label="上一页">‹</button><span id="fleetPage"></span><button id="nextFleet" aria-label="下一页">›</button></div>
+  <div id="album" aria-label="等比例机位，横向拖动旋转"></div>
+  <div class="fleetPages"><small id="roomNote" role="status"></small><span class="bayGuide">拖动同步旋转</span><button id="bayZoom" aria-pressed="false">放大对比</button><button id="prevFleet" aria-label="上一页">‹</button><span id="fleetPage"></span><button id="nextFleet" aria-label="下一页">›</button></div>
  </div>
 </div>
 </section>
@@ -4169,5 +4213,5 @@ canvas[data-texture] {
 </section>
 </dialog>
 <dialog id="modal"><div id="panel"></div></dialog>
-<script src="./game.js?v=750c43ac0bbe"></script></body></html>
+<script src="./game.js?v=1e7002009e9f"></script></body></html>
 
