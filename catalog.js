@@ -101,11 +101,15 @@ function passive(r) {
     flags: u(r, 302),
   }
 }
+export async function readSkills(pack, mask) {
+  mask ??= padding(await pack.read('gdrs\\0237.gdt'))
+  return records(await pack.read('gdrs\\0253.gdt'), 882, mask, passive)
+}
 export async function readCatalog(pack) {
   const raw = await pack.read('gdrs\\0237.gdt'),
     mask = padding(raw)
   const guns = records(await pack.read('gdrs\\0238.gdt'), 1871, mask, weapon)
-  const skills = records(await pack.read('gdrs\\0253.gdt'), 882, mask, passive)
+  const skills = await readSkills(pack, mask)
   const models = new Set(pack.names)
   const units = records(raw, 4976, mask, (r) => {
     const code = text(r, 612, 60)

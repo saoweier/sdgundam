@@ -1,3 +1,4 @@
+import { bindSkillImages } from './skill-images.js'
 import { drawSkill } from './skill-ui.js'
 import { effectDetail, searchable, describe } from './weapon-effects.js'
 import { fitted, paint, kitLabel } from './workshop.js'
@@ -537,15 +538,16 @@ $('#details').onclick = () => {
     c = u.card
   if (!c) return
   popup('UNIT  /  ' + c.id, '技能与武装', '<div id="spec"></div>', [['返回机库']])
-  const add = (name, body, graphic) => {
+  const add = (name, body, graphic, skill) => {
     const p = document.createElement('p'),
       b = document.createElement('b')
     b.textContent = name
     p.append(b, document.createElement('br'), document.createTextNode(body))
-    if (graphic) {
+    if (graphic || skill) {
       const badge = document.createElement('i')
-      drawWeapon(badge, graphic)
-      p.classList.add('weaponRow')
+      if (skill) drawSkill(badge, skill)
+      else drawWeapon(badge, graphic)
+      p.classList.add(skill ? 'skillRow' : 'weaponRow')
       p.prepend(badge)
     }
     $('#spec').append(p)
@@ -568,7 +570,7 @@ $('#details').onclick = () => {
   if (u.kit && u.kit !== '0000') add('整备方案', kitLabel(u.kit))
   if (c.other)
     add('形态切换　·　R', c.other.toUpperCase() + '　' + (c.reversible ? '双向变形' : '本次出击仅可切换一次'))
-  for (const [index, p] of c.passives.entries()) add(p.name + '　·　' + skillRequirement(p, index), p.desc)
+  for (const [index, p] of c.passives.entries()) add(p.name + '　·　' + skillRequirement(p, index), p.desc, null, p)
   add(
     '武器时序 · 试算',
     '近战从出手开始计时。命中后切武器或点推进可收刀。射击间隔从上一发算起，空仓还要等装填。',
@@ -1048,7 +1050,10 @@ $('#pack').onchange = async (e) => {
     } catch (e) {
       console.warn(e.message)
     }
-    if (pack.catalog) applyReference(pack.catalog)
+    if (pack.catalog) {
+      applyReference(pack.catalog)
+      bindSkillImages(pack)
+    }
     configureSquads()
     room?.dispose()
     room = collection(pack, presets, {

@@ -56,6 +56,8 @@ const assert = require('node:assert/strict')
     }
     assert.equal((await tick(1)).passives, '')
     assert.equal(await p.locator('#perks .on').count(), 0)
+    await p.waitForFunction(() => document.querySelectorAll('#skillKeys canvas').length === 2, null, { polling: 50, timeout: 5000 })
+    assert.deepEqual(await p.locator('#skillKeys canvas').evaluateAll(nodes => nodes.map(c => +c.dataset.badge)), [11, 213])
     await shot('sp-empty')
     await p.keyboard.down('w')
     await p.keyboard.down('Shift')

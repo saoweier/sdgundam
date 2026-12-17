@@ -196,6 +196,7 @@ export function battle({
     charged = false
   const readyBanner = $('#spReady')
   const skillKeys = $('#skillKeys')
+  delete skillKeys.dataset.ids
   function showSkills(keys, duration) {
     notification.replaceChildren()
     for (const key of keys) {

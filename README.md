@@ -61,6 +61,11 @@ GitHub Pages 从 `gh-pages` 分支根目录发布。游戏源码在 `main` 分�
 - 对战时右手拇指向下就能点选三个武器槽。支持全屏的浏览器在出击时尝试全屏，也可用暂停按钮旁的全屏键。iPhone 上如果没有全屏键，可以从 Safari 添加到主屏幕后再启动。
 - 游戏区域拦截连点放大。若旧页面已经放大，先重新打开链接载入新版。
 
+机库和战斗界面按技能表的图标帧号显示 48×48 原图。技能共用帧号时会显示同一张图。导入本地包会直接读取 `0594.spr`，整备卡或缺失的贴图使用分类符号。
+
+- 单独导出时设置 `ORBIT_PACK` 指向资源包目录（默认 `D:\CEM`），运行 `node web-badges.cjs --export`。输出目录 `test-visual/skill-icons` 包含按帧编号命名的 PNG 和 `skills.csv`。
+- 重建网页版资源后，设置 `ORBIT_WEB_DIST` 指向静态目录，运行 `node web-badges.cjs` 再运行 `node build-web.cjs`。发布时同时更新 `hangar.bin` 和新增的 `parts` 分块。只把网页版机体使用的图标放进分块。
+
 网页验收可运行 `node check-web.cjs` 和 `node check-web-touch.cjs`，也可通过 `ORBIT_WEB_DIST` 指定待测静态目录。前者检查机库、变形、地图切换和装配，后者模拟多点触控并检查控件位置和页面缩放。`Web-Roster-Validation.csv` 记录逐台模型加载和动作片段数量，未覆盖每种实战组合。
 
 ## 自动索敌与换靶

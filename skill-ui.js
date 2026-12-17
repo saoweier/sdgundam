@@ -1,3 +1,4 @@
+import { showSkillImage } from './skill-images.js'
 import { modifiers } from './catalog.js'
 
 // Same glyphs in the hangar and in combat. Only the fixed artwork is SVG markup.
@@ -63,4 +64,5 @@ export function skillInfo(s) {
 export function drawSkill(el, s) {
   const { icon } = skillInfo(s)
   el.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + marks[icon] + '"/></svg>'
+  showSkillImage(el, s)
 }
