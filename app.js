@@ -1,3 +1,4 @@
+import { drawSkill } from './skill-ui.js'
 import { effectDetail, searchable, describe } from './weapon-effects.js'
 import { fitted, paint, kitLabel } from './workshop.js'
 import { ultimateSpec, ultNames } from './ultimate.js'
@@ -482,7 +483,7 @@ function select(i) {
       if (icon) {
         art.className = 'weaponArt'
         drawWeapon(art, icon)
-      } else art.textContent = '0' + (index + 1)
+      } else drawSkill(art, c.passives[index])
       b.append(art, title, meta)
       return b
     }

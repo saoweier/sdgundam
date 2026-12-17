@@ -6,7 +6,7 @@ new Function(
   es.buildSync({
     stdin: {
       contents:
-        "export {openPack} from './pack.js';export {checked} from './compatible.js'; export {readCatalog,modifiers} from './catalog.js'",
+        "export {skillInfo} from './skill-ui.js';export {openPack} from './pack.js';export {checked} from './compatible.js'; export {readCatalog,modifiers} from './catalog.js'",
       resolveDir: process.cwd(),
     },
     bundle: true,
@@ -53,11 +53,17 @@ async function run() {
     }
   }
   console.log(pilots.size, perks.size)
+  const icons = new Set()
   for (const s of perks.values()) {
+    const info = mod.exports.skillInfo(s)
+    assert.ok(info.text && !/NaN|undefined/.test(info.text), s.name)
+    icons.add(info.icon)
     const get = (hp) => modifiers({ hp: 100, defense: 130, passives: [s] }, hp, 100, true)
     assert.notEqual(numeric(get(s.hp)), numeric(modifiers()), s.name)
     assert.equal(get(s.hp + 1).active.length, 0, s.name)
   }
+  console.log('skill glyphs', icons.size)
+  assert.ok(icons.size >= 8)
 }
 run().catch((e) => {
   console.error(e)

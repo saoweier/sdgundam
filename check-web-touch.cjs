@@ -30,6 +30,11 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),ass
  await p.tap('#roomAction')
  await p.waitForFunction(()=>document.querySelector('#field').dataset.form==='fszy1')
 
+ assert.equal(await p.locator('#skillKeys button svg').count(),2)
+ await p.tap('#skillKeys button:nth-child(2)')
+ assert.match(await p.innerText('#perkAlert'),/爆种EX.*SP 2格/s)
+ assert.match(await p.innerText('#perkAlert'),/显示敌机位置/)
+ await p.screenshot({path:'test-visual/skill-tip.png'})
  const cdp=await p.context().newCDPSession(p)
  const pad=await p.locator('#pad').boundingBox()
  const push=(type,f)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:f==null?[]:[{id:4,x:pad.x+pad.width*(.5+f),y:pad.y+pad.height*.5}]})

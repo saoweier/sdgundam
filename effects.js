@@ -49,7 +49,7 @@ export function flash(parent, profile, position) {
   const size =
     (profile.size ?? 1) *
     (big ? 1.34 : 1) *
-    (group.userData.studio ? 0.72 : 1) *
+    (group.userData.studio ? 0.72 : profile.rapid ? 1.28 : 1.56) *
     T.MathUtils.clamp((muzzle[0]?.size || 0.4) * 2, 0.7, 1.32)
   const tint = color.clone().lerp(new T.Color(white), 0.08)
   tint.r **= 2
@@ -83,11 +83,11 @@ export function flash(parent, profile, position) {
         update(s, r, r, a * 0.68, t * (i % 2 ? 3 : -3) + i)
       })
       update(core, 0.8 * size, 0.8 * size, a * 1.8)
-      update(halo, 2.2 * size, 2.2 * size, a * 0.84)
+      update(halo, 3.1 * size, 3.1 * size, a * 1.12)
       const radius = (1.32 + 0.88 * t) * size
       update(star, radius, radius, a * 1.6, t * 0.74)
       update(ring, radius, radius, a * a * 1.28)
-      update(streak, 6.8 * size, 0.78 * size, a * a * 0.94, 0.07)
+      update(streak, 6.8 * size, 0.78 * size, a * 1.04, 0.07)
     },
   }
 }
@@ -136,7 +136,7 @@ function shellBolt(group, { body, image, size = 1 }) {
     mesh.scale.setScalar(size)
     group.add(mesh)
   }
-  const wake = ribbon(group, image(27), new T.Color(0xff761c), 0.68 * size, 1)
+  const wake = ribbon(group, image(27), new T.Color(0xff761c), Math.max(0.66, size), 1.36)
   const plume = glow(group, image(22), 0xff8626)
   const flame = glow(group, image(27), 0xffdf8d)
   const smoke = Array.from({ length: 10 }, (_, i) => {
@@ -163,11 +163,11 @@ function shellBolt(group, { body, image, size = 1 }) {
       wake(a, rear, cam, fade)
       plume.position.copy(rear)
       flame.position.copy(rear)
-      update(plume, 1.48, 1.48, 1.24 * fade)
-      update(flame, 1.35, 0.53, 1.7 * fade)
+      update(plume, 2.2, 2.2, 1.5 * fade)
+      update(flame, 2.25, 0.85, 1.88 * fade)
       smoke.forEach((s, i) => {
         const u = i / 10,
-          r = 0.48 + u * 0.91
+          r = 0.63 + u * 1.03
         s.position.lerpVectors(rear, a, u)
         s.position.y += u * u * 0.22
         update(s, r, r, fade * (1 - u) * 0.75, i * 2.47)
@@ -312,8 +312,8 @@ function explosion(parent, { image, radius }, pos, intensity) {
         front.scale.setScalar(radius * (1 - (1 - progress) ** 2))
         front.material.opacity = 0.9 * (1 - progress * progress)
       }
-      update(light, 7 * intensity, 7 * intensity, 2 * Math.max(0, 1 - 3 * t))
-      update(ring, 7 * r, 4 * r, 1.5 * Math.max(0, 1 - t * 2))
+      update(light, 9 * intensity, 9 * intensity, 2.2 * Math.max(0, 1 - 2.45 * t))
+      update(ring, 8 * r, 5 * r, 1.86 * Math.max(0, 1 - t * 2))
       puffs.forEach(({ s, x, y }, i) => {
         const spread = front ? 1.8 : 1
         s.position.set(x * r * 1.4 * spread, (y * 1.23 + t + (front ? 0.64 : 0)) * r * spread, x * y * r)
@@ -334,20 +334,29 @@ export function bolt(parent, profile, enemy = false) {
   tint.r **= 3
   tint.g **= 3
   tint.b **= 3
-  const width =
+  const diameter =
     profile.shape?.width ??
     Math.max(profile.salvo ? 0.5 : 0.8, profile.size ?? 1) *
       (rapid ? 0.16 : big ? 0.44 : 0.255) *
       T.MathUtils.clamp((trace?.size || 0.6) / 0.6, 0.78, 1.1)
   const cannon = profile.family === 'cannon'
+  const cluster = profile.family === 'scatter' || profile.family === 'pods'
+  // Keep the collision volume independent of the colored fringe. A flat
+  // saturated spine behind the textured bloom stays visible on white maps.
+  const width = group.userData.studio || cannon ? diameter
+    : Math.max(rapid ? 0.13 : cluster ? 0.18 : 0.29, diameter * (cluster ? 1.12 : 1.34))
+  if (!enemy && rapid && profile.family !== 'pods') tint.set(0xff7924)
+  if (Math.max(tint.r, tint.g, tint.b) < 0.16) tint.copy(profile.color)
   const strip = image(trace?.tex || 1467)
-  const spine = cannon ? ribbon(group, null, tint, width, 0.68) : null
+  const spine = ribbon(group, null, tint, width * (cannon ? 1 : 1.22), 0.88)
+  group.children.at(-1).material.blending = T.NormalBlending
+  group.children.at(-1).renderOrder = 2
   const under = ribbon(group, strip, tint, width * (cannon ? 1.35 : 2.6), 0.9)
   studioMat(group.children.at(-1).material)
   group.children.at(-1).renderOrder = 3
   const rim = ribbon(group, strip, tint, width * (cannon ? 1.56 : 2.85), 0.86)
-  const core = ribbon(group, strip, white, width * 0.82, 1.16)
-  const outer = ribbon(group, image(22), tint, width * (cannon ? 2.6 : 6.4), profile.salvo ? 0.31 : 0.56)
+  const core = ribbon(group, strip, white, width * 1.16, 1.32)
+  const outer = ribbon(group, image(22), tint, width * (cannon ? 3.1 : 7.8), cluster || profile.salvo ? 0.45 : 0.85)
   const light = glow(group, image(22), tint)
   const hot = glow(group, image(22), white)
   const cap = glow(group, image(27), tint)
@@ -355,7 +364,7 @@ export function bolt(parent, profile, enemy = false) {
     group,
     dispose: () => clean(group),
     draw(a, b, cam, fade = 1) {
-      spine?.(a, b, cam, fade)
+      spine(a, b, cam, fade)
       under(a, b, cam, fade)
       outer(a, b, cam, fade)
       rim(a, b, cam, fade)
@@ -376,8 +385,17 @@ export function impact(parent, profile, pos, intensity = 1, melee = false) {
   group.position.copy(pos)
   group.userData.studio = !parent.isScene
   parent.add(group)
-  const size = (profile.big ? 1.9 : 1.36) * intensity
+  const strength = group.userData.studio ? 1 : melee ? 1.95 : profile.rapid ? 1.32 : 1.58
+  const size = (profile.big ? 1.9 : 1.36) * intensity * strength
   const cross = glow(group, image(27), color)
+  // The charge can connect on the last swing frame. Anchor the cut to contact
+  // so its short afterimage survives a follow-up, cancel or weapon swap.
+  const cut = melee && glow(group, image(27), 0xff2585)
+  if (cut) {
+    studioMat(cut.material)
+    cut.renderOrder = 6
+    cross.renderOrder = 7
+  }
   const wave = glow(group, image(hit[0]?.tex || 1454), color)
   const flare = glow(group, image(22), color),
     fire = glow(group, image(profile.flash || 803), white, T.NormalBlending)
@@ -389,25 +407,27 @@ export function impact(parent, profile, pos, intensity = 1, melee = false) {
     const sprite = glow(group, image(hit[1]?.tex || 636), white)
     fragments.push({ sprite, angle, rate: 0.6 + Math.random() * 0.74, z: Math.random() - 0.5 })
   }
-  const life = melee ? 0.19 : T.MathUtils.clamp(hit[2]?.life || 0.36, 0.38, 0.55)
+  const life = melee ? 0.27 : T.MathUtils.clamp(hit[2]?.life || 0.36, 0.38, 0.55)
   return {
     group,
     life,
     dispose: () => clean(group),
     draw(age) {
       const t = Math.min(1, age / life),
-        a = (1 - t) * (melee ? 0.63 : 1),
+        a = 1 - t,
         r = (0.38 + Math.sqrt(t)) * size
-      update(cross, 6 * r, 0.45 * r, a * 1.3, -0.13)
-      update(wave, 3.5 * r, 3.5 * r, a * 0.77, t)
-      update(fire, 1.44 * r, 1.44 * r, a * 0.94, t * 0.5)
+      if (cut) update(cut, 7.3 * r, r * 0.92, Math.min(1, a * 2), 0.78)
+      update(cross, 6 * r, (melee ? 0.31 : 0.61) * r, a * 1.34, melee ? 0.78 : -0.13)
+      const shine = melee ? a * 0.58 : a
+      update(wave, 3.5 * r, 3.5 * r, shine * 0.77, t)
+      update(fire, 1.44 * r, 1.44 * r, shine * 0.94, t * 0.5)
       update(ring, 2.25 * r, 2.25 * r, a * a * 1.55)
-      update(star, 2.15 * r, 2.15 * r, a * a * 1.58, -t * 0.72)
-      update(flare, 3 * r, 3 * r, a * a * 1.42)
+      update(star, 2.15 * r, 2.15 * r, a * shine * 1.58, -t * 0.72)
+      update(flare, 3 * r, 3 * r, a * shine * 1.42)
       for (const { sprite, angle, rate, z } of fragments) {
         const d = (1 - a * a) * rate * size * 1.44
         sprite.position.set(d * Math.cos(angle), d * Math.sin(angle) - t * t * 0.63, z * d)
-        update(sprite, 0.22 * size, 1.48 * a * size, a * 1.6, angle - Math.PI * 0.5)
+        update(sprite, 0.3 * size, 1.86 * a * size, a * 1.6, angle - Math.PI * 0.5)
       }
     },
   }
@@ -479,15 +499,23 @@ export function slashArc(parent, a, reverse) {
   const group = new T.Group()
   parent.add(group)
   const layers = [
-    [0.82, 1.04, 0xdc159b, 0.7],
-    [0.55, 1.01, 0xff3890, 0.34],
-    [0.96, 1, 0xfff4fe, 0.98],
+    [0.73, 1.035, 0xee107a, 0.88],
+    [0.4, 1.08, 0xff3d9d, 0.46],
+    [0.82, 1.01, 0xff65ab, 0.76],
+    [0.915, 0.994, 0xfffaff, 1],
   ]
   const swing = a.swing
   const life = swing?.duration || 0.3
   const angle = swing?.angle || 1.24
   for (const [inner, outer, color, opacity] of layers) {
     const g = new T.RingGeometry(inner, outer, 42, 1, -angle, 2 * angle)
+    // Taper the leading and trailing ends into a crescent.
+    const pos = g.attributes.position
+    for (let i = 0; i <= 42; i++) {
+      const f = i / 42
+      const radius = outer - (outer - inner) * Math.sin(Math.PI * f) ** 0.65
+      pos.setXY(i, Math.cos(angle * (2 * f - 1)) * radius, Math.sin(angle * (2 * f - 1)) * radius)
+    }
     const arc = new T.Mesh(
       g,
       new T.MeshBasicMaterial({
@@ -495,9 +523,10 @@ export function slashArc(parent, a, reverse) {
         side: T.DoubleSide,
         color,
         opacity,
-        blending: inner === 0.82 ? T.NormalBlending : T.AdditiveBlending,
+        blending: inner === 0.73 ? T.NormalBlending : T.AdditiveBlending,
       }),
     )
+    arc.material.forceSinglePass = true
     arc.rotation.x = Math.PI / 2
     group.add(arc)
   }
@@ -513,15 +542,15 @@ export function slashArc(parent, a, reverse) {
       const peak = swing?.hits?.[0] || life / 2
       const f = age < peak ? age / (2 * peak) : 0.5 + (0.5 * (age - peak)) / (life - peak)
       group.position.copy(a.p)
-      group.position.y += swing?.height ?? 1.45 * a.size
+      group.position.y += Math.max(swing?.height || 0, 1.85 * a.size)
       group.rotation.set(
-        0.17,
-        (swing?.heading ?? a.model.root.rotation.y) - Math.PI / 2 + (reverse ? -1 : 1) * (f - 0.5) * 0.38,
-        reverse ? -0.24 : 0.24,
+        reverse ? 0.36 : -0.36,
+        (swing?.heading ?? a.model.root.rotation.y) - Math.PI / 2 + (reverse ? -1 : 1) * (f - 0.5) * 1.37,
+        0.08,
         'YXZ',
       )
       group.scale.setScalar((swing?.reach ?? a.size * 3.51) * (0.86 + 0.14 * Math.sin(f * Math.PI)))
-      group.children.forEach((o, i) => (o.material.opacity = layers[i][3] * Math.sin(Math.PI * f)))
+      group.children.forEach((o, i) => (o.material.opacity = layers[i][3] * Math.sqrt(Math.max(0, Math.sin(Math.PI * f)))))
     },
   }
 }

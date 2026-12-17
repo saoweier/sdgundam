@@ -1782,21 +1782,6 @@ h1.code {
   justify-items: start;
   gap: 3px;
 }
-#perks span {
-  font-size: 12px;
-  padding: 4px 8px;
-  border-left: 3px solid #8d9eae;
-  background: #0c1b36c9;
-  color: #b5c3d9;
-  max-width: 31vw;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-#perks .on {
-  border-color: #54fbc5;
-  color: #91ffdf;
-}
 #lockout {
   top: 34%;
   left: 50%;
@@ -1841,10 +1826,6 @@ h1.code {
   #perks {
     top: 102px;
   }
-  #perks span {
-    font-size: 10px;
-    padding: 2px 5px;
-  }
   #details {
     padding: 4px 8px;
     font-size: 12px;
@@ -1865,10 +1846,6 @@ h1.code {
   }
   #perks {
     top: 145px;
-  }
-  #perks span {
-    font-size: 10px;
-    max-width: 48vw;
   }
   #details {
     margin-top: 5px;
@@ -2656,53 +2633,6 @@ nav:has(#roomOpen:not([hidden])) {
   top: max(106px, calc(env(safe-area-inset-top) + 88px));
   gap: 5px;
 }
-#hud #perks span {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  max-width: min(32vw, 340px);
-  white-space: nowrap;
-  font-size: clamp(12px, 1.28vw, 16px);
-  padding: 4px 9px 4px 4px;
-  background: linear-gradient(100deg, #081a36f5, #0d233fe0);
-  color: #d7e5ff;
-  border: 1px solid #acbed467;
-  border-radius: 4px;
-  box-shadow: 0 2px 6px #04112b55;
-}
-#perks b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#perks i {
-  font: italic 900 13px Arial;
-  padding: 4px 5px;
-  background: #394e69;
-  color: white;
-  border-radius: 3px;
-  text-shadow: none;
-}
-#perks em {
-  font-size: 11px;
-  font-style: normal;
-  color: #e1e7f0;
-  letter-spacing: 0.3px;
-}
-#hud #perks .on {
-  border-color: var(--skill);
-  box-shadow:
-    inset 3px 0 var(--skill),
-    0 0 10px #051b3699;
-  color: white;
-}
-#perks .on i {
-  background: var(--skill);
-  color: #021533;
-}
-#perks .on em {
-  color: var(--skill);
-  font-weight: 900;
-}
 #boostGauge {
   position: absolute;
   left: 47%;
@@ -2754,38 +2684,6 @@ nav:has(#roomOpen:not([hidden])) {
 #boostGauge[data-state='empty'] {
   --power: #ff6250;
 }
-#perkAlert {
-  position: absolute;
-  top: 17%;
-  left: 50%;
-  transform: translateX(-50%);
-  pointer-events: none;
-  text-align: center;
-  padding: 5px 27px 8px;
-  background: linear-gradient(100deg, transparent, #020f25ea 14% 86%, transparent);
-  min-width: 240px;
-  max-width: 60vw;
-  z-index: 2;
-}
-#perkAlert strong {
-  display: block;
-  color: var(--skill);
-  font-size: 13px;
-  letter-spacing: 0.3em;
-}
-#perkAlert b {
-  font-size: clamp(16px, 2vw, 24px);
-  font-style: italic;
-  color: white;
-  text-shadow: 0 0 10px var(--skill);
-}
-#perkAlert:after {
-  content: '';
-  display: block;
-  margin-top: 3px;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--skill), transparent);
-}
 #speedFX,
 #cut:before {
   position: absolute;
@@ -2819,28 +2717,6 @@ nav:has(#roomOpen:not([hidden])) {
   mask-image: linear-gradient(90deg, black, transparent 39% 60%, black);
 }
 @media (prefers-reduced-motion: no-preference) {
-  #perkAlert {
-    animation: skill-ping 2.1s both;
-  }
-  @keyframes skill-ping {
-    0% {
-      opacity: 1;
-      transform: translate(-50%, 4px) scale(0.94);
-    }
-    10% {
-      opacity: 1;
-      transform: translate(-50%, 0) scale(1.05);
-    }
-    18%,
-    78% {
-      opacity: 1;
-      transform: translate(-50%, 0);
-    }
-    100% {
-      opacity: 0;
-      transform: translate(-50%, -7px);
-    }
-  }
   #speedFX {
     animation: jets 0.38s infinite alternate;
   }
@@ -2864,15 +2740,6 @@ nav:has(#roomOpen:not([hidden])) {
     top: max(96px, calc(env(safe-area-inset-top) + 78px));
     gap: 3px;
   }
-  #hud #perks span {
-    font-size: 11px;
-    padding: 2px 5px;
-    gap: 5px;
-  }
-  #perks i,
-  #perks em {
-    font-size: 10px;
-  }
   #boostGauge {
     font-size: 10px;
     padding: 3px 7px;
@@ -2886,27 +2753,12 @@ nav:has(#roomOpen:not([hidden])) {
   #hud #perks {
     top: calc(146px + env(safe-area-inset-top));
   }
-  #hud #perks span {
-    max-width: 54vw;
-    font-size: 11px;
-    gap: 4px;
-  }
-  #perks i {
-    font-size: 11px;
-  }
-  #perks em {
-    font-size: 10px;
-  }
   #boostGauge {
     left: 14px;
     transform: none;
     bottom: calc(var(--lift) + 31vw + clamp(44px, 7.9vh, 60px) + 25px);
     width: min(51vw, 236px);
     font-size: 11px;
-  }
-  #perkAlert {
-    top: 26%;
-    max-width: 86vw;
   }
 }
 
@@ -3078,9 +2930,6 @@ nav:has(#roomOpen:not([hidden])) {
 #spMeter i.full:last-child {
   background: linear-gradient(#fff8b0, #ffb744);
 }
-#perks em {
-  flex: none;
-}
 @media (max-height: 510px) and (orientation: landscape) {
   #spMeter {
     font-size: 10px;
@@ -3090,37 +2939,12 @@ nav:has(#roomOpen:not([hidden])) {
 }
 
 @media (orientation: portrait) {
-  #hud #perkAlert {
-    top: calc(227px + env(safe-area-inset-top));
-    min-width: 215px;
-    max-width: 82vw;
-  }
-}
-
-#hud:has(#perkAlert:not([hidden])) #notice {
-  visibility: hidden;
-}
-@media (orientation: portrait) {
   #hud #notice {
     top: calc(232px + env(safe-area-inset-top));
     font-size: 14px;
     max-width: 95vw;
     white-space: normal;
     text-align: center;
-  }
-}
-@media (max-height: 510px) and (orientation: landscape) {
-  #hud #perkAlert {
-    min-width: 0;
-    width: 32vw;
-    padding: 3px 6px;
-    top: 19%;
-  }
-  #hud #perkAlert b {
-    font-size: 13px;
-  }
-  #hud #perkAlert strong {
-    font-size: 10px;
   }
 }
 
@@ -3861,7 +3685,8 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
 #unitSheet button:hover {background:#e2ecfc}
 #unitSheet strong {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #unitSheet small {color:#466081;font-size:.83em;max-width:11em;text-align:right}
-#passList i {color:#125ada;font:bold italic 1.08em Bahnschrift,sans-serif;text-align:center}
+#passList i {display:grid;place-items:center;height:80%;color:#125ada}
+#passList svg {width:clamp(18px,3.8vh,34px);max-height:100%}
 #unitSheet .weaponArt {display:grid;align-items:center;justify-items:center;background:#173253;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%);height:75%;width:100%;position:static;transform:none}
 #unitSheet .weaponArt svg {width:74%;height:100%;max-height:3.5vh}
 #hangar #details {position:absolute;right:0;top:0;font-size:clamp(12px,1vw,16px);margin:0;padding:0 0 8px 10px;border:none;background:none;color:#1358cf}
@@ -3932,3 +3757,132 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
   #hangar #bars {grid-template-columns:1.3fr 1fr 1fr 1fr;gap:4px}
   #hangar:not(.studio) #viewer{bottom:62%}
 }
+
+/* Skill badges stay in the HP column. Only the icons capture touches. */
+#skillKeys {display:flex;gap:6px}
+#hud #skillKeys button {
+  --badge:clamp(34px,8.4dvh,46px);
+  position:relative;
+  width:var(--badge);
+  height:var(--badge);
+  border-radius:6px;
+  background:linear-gradient(145deg,#20395af5,#091b38ec);
+  box-shadow:0 2px 5px #00113166,inset 0 2px #dbeaff26;
+  color:#c9dbef;
+  pointer-events:auto;
+}
+#hud #skillKeys svg {width:64%;height:64%;margin:-3px 3px 0 0}
+#skillKeys button:after {
+  content:attr(data-slot);
+  position:absolute;
+  bottom:-1px;
+  right:-1px;
+  border-radius:5px 0 5px 0;
+  font:bold 10px/13px Arial,sans-serif;
+  min-width:13px;
+  color:#fff;
+  background:#48617e;
+}
+#hud #skillKeys button.on {
+  color:white;
+  border-color:var(--skill);
+  box-shadow:0 0 9px var(--skill),inset 0 0 12px var(--skill);
+}
+#skillKeys .on svg {filter:drop-shadow(0 0 3px var(--skill))}
+#skillKeys button.on:after {background:var(--skill);color:#061834}
+#perkAlert {
+  position:absolute;
+  top:calc(100% + 7px);
+  left:0;
+  width:max-content;
+  max-width:min(34vw,300px);
+  padding:6px 10px;
+  background:#05172dee;
+  border-top:2px solid var(--skill);
+  border-radius:5px;
+  font-size:clamp(11px,2.5dvh,14px);
+  line-height:1.42;
+  color:#f0f7ff;
+  box-shadow:0 3px 10px #01142944;
+}
+#perkAlert:before {
+  content:'';
+  position:absolute;
+  left:var(--tip);
+  top:-7px;
+  transform:translateX(-50%);
+  border:5px solid transparent;
+  border-top:0;
+  border-bottom-color:var(--skill);
+}
+#perkAlert strong {color:var(--skill);display:block;font-size:1.08em}
+#perkAlert div+strong {margin-top:5px}
+#spReady {
+  pointer-events:none;
+  position:absolute;
+  top:max(16%,calc(43px + env(safe-area-inset-top)));
+  left:50%;
+  translate:-50% 0;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:.4em;
+  overflow:hidden;
+  white-space:nowrap;
+  padding:.34em 1.8em;
+  background:linear-gradient(105deg,#ff8515 0 4%,#49230c 4% 6%,#fcad25 6% 8%,#201d29f7 8%,#603714f7 50%,#201d29f7 92%,#fcad25 92% 94%,#49230c 94% 96%,#ff8515 96%);
+  border-block:2px solid #ffdc71;
+  color:#fff7cc;
+  text-shadow:0 0 7px #ff9215,0 2px 2px #541b00;
+  font-size:clamp(14px,3.6dvh,25px);
+  font-style:italic;
+  letter-spacing:.12em;
+  clip-path:polygon(.7em 0,100% 0,calc(100% - .7em) 100%,0 100%);
+}
+#spReady i {display:flex;color:#ffdc63}
+#spReady svg {width:1.35em;height:1.35em}
+#hud #actions #ult.ready {
+  background:radial-gradient(circle at 50% 70%,#ff982c,#b73f04);
+  border:2px solid #fff2ab;
+  color:white;
+  box-shadow:0 0 0 2px #eb7100,0 0 16px #ffae16,inset 0 0 10px #ffdb66;
+}
+#hud.localHUD #actions #ult.ready i {filter:drop-shadow(0 0 4px #ffcc51)}
+#ult.ready:before {
+  content:'';
+  position:absolute;
+  inset:-7px;
+  border:3px solid #ffea93;
+  border-inline-color:transparent;
+  border-radius:50%;
+}
+@media (prefers-reduced-motion:no-preference) {
+  #skillKeys .on svg {animation:badge-in .36s ease-out}
+  #perkAlert {animation:hint-in .16s ease-out}
+  #spReady {animation:ready-in 1.65s both}
+  #spReady:after {
+    content:'';
+    position:absolute;
+    inset:0;
+    background:linear-gradient(105deg,transparent 37%,#fff6bbcf 50%,transparent 63%);
+    animation:ready-sweep .68s .12s both;
+  }
+  #ult.ready:before {animation:charged-ring 2.6s linear infinite}
+  #spMeter i.full:last-child {animation:charged-cell .9s alternate infinite}
+  @keyframes badge-in {30% {transform:scale(1.36)}}
+  @keyframes hint-in {from {opacity:0;transform:translateY(-5px)}}
+  @keyframes ready-in {
+    0% {opacity:0;transform:scale(.55,.2)}
+    13% {opacity:1;transform:scale(1.1)}
+    23%,80% {opacity:1;transform:scale(1)}
+    100% {opacity:0;transform:translateY(-8px)}
+  }
+  @keyframes ready-sweep {from {transform:translateX(-100%)} to {transform:translateX(100%)}}
+  @keyframes charged-ring {to {transform:rotate(360deg)}}
+  @keyframes charged-cell {to {box-shadow:0 0 10px 2px #ffbf34;filter:brightness(1.22)}}
+}
+#spMeter strong {white-space:nowrap;letter-spacing:-.3px}
+#spReady:not([hidden]) ~ #notice {visibility:hidden}
+#perkAlert {min-width:calc(var(--tip) + 14px)}
+#perkAlert div {display:flex;flex-wrap:wrap;column-gap:.8em}
+#perkAlert div span {display:inline-block;overflow-wrap:anywhere}

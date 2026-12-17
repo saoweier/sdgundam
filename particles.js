@@ -17,7 +17,9 @@ export function skillTint(skill, fx) {
   const tint = layer?.color?.clone() || new T.Color(skill.hp < 100 ? 0xffcb46 : cyan)
   if (tint.r + tint.g + tint.b < 0.08 || Math.min(tint.r, tint.g, tint.b) > 0.9)
     tint.set(skill.hp < 100 ? 0xffba46 : cyan)
-  return tint
+  // Keep dark source tints legible over both hangar steel and sunlit terrain.
+  const hsl = tint.getHSL({})
+  return tint.setHSL(hsl.h, Math.max(.74, hsl.s), Math.max(.56, hsl.l))
 }
 function sprite(g, map, color, soft = false) {
   const obj = new T.Sprite(new T.SpriteMaterial({ ...blend, map, color }))
@@ -27,10 +29,19 @@ function sprite(g, map, color, soft = false) {
   return obj
 }
 function ring(parent, inner, outer) {
-  const obj = new T.Mesh(
-    new T.RingGeometry(inner, outer, 80),
-    new T.MeshBasicMaterial({ ...blend, side: T.DoubleSide }),
-  )
+  const geometry = new T.RingGeometry(inner, outer, 80, 4)
+  const rgba = []
+  for (const alpha of [0, 0.23, 0.95, 0.44, 0]) {
+    for (let i = 0; i <= 80; i++) {
+      const arc = 0.65 + 0.35 * Math.cos(i * Math.PI / 10)
+      rgba.push(1, 1, 1, alpha * arc)
+    }
+  }
+  geometry.setAttribute('color', new T.Float32BufferAttribute(rgba, 4))
+  const obj = new T.Mesh(geometry, new T.MeshBasicMaterial({
+    ...blend, blending: T.NormalBlending, side: T.DoubleSide, vertexColors: true,
+  }))
+  obj.material.forceSinglePass = true
   obj.rotation.x = -Math.PI / 2
   parent.add(obj)
   return obj
@@ -44,8 +55,8 @@ export function particles(scene, a) {
   root.add(swirls)
   const halo = sprite(swirls, null, cyan, true),
     flare = sprite(swirls, null, white)
-  const ripple = ring(swirls, 0.98, 1),
-    wave = ring(swirls, 0.93, 1)
+  const ripple = ring(swirls, 0.925, 1),
+    wave = ring(swirls, 0.87, 1)
   const sparks = Array.from({ length: 10 }, () => sprite(swirls, null, cyan))
   const plumes = Array.from({ length: 8 }, () => ({
     glow: sprite(root, null, cyan, true),
@@ -97,7 +108,7 @@ export function particles(scene, a) {
     root.visible = !!fx && !hidden && a.hp > 0 && !a.down
     if (!root.visible) return
     const active = a.litSkills || []
-    const skill = active.at(-1)
+    const skill = active.at(-1)?.chip && active.length > 1 ? active.at(-2) : active.at(-1)
     const fresh = source !== a.model
     if (fresh) {
       source = a.model
@@ -117,8 +128,9 @@ export function particles(scene, a) {
     }
     const id = active.map((s) => s.id).join('/')
     if (fresh || id !== key) {
+      const added = active.some((s) => !key.split('/').includes(String(s.id)))
       key = id
-      age = skill ? 0 : 3
+      age = added ? 0 : 3
       pattern = active.flatMap((s) => fx.def(s.effect)).filter((l) => fx.maps.has(l.tex))
       tint = skill ? skillTint(skill, fx) : jet.clone()
       for (const obj of [halo, flare, wave, ripple]) obj.material.color.copy(tint)
@@ -135,30 +147,33 @@ export function particles(scene, a) {
     const pop = reduced ? 0 : Math.max(0, 1 - age / 1.2)
     const landing = a.ground ? 0 : 0.18
     charge += ((a.powered || a.lift ? 1 : landing) - charge) * (1 - Math.exp(-dt * 17))
-    const power = skill?.hp < 100 ? 1 : 0.54
+    const power = skill?.hp < 100 || active.length > 1 ? 1 : 0.8
     if (skill) {
       halo.position.set(0, 1.68 * u, 0)
-      halo.scale.setScalar((5.3 + pop * 2) * u)
-      halo.material.opacity = (0.24 + 0.045 * Math.sin(t * 4)) * power + pop * 0.26
+      halo.scale.setScalar((6.1 + pop * 2.5) * u)
+      halo.material.opacity = (0.36 + 0.06 * Math.sin(t * 4)) * power + pop * 0.37
       flare.position.copy(halo.position)
-      flare.scale.set(8 * u, 0.72 * u, 1)
+      flare.scale.set(9.5 * u, 1.12 * u, 1)
       flare.material.opacity = pop * 1.12
       wave.position.y = u * 0.23
-      wave.scale.setScalar((1.25 + 4 * (1 - pop)) * u)
-      wave.material.opacity = pop * 0.98
+      // After ignition, leave a colored rim on the ground under the unit.
+      wave.rotation.z = reduced ? 0 : t * 1.8
+      wave.scale.setScalar((1.65 + 4 * pop * (1 - pop) * 2.4) * u)
+      wave.material.opacity = 0.48 * power + pop * 0.46
+      ripple.rotation.z = reduced ? 0 : -t * 2
       ripple.scale.setScalar((1.45 + Math.sin(t * 3) * 0.12) * u)
       ripple.position.y = (0.25 + fraction(t * 0.67) * 3.2) * u
-      ripple.material.opacity = Math.sin(fraction(t * 0.67) * Math.PI) * power * 0.35
+      ripple.material.opacity = Math.sin(fraction(t * 0.67) * Math.PI) * power * 0.72
       sparks.forEach((s, i) => {
         const k = fraction(t * 0.55 + i * 0.382)
         const r = (1.15 + 0.59 * Math.sin(k * Math.PI) + pop * 0.8) * u
         const angle = t * 0.85 + i * 2.4
         const l = pattern[i % pattern.length]
         s.position.set(r * Math.cos(angle), u * (0.1 + k * 3.95), r * Math.sin(angle))
-        const width = Math.min(1.26, (l?.size || 0.5) * 0.78) * u * (1 + pop)
+        const width = T.MathUtils.clamp(l?.size || 0.68, 0.66, 1.42) * u * (1 + pop * 0.6)
         s.scale.set(width, width * 1.42, 1)
         s.material.rotation = angle * 0.22
-        s.material.opacity = (0.64 * power + pop * 0.52) * Math.sin(k * Math.PI)
+        s.material.opacity = (0.96 * power + pop * 0.72) * Math.sin(k * Math.PI)
       })
     }
     const out = source.emitters()
@@ -212,7 +227,7 @@ export function particles(scene, a) {
     cloud.visible = !!skill || charge > 0.02 || n > 0
     if (!cloud.visible) return
     geometry.setDrawRange(0, amount)
-    cloud.material.size = u * (0.31 + pop * 0.18)
+    cloud.material.size = u * ((skill ? 0.44 : 0.31) + pop * 0.2)
     for (let i = 0; i < amount; i++) {
       const wake = i >= 32 || !skill
       const k = fraction(i * 0.6180339 + t * (wake ? 3.8 : 0.82))

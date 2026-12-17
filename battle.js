@@ -1,3 +1,4 @@
+import { drawSkill, skillInfo } from './skill-ui.js'
 import { effectFor, applyModifiers, drainRack, canTrack, statusLine, steer } from './weapon-effects.js'
 import { swingTime, aimShot } from './timing.js'
 import { fitSkill } from './workshop.js'
@@ -191,7 +192,32 @@ export function battle({
   gauge.hidden = !me.model.asset
   $('#hud').classList.toggle('localHUD', !!me.model.asset)
   let notifyTime = 0,
-    skillAnimation
+    readyTime = 0,
+    charged = false
+  const readyBanner = $('#spReady')
+  const skillKeys = $('#skillKeys')
+  function showSkills(keys, duration) {
+    notification.replaceChildren()
+    for (const key of keys) {
+      const name = document.createElement('strong')
+      const effect = document.createElement('div')
+      name.textContent = key.dataset.name + ' · ' + key.dataset.state
+      for (const stat of key.dataset.effect.split(' · ')) {
+        const item = document.createElement('span')
+        item.textContent = stat
+        effect.append(item)
+      }
+      notification.append(name, effect)
+    }
+    notification.style.setProperty('--tip', keys.at(-1).offsetLeft + keys.at(-1).offsetWidth / 2 + 'px')
+    notification.style.setProperty('--skill', keys.at(-1).style.getPropertyValue('--skill'))
+    notification.hidden = false
+    notifyTime = duration
+  }
+  on(skillKeys, 'click', (e) => {
+    const key = e.target.closest('button')
+    if (key && !movie && !state.paused) showSkills([key], 4)
+  })
   const baseSky = scene.background
   $('#target').classList.toggle('compact', !!bot.model.asset)
   let contact = (me.size + bot.size) * 0.5
@@ -507,10 +533,13 @@ export function battle({
     me.cd = 0.26
     me.speed.set(0, 0, 0)
     me.action = { x: 0, z: 0 }
-    if (result === 'miss') say('必杀未命中', 0.7)
+    if (result === 'miss' || (result === 'complete' && !pulseHits)) say('未命中 · 保留两格 SP', 1.1)
   }
+  const twoCells = 200 / 3
   function startCast() {
-    castDamage = spendSpecial()
+    // Reserve just the third cell. The lower cells stay active until first contact.
+    castDamage = damage(me, bot, me.u.skill, 'special')
+    spendSP(100 - twoCells)
     castResult = ''
     pulseHits = 0
     me.windup = me.queuedMelee = me.recoil = me.queuedShot = null
@@ -530,6 +559,7 @@ export function battle({
       blocked,
       pulse(n, count) {
         const amount = Math.round((n * castDamage) / count) - Math.round(((n - 1) * castDamage) / count)
+        if (!pulseHits) spendSP(twoCells)
         hurt(bot, amount, false)
         pulseHits++
         if (bot.hp <= 0) return
@@ -556,7 +586,10 @@ export function battle({
     const result = casting.update(dt)
     if (result) {
       stopCast(result)
-      if (result === 'hit') beginMovie(castDamage)
+      if (result === 'hit') {
+        spendSP(twoCells)
+        beginMovie(castDamage)
+      }
     }
   }
   function endMovie() {
@@ -580,12 +613,10 @@ export function battle({
     delete $('#field').dataset.sources
     actions.clear()
   }
-  function spendSpecial() {
-    const hit = damage(me, bot, me.u.skill, 'special')
-    me.sp = 0
-    notifyTime = 0
+  function spendSP(amount) {
+    me.sp = Math.max(0, me.sp - amount)
+    notifyTime = readyTime = 0
     refresh(me, true)
-    return hit
   }
   function beginMovie(hit) {
     fade.restore()
@@ -1122,8 +1153,9 @@ export function battle({
     morph = null
     formCD = 0
     if (alt) swapForm(false)
-    notifyTime = 0
-    notification.hidden = true
+    notifyTime = readyTime = 0
+    charged = me.sp >= 100
+    notification.hidden = readyBanner.hidden = true
     original.rack = null
     if (other) other.rack = null
     clearFx()
@@ -1587,7 +1619,8 @@ export function battle({
   function hitFx(p, col, n = 8) {
     for (let j = 0; j < n; j++) {
       let obj = fx(scene, ball, col, p)
-      obj.scale.setScalar(0.04 + Math.random() * 0.11)
+      const spark = me.model.asset ? 0.035 : 0.11
+      obj.scale.setScalar(spark * (0.45 + Math.random()))
       fxs.push({
         obj,
         v: V(Math.random() - 0.5, Math.random() - 0.27, Math.random() - 0.5).multiplyScalar(10),
@@ -1617,43 +1650,42 @@ export function battle({
     const lit = a.litSkills.filter((s) => !previous.some((p) => s.id === p.id))
     if (a === me) {
       const list = $('#perks')
-      if (previous.some((p) => !a.litSkills.some((s) => s.id === p.id))) notifyTime = 0
-      if (!quiet && lit.length && a.hp > 0) {
-        const col = skillTint(lit.at(-1), a.model.asset?.fx)
-        notification.style.setProperty('--skill', '#' + col.getHexString())
-        notification.querySelector('b').textContent = lit.map((s) => s.name).join(' + ')
-        notification.hidden = false
-        notifyTime = 2.1
-        skillAnimation = notification.getAnimations()[0]
-        skillAnimation?.pause()
-        beep(670, 0.28, 1330, 0.054)
-        burst(a)
-      }
-      list.replaceChildren()
       const skills = [...(a.u.card?.passives || [])]
       if (chip) skills.push(chip)
+      const signature = skills.map((s) => s.id).join('/')
+      if (skillKeys.dataset.ids !== signature) {
+        notifyTime = 0
+        skillKeys.dataset.ids = signature
+        skillKeys.replaceChildren(...skills.map((s) => {
+          const key = document.createElement('button')
+          key.dataset.skill = s.id
+          key.dataset.name = s.name
+          key.dataset.effect = skillInfo(s).text
+          drawSkill(key, s)
+          return key
+        }))
+      }
+      list.hidden = !skills.length
       $('#field').dataset.kit = a.u.kit || '0000'
       $('#field').dataset.chipActive = String(!!chip && a.litSkills.includes(chip))
+      const activated = []
       for (const [index, s] of skills.entries()) {
         const active = a.litSkills.includes(s)
-        const tag = document.createElement('span')
-        tag.style.setProperty('--skill', '#' + skillTint(s, a.model.asset?.fx).getHexString())
-        const glyph = document.createElement('i'),
-          name = document.createElement('b'),
-          state = document.createElement('em')
-        glyph.textContent = s.chip ? '卡' : String(index + 1).padStart(2, '0')
-        name.textContent = s.name
-        state.textContent = active
-          ? '已发动'
-          : s.chip
-            ? 'SP 1格'
-            : skillRequirement(s, index, (100 * a.hp) / a.u.hp, a.sp, a.lastLife)
-        tag.append(glyph, name, state)
-        tag.classList.toggle('on', active)
-        tag.dataset.skill = s.id
-        list.append(tag)
+        const key = skillKeys.children[index]
+        const status = active ? '已发动' : s.chip ? 'SP 1格'
+          : skillRequirement(s, index, (100 * a.hp) / a.u.hp, a.sp, a.lastLife)
+        if (key.dataset.state !== status) notifyTime = 0
+        key.style.setProperty('--skill', '#' + skillTint(s, a.model.asset?.fx).getHexString())
+        key.classList.toggle('on', active)
+        key.dataset.state = status
+        key.dataset.slot = s.chip ? '卡' : index + 1
+        key.setAttribute('aria-label', [s.name, status, key.dataset.effect].join('，'))
+        if (lit.includes(s)) activated.push(key)
       }
-      list.hidden = !a.u.card
+      if (!quiet && activated.length && a.hp > 0) {
+        showSkills(activated, 2.1)
+        beep(670, 0.28, 1330, 0.054)
+      }
     }
   }
   function damage(from, to, n, kind) {
@@ -2141,14 +2173,14 @@ export function battle({
     const up = right.clone().cross(axis).normalize()
     const length =
       profile.kind === 'shell'
-        ? 5.8
+        ? 6.6
         : profile.rapid
-          ? 2.6
+          ? 3.8
           : profile.family === 'cannon'
             ? 24
             : enemy
-              ? 4.2
-              : 11.5
+              ? 6.8
+              : 13.5
     const speed = spec.path.speed || 45
     const serial = pod ? (enemy && net ? remoteSerial : ++podIndex) : undefined
     const guided =
@@ -2595,7 +2627,9 @@ export function battle({
         beam(p, q, 0x59ffff, 0.61)
         burst(me)
         burst(bot)
-        hurt(bot, spendSpecial(), false)
+        const hit = damage(me, bot, me.u.skill, 'special')
+        spendSP(100)
+        hurt(bot, hit, false)
         shake = 0.17
         beep(820, 0.5, 57, 0.14)
       }
@@ -3001,7 +3035,12 @@ export function battle({
       me.cap
     drawDamage()
     notification.hidden = notifyTime <= 0
-    if (notifyTime > 0 && skillAnimation) skillAnimation.currentTime = (2.1 - notifyTime) * 1000
+    if (!charged && me.sp >= 100 && me.hp > 0 && !casting && !movie) {
+      readyTime = 1.65
+      beep(880, 0.34, 1760, 0.048)
+    }
+    charged = me.sp >= 100 && !casting
+    readyBanner.hidden = !charged || readyTime <= 0 || me.hp <= 0
     speedFX.hidden = !me.model.asset || (!me.powered && !me.lift)
     ui.fuel.style.width = (me.en / me.cap) * 100 + '%'
     ui.energy.textContent = '推进　' + Math.floor(me.en) + ' / ' + me.cap
@@ -3164,6 +3203,7 @@ export function battle({
       t += dt
       noticeTime -= dt
       notifyTime -= dt
+      readyTime -= dt
       flash = Math.max(0, flash - dt * 3)
       shake = Math.max(0, shake - dt * 0.68)
       if (respawn > 0) {

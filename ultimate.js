@@ -73,7 +73,7 @@ export function castUltimate({ me, bot, aim, center, scene, camera, sample, loca
   const pose = (name, f) => {
     if (clips.has(name)) me.model.change(name, MathUtils.clamp(f, 0, 0.999))
   }
-  if (melee) localFx.push(slashArc(scene, { p: me.p, size: me.size, swing }, false))
+  if (melee) localFx.push(slashArc(scene, { p: me.p, size: me.size, swing, striking: true }, false))
   else localFx.push(flash(scene, profile, start))
   sample(fx.sound(key) || profile.sound, 0.15)
   return {
