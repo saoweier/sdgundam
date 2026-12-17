@@ -3522,21 +3522,16 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
 .fleetPages{justify-content:flex-end;color:#34547e;font-size:13px}
 .fleetPages button{font:800 22px/1 Arial;padding:5px 17px;border:1px solid #bad1f6;background:white}
 .fleetPages #roomNote{margin-right:auto;font-size:12px}
-#factory{width:min(910px,96vw);max-height:96dvh;overflow:auto;background:#f2f7ff;color:#143361;border-radius:10px;padding:0;touch-action:pan-y}
+#factory{width:min(1060px,96vw);max-height:96dvh;overflow:auto;background:#f2f7ff;color:#143361;border-radius:10px;padding:0;touch-action:pan-y}
 .fitHeader,.fitFoot{padding:12px 2.4%;background:white}
 .fitHeader{background:#15366d;color:white}
 .fitHeader strong{font-size:19px;flex-shrink:0}
 #fitName{margin-left:10px;color:#b5deff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #factory #fitClose{margin-left:auto;font:22px/1 Arial;padding:5px 11px}
-.fitGrid{display:grid;grid-template-columns:40% minmax(0,1fr)}
+.fitGrid{display:grid;grid-template-columns:23% 34% minmax(0,1fr)}
 #paintView{cursor:grab;touch-action:none}
 #paintTip{position:absolute;bottom:3%;left:50%;transform:translateX(-50%);white-space:nowrap;color:white;background:#123565da;border-radius:18px;padding:5px 14px;pointer-events:none}
 .fitPanel{padding:5%;font-size:14px}
-#fitValues{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:15px;color:#4f6a93;font-size:13px}
-#fitValues div{padding:7px 10px;border-radius:6px;background:#e1edff}
-#fitValues b{display:block;color:#16336b;font-size:18px}
-#fitValues .plus{color:#007b63}
-#fitValues .minus{color:#cd4025}
 .fitRow>b{width:3.2em;flex-shrink:0;text-align:left}
 .fitRow>div{flex:1;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
 #factory .fitRow button{padding:9px 0}
@@ -3579,9 +3574,6 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
  .fitHeader strong{font-size:16px}
  #factory #fitClose{padding:3px 10px}
  .fitPanel{padding:10px 4%;font-size:13px}
- #fitValues{margin-bottom:8px;font-size:11px}
- #fitValues div{padding:4px 6px}
- #fitValues b{font-size:14px}
  #factory button,#factory .fitRow button{padding:6px;font-size:13px}
  #factory .fitPaint button{height:24px}
  .fitPanel>small{margin:2px 0 5px 50px;font-size:11px}
@@ -3600,12 +3592,10 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
  #pilotStats{font-size:10px;letter-spacing:-.35px}
  #collection #roomView .roomSearch{gap:3px;grid-template-columns:23% 1fr 21% 19%}
  #collection #roomView .roomSearch>*{font-size:11px}
- .fitGrid{grid-template-columns:34% 1fr}
+ .fitGrid{grid-template-columns:24% 28% minmax(0,1fr)}
  .fitPanel{padding:6px 3%}
  #factory .fitRow button{padding:4px 0}
  #factory .fitPaint button{height:20px}
- #fitValues b{display:inline;font-size:11px}
- #fitValues div{padding:5px 1px;text-align:center}
  #hallConfig{display:none}
 }
 @media(orientation:portrait) and (max-width:540px){
@@ -3932,6 +3922,66 @@ canvas[data-texture] {
 #hud.localHUD #actions :is(#fire,#ult) i {grid-template:minmax(0,1fr) / minmax(0,1fr)}
 #hud.localHUD #actions #fire i:has(canvas) {width:70%;height:51%;transform:rotate(-12deg)}
 #hud.localHUD #actions #ult i:has(canvas) {width:76%;height:40%}
+
+/* Hangar bays and the central refit turntable share the same elevation markings. */
+#pilotModel{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;touch-action:none;cursor:grab}
+#pilotScale,.bayWidth{position:absolute;line-height:1.5;font-size:11px;letter-spacing:.02em;font-weight:700;
+  font-variant-numeric:tabular-nums;color:#ecfbff;background:#153566e8;pointer-events:none;padding:1px 6px}
+#pilotScale{bottom:7px;left:0;border-left:3px solid #3de8ff}
+.bayWidth{bottom:44px;right:0;border-radius:3px 0 0 0}
+#pilotBody{font-size:13px;color:#8cf2ff;font-variant-numeric:tabular-nums}
+#pilotBuild{color:#c2d7f7}
+#collection #roomView #album .unitTile img{
+  background:radial-gradient(ellipse 61% 22% at 50% 101%,#689ad0 0 54%,#dcfaff 56% 60%,#87bcef 62% 65%,transparent 67%),
+  linear-gradient(117deg,#effaff 0 16%,#d2e4fa 16.5% 18%,#f5faff 18.5% 70%,#dceaff 70.5% 81%,#c6dbf4 81.5%)}
+#collection #roomView #album .unitTile[aria-pressed=true] img{
+  background:radial-gradient(ellipse at 50% 95%,#e6fffe,#64cffc 60%,#3775d0)}
+.pilotHero::before,.fitStage::before{content:'';position:absolute;inset:6% 3%;pointer-events:none;
+  background:repeating-linear-gradient(to bottom,#497bb787 0 1px,transparent 1px 8px) right / 6px 100% no-repeat,
+  repeating-linear-gradient(to bottom,#497bb787 0 1px,transparent 1px 40px) right / 14px 100% no-repeat}
+.fitReadout{padding:clamp(10px,2.2vw,25px) clamp(8px,1.5vw,18px);background:#e5effd;
+  border-right:1px solid #b0c8e7;display:flex;flex-direction:column;justify-content:center;gap:12px}
+.fitReadout h3{margin:0;border-left:4px solid #1767ed;padding-left:7px;color:#133979;font-size:15px;
+  display:flex;align-items:center;justify-content:space-between;line-height:1.2}
+.fitReadout h3 small{font:500 10px/1.3 sans-serif;color:#48678b}
+#fitValues,#fitBody{display:grid;gap:10px;font-size:13px;font-variant-numeric:tabular-nums;color:#405c82}
+#fitValues div,#fitBody div{display:flex;justify-content:space-between;align-items:center;gap:2px;white-space:nowrap}
+#fitValues div{position:relative;padding-bottom:9px}
+#fitValues div::after{content:'';position:absolute;inset:auto 0 0;height:5px;
+  background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),#e5effd calc(10% - 2px) 10%),
+  linear-gradient(90deg,#11a689 var(--level),#c2d6ed var(--level))}
+#fitValues b,#fitBody b{font-weight:800;font-size:14px;color:#15366d}
+#fitBody{gap:4px}
+#fitBody div:last-child{border-top:1px solid #adc6e3;padding-top:5px;color:#0b4db2}
+#fitBody div:last-child b{color:#0b4db2}
+#fitValues b.plus{color:#007b63}
+#fitValues b.minus{color:#bd3616}
+#factory .fitPanel{min-width:0;align-self:center}
+#factory .fitStage{min-width:0}
+@media(max-height:580px),(max-width:720px){
+  #pilotBody{font-size:11px}
+  #pilotBuild{display:none}
+  #pilotScale,.bayWidth{font-size:10px;padding:0 4px}
+  .bayWidth{bottom:22px}
+  .fitReadout{padding:8px 10px;gap:8px}
+  .fitReadout h3{font-size:13px}
+  #fitValues,#fitBody{font-size:12px;gap:5px}
+  #fitValues b,#fitBody b{font-size:12px}
+  #factory .fitRow button{padding-inline:0}
+  #factory .fitRow{gap:4px}
+  #factory .fitRow>div{gap:4px;min-width:0}
+  #factory .fitPanel>small{margin-left:calc(3.2em + 4px)}
+}
+@media(max-width:680px),(max-height:350px){
+  #fitValues,#fitBody,#fitValues b,#fitBody b{font-size:10px;gap:3px}
+  .fitReadout{padding:6px;gap:6px}
+  .fitReadout h3{font-size:12px;padding-left:3px;white-space:nowrap}
+  .fitReadout h3 small{font-size:9px}
+  #factory .fitRow button{font-size:12px}
+  #factory .fitRow>div{gap:3px}
+  #pilotBody{font-size:10px}
+  #pilotScale{bottom:2px}
+}
 #boot{position:fixed;inset:0;z-index:10000;background:radial-gradient(ellipse at 50% 20%,#164574,transparent 64%),#07172f;display:flex;justify-content:center;align-items:center;flex-direction:column;color:#e5f6ff;font-size:16px}#boot h2{font:bold italic clamp(42px,7vw,74px)/1 Arial;letter-spacing:-.05em;margin:0 0 24px}#boot h2 em{color:#ff8239}#bootLine{width:min(78vw,350px);height:6px;background:#2b5174;transform:skew(-20deg);margin-bottom:16px}#bootMeter{display:block;width:2%;height:100%;background:#4ae3ff;transition:width .18s;box-shadow:0 0 12px #49d6ff}#boot button{background:#0b62cf;color:white;margin:12px 5px;padding:12px;border-radius:6px}#bootLabel{font-weight:600;letter-spacing:.07em}</style>
 </head>
 <body><section id="boot" role="status"><h2>ORBIT <em>RUSH</em></h2><div id="bootLine"><i id="bootMeter"></i></div><div id="bootLabel">正在连接机库</div><div><button id="bootRetry" hidden>重新加载</button><button id="bootSkip" hidden>基础版试玩</button></div></section>
@@ -4068,9 +4118,12 @@ canvas[data-texture] {
 <dialog id="factory" aria-labelledby="fitName">
 <div class="fitHeader"><strong>机体整备</strong><span id="fitName"></span><button id="fitClose" aria-label="取消整备">×</button></div>
 <div class="fitGrid">
+ <div class="fitReadout">
+  <h3>机体性能</h3><div id="fitValues"></div>
+  <h3>机体尺寸 <small>换算 · m</small></h3><div id="fitBody"></div>
+ </div>
  <div class="fitStage"><canvas id="paintView" aria-label="整备预览，左右拖动旋转机体"></canvas><small id="paintTip"></small></div>
  <div class="fitPanel">
-  <div id="fitValues"></div>
   <div class="fitRow"><b>部件</b><div id="partChoices"></div></div><small id="partHint"></small>
   <div class="fitRow"><b>技能卡</b><div id="chipChoices"></div></div><small id="chipHint"></small>
   <div class="fitPaint"><div class="fitRow"><b>机身</b><div id="bodyChoices"></div></div><div class="fitRow"><b>腿部</b><div id="legChoices"></div></div></div>
@@ -4085,12 +4138,12 @@ canvas[data-texture] {
 <section id="roomView">
 <div class="fleet">
  <div id="pilotCard">
-  <div class="pilotHero"><small id="pilotState"></small><img id="pilotArt" alt=""><button id="favUnit" aria-pressed="false">☆ 收藏</button></div>
-  <div class="pilotText"><b id="pilotName"></b><small id="pilotCode"></small><div id="pilotStats"></div><span id="pilotBuild"></span></div>
+  <div class="pilotHero"><small id="pilotState"></small><img id="pilotArt" alt=""><canvas id="pilotModel" hidden aria-label="左右拖动旋转预览"></canvas><span id="pilotScale"></span><button id="favUnit" aria-pressed="false">☆ 收藏</button></div>
+  <div class="pilotText"><b id="pilotName"></b><small id="pilotCode"></small><div id="pilotStats"></div><div id="pilotBody"></div><span id="pilotBuild"></span></div>
   <div class="pilotButtons"><button id="editFit">整备</button><button id="saveTeam">设为出击</button></div>
  </div>
  <div class="depot">
-  <div class="roomSearch"><select id="poolScope" aria-label="机库范围"><option value="owned">已拥有</option><option value="all">全机试驾</option></select><input type="search" id="findUnit" placeholder="机体 / 武器 / 效果" aria-label="搜索机体" autocomplete="off"><select id="rankFilter" aria-label="等级"><option value="">全等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select><select id="unitOrder" aria-label="排序"><option value="new">最近</option><option value="star">★ 优先</option><option value="rank">等级</option><option value="use">出击</option></select></div>
+  <div class="roomSearch"><select id="poolScope" aria-label="机库范围"><option value="owned">已拥有</option><option value="all">全机试驾</option></select><input type="search" id="findUnit" placeholder="机体 / 武器 / 效果" aria-label="搜索机体" autocomplete="off"><select id="rankFilter" aria-label="等级"><option value="">全等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select><select id="unitOrder" aria-label="排序"><option value="new">最近</option><option value="star">★ 优先</option><option value="rank">等级</option><option value="use">出击</option><option value="slim">窄到宽</option><option value="wide">宽到窄</option></select></div>
   <div id="album"></div>
   <div class="fleetPages"><small id="roomNote" role="status"></small><button id="prevFleet" aria-label="上一页">‹</button><span id="fleetPage"></span><button id="nextFleet" aria-label="下一页">›</button></div>
  </div>
@@ -4116,5 +4169,5 @@ canvas[data-texture] {
 </section>
 </dialog>
 <dialog id="modal"><div id="panel"></div></dialog>
-<script src="./game.js?v=432ba9061279"></script></body></html>
+<script src="./game.js?v=750c43ac0bbe"></script></body></html>
 
