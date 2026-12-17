@@ -62,9 +62,9 @@ export function battle({
 }) {
   const net = arena?.net
   const { scene } = world
-  // Five times as much terrain per unit height. Keep the combat simulation
-  // in its existing units to avoid rounding errors on small rigs.
-  const terrainScale = models[selected].asset ? 5 : 1
+  // Halve the previous 5x arena while keeping simulation units for rigs and attacks.
+  const terrainScale = models[selected].asset ? 2.5 : 1
+  const spawnOffset = models[selected].asset ? 7.5 : 10
   const stage = new T.Group()
   for (const obj of [...scene.children]) if (!obj.isLight) stage.add(obj)
   stage.scale.setScalar(terrainScale)
@@ -97,6 +97,7 @@ export function battle({
       cost = Infinity
     for (let dz = -30; dz <= 30; dz += 5)
       for (let dx = -30; dx <= 30; dx += 5) {
+        if (Math.abs(dx) + 2 > bounds[0] || Math.abs(dz) + spawnOffset + 2 > bounds[1]) continue
         let penalty = Math.hypot(dx, dz) * 0.03
         if (penalty >= cost) continue
         const base = groundAt(dx, dz)
@@ -1245,7 +1246,7 @@ export function battle({
       if (!a.model.asset) a.rack[1].delay = a.u.rate
       a.litSkills = []
       refresh(a, true)
-      a.p.set(spawnX, 0, spawnZ + ((a === me) !== !!remoteHome ? 10 : -10))
+      a.p.set(spawnX, 0, spawnZ + ((a === me) !== !!remoteHome ? spawnOffset : -spawnOffset))
       if (rangeMode && a !== me) {
         const side = [0, -1, 1][rivals.indexOf(a)]
         // Look for a clear lane near the same elevation as the center target.
@@ -1253,7 +1254,7 @@ export function battle({
           let best = Infinity
           for (const x of [8, 7, 9, 6, 10, 5, 11])
             for (const z of [0, 3, 6, 9, 12, -3]) {
-              const pos = V(spawnX + x * side, 0, spawnZ - 10 + z)
+              const pos = V(spawnX + x * side, 0, spawnZ - spawnOffset + z)
               pos.y = groundAt(pos.x, pos.z)
               const penalty =
                 (blocked(center(me), pos.clone().add(V(0, 1.56 * a.size, 0))) ? 1000 : 0) +
@@ -1727,12 +1728,27 @@ export function battle({
     if (!a.striking || !a.swing) return
     const s = a.swing,
       elapsed = t - s.start
-    if (s.cut && elapsed + 1e-7 >= s.cancel) {
+    if (s.closing && !s.cut) {
+      // Spend approach time in the boost animation, not the weapon's hit window.
+      s.start = t
+      return
+    }
+    if (s.cut && (s.closing || elapsed + 1e-7 >= s.cancel)) {
       a.striking = a.dash = 0
       if (s.exit) dash(a, s.exit)
       a.action.swap = true
       if (a === me) transmit('cutSwing', {})
     } else a.striking = s.duration - elapsed < 1e-7 ? 0 : s.duration - elapsed
+  }
+  function playSwing(a) {
+    const s = a.swing
+    s.closing = false
+    s.start = t
+    a.action.punch = true
+    if (a === me) {
+      transmit('swing', { slot: a.strikeSlot, combo: s.combo })
+      if (!sample(a.model.asset?.fx.sound(s.key || 'atk01_stay01'), 0.15)) beep(660, 0.14, 117)
+    }
   }
   function startSwing(a, target, slot, remoteIndex) {
     const g = a.u.card?.gear[slot]
@@ -1740,6 +1756,24 @@ export function battle({
     const delta = target.p.clone().sub(a.p)
     shape.heading =
       a === me && kinds && !assisting ? Math.atan2(forward.x, forward.z) : Math.atan2(delta.x, delta.z)
+    // Only the controlling pilot starts a lunge. Remote movement arrives with its pose.
+    const gap = delta.setY(0).length()
+    const facing = a !== me || delta.normalize().dot(forward) >= (assisting || !kinds ? 0.92 : 0.985)
+    if (
+      remoteIndex == null &&
+      facing &&
+      !a.rooted &&
+      target.hp &&
+      !target.protected &&
+      gap > shape.reach &&
+      gap <= shape.reach + shape.charge &&
+      !blocked(center(a), center(target))
+    ) {
+      shape.lunge = shape.charge
+      a.dash = 0
+      a.dir.set(Math.sin(shape.heading), 0, Math.cos(shape.heading))
+      if (a === me && !a.powered) sample(a.model.asset?.fx.sound('boost_forward_01'), 0.12)
+    }
     const w = a.rack[slot],
       last = a.swing
     onUse(a, w)
@@ -1756,14 +1790,21 @@ export function battle({
     a.heldFire = false
 
     a.strikeSlot = slot
-    a.action.punch = true
-    if (a === me) transmit('swing', { slot, combo: shape.combo })
+    if (shape.lunge) {
+      shape.closing = true
+      shape.deadline = t + shape.charge / Math.max(boostSpeed(a), 1) + 0.1
+    } else playSwing(a)
     return shape
   }
   function strike(a, target, wall) {
     if (a.striking <= 0) return
     const shape = a.swing
-    if (shape.cut || shape.nextPart >= shape.parts || t - shape.start + 1e-7 < shape.hits[shape.nextPart])
+    if (
+      shape.closing ||
+      shape.cut ||
+      shape.nextPart >= shape.parts ||
+      t - shape.start + 1e-7 < shape.hits[shape.nextPart]
+    )
       return
     if (
       target.protected ||
@@ -1952,6 +1993,29 @@ export function battle({
       if (!sample(a.model.asset?.fx.sound('boost_forward_01'), 0.12)) beep(396, 0.2, 68)
     }
   }
+  function boostSpeed(a) {
+    return a.u.speed * a.mods.speed * a.mods.boost * (a.u.thrust || 1) * 2.36
+  }
+  function lungeActive(a) {
+    const swing = a.swing
+    if (!a.striking || !swing?.lunge) return false
+    const target = a === me ? bot : me
+    const delta = target.p.clone().sub(a.p).setY(0)
+    if (
+      swing.cut || swing.nextPart || a.rooted || a.stun || !target.hp || target.protected ||
+      t >= swing.deadline ||
+      delta.length() <= swing.reach || delta.normalize().dot(a.dir) < 0.75 ||
+      blocked(center(a), center(target))
+    ) {
+      swing.lunge = 0
+      return false
+    }
+    if (a !== me || !kinds || assisting) {
+      a.dir.copy(delta)
+      swing.heading = Math.atan2(delta.x, delta.z)
+    }
+    return true
+  }
   function step(a, v, dt, boost = false, vertical = 0) {
     const cast = a === me ? casting : null
     if (a.rooted) a.dash = 0
@@ -1968,17 +2032,27 @@ export function battle({
     // A tap buys a short impulse. Holding either control uses one reservoir.
     if (a.depleted && a.en >= 12 && !boost && vertical <= 0) a.depleted = false
     const active = a.en > 0 && !a.depleted
-    const sprint = a.dash > 0 || (boost && active)
+    // A swing pays no horizontal boost cost, even with an empty reservoir.
+    // Flight still draws from the reservoir and manual cancels still use dash().
+    const lunge = lungeActive(a)
+    if (a.striking && a.swing?.closing) {
+      const target = a === me ? bot : me
+      const distance = Math.hypot(a.p.x - target.p.x, a.p.z - target.p.z)
+      if (!lunge || distance <= a.swing.reach + boostSpeed(a) * a.swing.hits[0]) playSwing(a)
+    }
+    const sprint = lunge || a.dash > 0 || (boost && active)
     if (sprint && !a.powered) a.action.dashStart = true
     a.powered = sprint
     a.lift = vertical > 0 && active
-    if (sprint && a.striking > 0 && a === me) {
-      if (!kinds || assisting) a.dir.subVectors(bot.p, me.p).setY(0).normalize()
-      else a.dir.copy(forward)
-    } else if (sprint && v.lengthSq() > 0.01) a.dir.copy(v).normalize()
-    else if (sprint && a.dash <= 0) a.dir.copy(forward)
+    if (sprint && !lunge) {
+      if (a.striking > 0 && a === me) {
+        if (!kinds || assisting) a.dir.subVectors(bot.p, me.p).setY(0).normalize()
+        else a.dir.copy(forward)
+      } else if (v.lengthSq() > 0.01) a.dir.copy(v).normalize()
+      else if (a.dash <= 0) a.dir.copy(forward)
+    }
     const burn =
-      (sprint && a.dash <= 0 && !a.mods.free ? a.u.card?.burn || 24 : 0) +
+      (sprint && !lunge && a.dash <= 0 && !a.mods.free ? a.u.card?.burn || 24 : 0) +
       (a.lift && !a.mods.freeLift ? 18 : 0)
     if (burn > 0 && !a.surge) {
       a.en = Math.max(0, a.en - burn * dt)
@@ -1989,14 +2063,14 @@ export function battle({
       }
     }
     const move = sprint ? a.dir : v
-    const desired = move
-      .clone()
-      .multiplyScalar(
-        a.u.speed *
-          a.mods.speed *
-          (sprint ? a.mods.boost * (a.u.thrust || 1) * (a.dash > 0 ? 2.95 : 2.36) : 1),
-      )
+    const speed = sprint ? boostSpeed(a) * (a.dash > 0 ? 1.25 : 1) : a.u.speed * a.mods.speed
+    const desired = move.clone().multiplyScalar(speed)
     a.speed.lerp(desired, 1 - Math.exp(-dt * (sprint ? 32 : 24) * (a.u.response || 1)))
+    if (lunge) {
+      const travel = Math.min(a.swing.lunge, a.speed.length() * dt)
+      if (dt > 0) a.speed.setLength(travel / dt)
+      a.swing.lunge -= travel
+    }
     if (cast) a.speed.copy(cast.direction).multiplyScalar(cast.stride(dt) / Math.max(dt, 0.00001))
     const pull = a.statuses.get('pull')?.source,
       blink = a.statuses.get('blink')
@@ -2050,7 +2124,7 @@ export function battle({
     if (a.ground) {
       a.p.y = floor
       a.vy = 0
-      if (a.charge <= 0 && !burn)
+      if (a.charge <= 0 && !burn && !lunge)
         a.en = Math.min(a.cap, a.en + (a.u.card?.recovery || 32) * dt * a.mods.charge)
     }
     tickRack(a, dt)
@@ -2091,7 +2165,7 @@ export function battle({
       return
     }
     const input = a.action
-    if (a.striking && a.swing) {
+    if (a.striking && a.swing && !a.swing.closing) {
       input.pose = { key: a.swing.key, phase: 1 - a.striking / a.swing.duration, blade: true }
     } else if (a.recoil && !input.pose) {
       const r = a.recoil,
@@ -2513,21 +2587,9 @@ export function battle({
     ) {
       me.queuedMelee = null
       const swing = startSwing(me, bot, slot)
-      if (
-        (!kinds || assisting || dir.dot(forward) > 0.985) &&
-        len > swing.reach &&
-        len < swing.charge + swing.reach
-      ) {
-        if (!me.powered) dash(me, dir)
-        if (me.en > 0 && !me.depleted) {
-          me.dash = Math.max(me.dash, 0.24 + 0.1 * (1 - contact))
-          me.dir.copy(dir)
-        }
-      }
       spend(me.rack[slot], me.mods.rate, swing.lock)
       me.strikePower = [me.u.melee, me.u.damage, me.u.aux][slot]
       me.windup = null
-      if (!sample(me.model.asset?.fx.sound(swing.key || 'atk01_stay01'), 0.15)) beep(660, 0.14, 117)
     }
     if (rangeMode) {
       step(me, v, dt, !casting && boost, casting ? 0 : vertical)
@@ -2795,6 +2857,10 @@ export function battle({
     }
     shots = shots.filter((s) => s.life > 0)
   }
+  // Share the shoulder offset with targeting so a closer view keeps the reticle aligned.
+  function cameraBack(narrow, near) {
+    return 1.9 * zoom + (me.model.asset ? -1.95 : 0) + (narrow ? 10.64 : 8.22) + near * 0.75
+  }
   function seek(dt) {
     const from = center(me)
     const maxDistance = (me.u.lockRange || 38) * me.mods.range
@@ -2810,7 +2876,7 @@ export function battle({
         near = clamp((10 - flat) / 7, 0, 1)
       const narrow = camera.aspect < 1,
         arm = boom.fraction
-      const back = (1.9 * zoom - 0.72 + (narrow ? 10.64 : 8.22) + near * 0.75) * arm
+      const back = cameraBack(narrow, near) * arm
       const side = ((narrow ? 0.75 : 1.23 + 0.55 * zoom) + near * 0.43) * arm
       const h = T.MathUtils.lerp(2.1 * me.size, 5.24 - (1 - me.size) * 3.9 + zoom * 0.78 + near * 2.83, arm)
       const fwd = V(Math.sin(yaw), 0, -Math.cos(yaw))
@@ -2904,7 +2970,7 @@ export function battle({
     const drop = me.model.asset && !freeAim ? clamp(me.p.y - bot.p.y, 0, 14) : 0
     let narrow = camera.aspect < 1,
       near = clamp((10 - d.length()) / 7, 0, 1),
-      back = 1.9 * zoom + (me.model.asset ? -0.72 : 0) + (narrow ? 10.64 : 8.22) + near * 0.75,
+      back = cameraBack(narrow, near),
       side = (me.model.asset && !narrow ? -0.85 + zoom * 0.55 : 0) + (narrow ? 0.75 : 2.08) + near * 0.43
     if (assisting && !casting) {
       const adjust = (error) => turnAssist(error, dt)
@@ -3039,6 +3105,7 @@ export function battle({
     ui.hp.textContent = me.u.name + '　' + me.hp + ' / ' + me.u.hp
     ui.health.style.width = (me.hp / me.u.hp) * 100 + '%'
     const ratio = me.en / me.cap
+    const rushing = me.powered && me.striking && me.swing?.lunge > 0 && !me.lift
     gauge.querySelector('i').style.width = ratio * 100 + '%'
     gauge.dataset.state = me.depleted
       ? 'empty'
@@ -3048,7 +3115,7 @@ export function battle({
           ? 'burn'
           : 'ready'
     gauge.querySelector('b').textContent =
-      (me.depleted ? '耗尽  ' : me.lift ? '上升  ' : me.powered ? '推进中  ' : '') +
+      (rushing ? '近战冲刺  ' : me.depleted ? '耗尽  ' : me.lift ? '上升  ' : me.powered ? '推进中  ' : '') +
       Math.floor(me.en) +
       ' / ' +
       me.cap
@@ -3065,7 +3132,7 @@ export function battle({
     ui.energy.textContent = '推进　' + Math.floor(me.en) + ' / ' + me.cap
     const altitude = Math.max(0, me.p.y - groundAt(me.p.x, me.p.z))
     $('#flight').textContent =
-      (me.depleted
+      (rushing ? '近战冲刺' : me.depleted
         ? me.en >= 12
           ? '松开重启'
           : '恢复'

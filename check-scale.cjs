@@ -4,9 +4,8 @@ const assert = require('node:assert/strict')
 ;(async () => {
   const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
   try {
-    const tab = await browser.newPage({ viewport: { width: 960, height: 540 }, hasTouch: true })
-    const mode = 'fifth',
-      errors = []
+    const tab = await browser.newPage({ viewport: { width: 900, height: 430 }, hasTouch: true })
+    const errors = []
     tab.on('pageerror', (e) => errors.push(e.message))
     require('fs').mkdirSync('test-visual', { recursive: true })
     await tab.addInitScript(() => {
@@ -23,31 +22,33 @@ const assert = require('node:assert/strict')
         for (let i = 0; i < n; i++) pending.splice(0).forEach((fn) => fn((window.now += 1000 / 60)))
         return { ...document.querySelector('#field').dataset }
       }, count)
-    const shot = async (n) => tab.screenshot({ path: 'test-visual/local-scale-' + mode + '-' + n + '.png' })
+    const shot = async (n) => tab.screenshot({ path: 'test-visual/local-scale-' + n + '.png' })
     const click = (sel) => tab.locator(sel).evaluate((el) => el.click())
     const pauseExit = async () => {
       await click('#pause')
       await click('#panel button:last-child')
     }
     await tick(2)
-    for (const i of [2, 11, 16, 3, 4, 14]) {
+    assert.equal(await tab.locator('#stageSelect option').count(), 19)
+    for (let i = 0; i < 19; i++) {
+      await click('#go')
       await tab.selectOption('#stageSelect', String(i))
       await tab.waitForFunction(() => !document.querySelector('#go').disabled, null, { polling: 60 })
-      await click('#go')
+      assert.equal(await tab.inputValue('#stageSelect'), String(i))
+      await click('#stageGo')
       const state = await tick(3)
       console.log(i, state.distance, state.size, state.enemySize)
-      if (mode === 'fifth') {
-        assert.equal(state.terrainScale, '5')
-        assert.ok(+state.size > 0.5 && +state.size < 0.53)
-        if (i === 11) assert.ok(+state.enemySize > +state.size)
-      }
+      assert.equal(state.map, String(i))
+      assert.equal(state.terrainScale, '2.5')
+      assert.ok(+state.size > 0.5 && +state.size < 0.53)
+      assert.ok(+state.distance > 12 && +state.distance < 20)
       await shot(i)
       if (i === 2) {
         await tab.setViewportSize({ width: 390, height: 844 })
         await tab.waitForTimeout(120)
         await tick(3)
         await shot('portrait')
-        await tab.setViewportSize({ width: 960, height: 540 })
+        await tab.setViewportSize({ width: 900, height: 430 })
         await tab.waitForTimeout(120)
         await tab.keyboard.down('w')
         await tab.keyboard.down('Shift')

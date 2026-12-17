@@ -20,7 +20,7 @@ const { pathToFileURL } = require('node:url')
               .readFileSync(file.path, 'utf8')
               .replace(
                 '  return state\n}',
-                '  window.fixture={me,bot,camera,blocks,scene,refresh,hurt,follow,reset,clearFx,aim(v){yaw=v;pitch=0}};return state\n}',
+                '  window.fixture={me,bot,keys,camera,blocks,scene,refresh,hurt,follow,reset,clearFx,aim(v){yaw=v;pitch=0}};return state\n}',
               ),
           }))
         },
@@ -93,6 +93,9 @@ const { pathToFileURL } = require('node:url')
         return {
           ...document.querySelector('#field').dataset,
           hp: me.hp,
+          fuel: me.en,
+          speed: me.speed.length(),
+          closing: !!me.swing?.closing && !!me.striking,
           enemyHP: bot.hp,
           locked: !document.querySelector('#target').hidden,
           eye: camera.position.toArray(),
@@ -180,6 +183,64 @@ const { pathToFileURL } = require('node:url')
       await clip(14)
     }
     await select(1)
+    if (!record) {
+      const prepare = async (fuel, distance = 8) => {
+        await place(distance)
+        return p.evaluate((fuel) => {
+          const { me } = fixture
+          me.en = fuel
+          me.depleted = fuel === 0
+          me.charge = 1 // isolate spending from passive recovery
+          return me.model.rawHeight
+        }, fuel)
+      }
+      const raw = await prepare(37)
+      // Hold boost without its initial tap impulse and compare from rest.
+      await p.evaluate(() => fixture.keys.add('ShiftLeft'))
+      const normal = await frame(6)
+      await p.evaluate(() => fixture.keys.delete('ShiftLeft'))
+      assert.ok(normal.fuel < 37)
+      for (const fuel of [37, 0]) {
+        await prepare(fuel)
+        await press('1')
+        await press('j')
+        const rush = await frame(6)
+        console.log('lunge', { raw, boost: normal.speed, speed: rush.speed, energy: rush.fuel })
+        assert.ok(rush.closing && rush.speed > 0 && Math.abs(rush.speed - normal.speed) < 0.001)
+        assert.equal(rush.fuel, fuel)
+        if (!fuel) await capture('empty-lunge')
+        const hit = await frame(16)
+        assert.ok(hit.enemyHP < rush.enemyHP && +hit.enemyStun > 0)
+        assert.equal(hit.fuel, fuel)
+        if (!fuel) await capture('empty-hit')
+      }
+      await prepare(37)
+      await wall()
+      await press('k')
+      assert.equal((await frame(6)).speed, 0)
+      await prepare(37, 14)
+      await press('k')
+      assert.equal((await frame(6)).speed, 0)
+      await press('f')
+      await prepare(37, -6)
+      await press('k')
+      const behindPilot = await frame(6)
+      assert.equal(behindPilot.tracking, 'free')
+      assert.equal(behindPilot.speed, 0)
+      await prepare(37)
+      await press('1')
+      await press('j')
+      const manual = await frame(5)
+      assert.ok(manual.closing && manual.speed > 0)
+      assert.equal(manual.fuel, 37)
+      await press('2')
+      assert.ok(!(await frame(2)).closing)
+      await press('f')
+      await prepare(37)
+      await press('Shift')
+      assert.equal((await frame(1)).fuel, 29)
+      await select(1)
+    }
     const orig = await place(14)
     assert.ok(await p.isVisible('#spReady'))
     const icon = await p.locator('#skillKeys button:first-child').boundingBox()
