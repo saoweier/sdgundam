@@ -3,30 +3,17 @@ const T = require('three')
 const mod = {}
 new Function('module', require('esbuild').buildSync({
   stdin: {
-    contents: "export {openPack, model, animation} from './pack.js'; export {readCatalog} from './catalog.js'; export {compatible} from './roster.js'",
+    contents: "export {openPack, model, animation, idleBones} from './pack.js'; export {readCatalog} from './catalog.js'; export {compatible} from './roster.js'",
     resolveDir: process.cwd(),
   },
   platform: 'node', bundle: true, write: false, format: 'cjs',
 }).outputFiles[0].text)(mod)
-const { openPack, model, animation, readCatalog, compatible } = mod.exports
+const { openPack, model, animation, idleBones, readCatalog, compatible } = mod.exports
 const round = x => +x.toFixed(2)
 async function measure(pack, card) {
   const { geometry, refs, nodes } = model(await pack.read('mdrs\\' + card.code + '.mod'))
   const { tracks } = animation(await pack.read(refs.get('wait_01')), nodes)
-  const bones = nodes.map(n => n.rest)
-  for (const { id, channels } of tracks) {
-    const b = bones[id]
-    if (channels[0]) b.scale.fromArray(channels[0].data)
-    if (channels[1]) b.quaternion.fromArray(channels[1].data).normalize()
-    if (channels[2]) b.position.fromArray(channels[2].data)
-  }
-  for (const [i, { parent, name }] of nodes.entries()) {
-    const b = bones[i]
-    if (/^(r03_bs[12]|l03_bs|bsr|bsl|bs|bs01)$/.test(name) ||
-      (parent === 0 && /^funnel\d+$/.test(name) && b.position.lengthSq() < 0.01)) b.scale.setScalar(1e-6)
-    b.updateMatrix()
-    if (parent >= 0) b.matrix.premultiply(bones[parent].matrix)
-  }
+  const bones = idleBones(nodes, tracks)
   const { position, skinIndex } = geometry.attributes
   const p = new T.Vector3(), xs = [], ys = [], core = [], heads = []
   for (let i = 0; i < position.count; i++) {

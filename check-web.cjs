@@ -81,10 +81,13 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),ass
    assert.equal(await p.inputValue('#stageSelect'),i)
  }
  console.log('late maps',parts.size)
- const before=parts.size
- await p.tap('#roomOpen');await p.waitForSelector('#album img[src]')
+ const before=new Set(parts)
+ await p.tap('#roomOpen');await p.waitForFunction(()=>document.querySelectorAll('#album canvas[data-model]').length===4)
+ const shown=await p.locator('#album button').evaluateAll(a=>a.map(b=>b.dataset.unit))
+ const {deps,urls}=JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(path.join(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/dist','hangar.bin'))))
+ const allowed=new Set(shown.flatMap(id=>deps[id].map(i=>'parts/'+urls[i])))
  await p.evaluate(()=>document.querySelector('#collection').close())
- assert.equal(parts.size,before)
+ for(const file of parts)assert.ok(before.has(file)||allowed.has(file),'unexpected room download '+file)
  await p.tap('#import');await p.fill('#filter','mina1');await p.tap('#install');await p.locator('#library').waitFor({state:'hidden',timeout:10000})
  console.log('switched',await p.getAttribute('#hangar','data-unit'),errors)
  assert.equal(await p.getAttribute('#hangar','data-unit'),'MINA1')

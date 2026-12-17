@@ -52,7 +52,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
     await p.selectOption('#poolScope', 'all')
     for (const term of ['清弹', '制导', '隐身', '定身', '热能鞭']) {
       await p.fill('#findUnit', term)
-      await p.waitForSelector('#album img')
+      await p.waitForSelector('#album canvas')
       assert.doesNotMatch(await p.innerText('#album'), /没有匹配/)
     }
     await p.evaluate(() => document.querySelector('#collection').close())

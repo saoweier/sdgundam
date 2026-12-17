@@ -1072,6 +1072,8 @@ $('#pack').onchange = async (e) => {
     room = collection(pack, presets, {
       apply: assemble,
       preview: workshopModel,
+      renderer,
+      restore: () => renderer.render(hangar, camera),
       refit,
       portrait: renderPortrait,
       beep,

@@ -166,8 +166,8 @@
  </div>
  <div class="depot">
   <div class="roomSearch"><select id="poolScope" aria-label="机库范围"><option value="owned">已拥有</option><option value="all">全机试驾</option></select><input type="search" id="findUnit" placeholder="机体 / 武器 / 效果" aria-label="搜索机体" autocomplete="off"><select id="rankFilter" aria-label="等级"><option value="">全等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select><select id="unitOrder" aria-label="排序"><option value="new">最近</option><option value="star">★ 优先</option><option value="rank">等级</option><option value="use">出击</option><option value="slim">窄到宽</option><option value="wide">宽到窄</option></select></div>
-  <div id="album"></div>
-  <div class="fleetPages"><small id="roomNote" role="status"></small><button id="prevFleet" aria-label="上一页">‹</button><span id="fleetPage"></span><button id="nextFleet" aria-label="下一页">›</button></div>
+  <div id="album" aria-label="等比例机位，横向拖动旋转"></div>
+  <div class="fleetPages"><small id="roomNote" role="status"></small><span class="bayGuide">拖动同步旋转</span><button id="bayZoom" aria-pressed="false">放大对比</button><button id="prevFleet" aria-label="上一页">‹</button><span id="fleetPage"></span><button id="nextFleet" aria-label="下一页">›</button></div>
  </div>
 </div>
 </section>

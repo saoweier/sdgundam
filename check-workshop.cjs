@@ -51,7 +51,7 @@ const { chromium } = require('playwright'),
     assert.equal(await p.textContent('#tickets'), '9')
     await p.selectOption('#poolScope', 'all')
     assert.equal(await p.textContent('#fleetPage'), '1 / 79')
-    await p.waitForSelector('#album img[src]')
+    await p.waitForFunction(() => document.querySelectorAll('#album canvas[data-model]').length === 6)
     await p.waitForSelector('#pilotModel:visible')
     assert.match(await p.innerText('#pilotBody'), /判定宽 1\.21/)
     for (const order of ['slim', 'wide']) {
@@ -62,7 +62,7 @@ const { chromium } = require('playwright'),
       assert.ok(widths.every((w, i) => !i || (order === 'slim' ? w >= widths[i-1] : w <= widths[i-1])))
     }
     await p.selectOption('#unitOrder', 'new')
-    await p.waitForSelector('#album img[src]')
+    await p.waitForFunction(() => document.querySelectorAll('#album canvas[data-model]').length === 6)
     await shot('fleet')
     await inspect('#collection')
     await p.tap('#editFit')

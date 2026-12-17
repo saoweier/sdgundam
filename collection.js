@@ -1,10 +1,11 @@
+import { displayBays } from './bays.js'
 import { bodyFor, bodyLabel } from './body.js'
 import { searchable } from './weapon-effects.js'
 import { workshop, fitted, kitOK, standard, kitLabel } from './workshop.js'
 import { grade, rating } from './reference.js'
 const $ = (s) => document.querySelector(s)
 const key = 'orbitRush.collection.v1'
-export function collection(pack, starter, { apply, portrait, beep, home, preview, refit }) {
+export function collection(pack, starter, { apply, portrait, beep, home, preview, refit, renderer, restore }) {
   const dialog = $('#collection')
   const pool = Array.from(new Set(pack.pilots.filter((id) => pack.catalog?.has(id))))
   if (!starter.every((n) => pool.includes(n))) return null
@@ -33,6 +34,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     Object.entries(saved.kits || {}).filter(([id, v]) => valid.has(id) && kitOK(v)),
   )
   const kit = (id) => (Object.hasOwn(kits, id) ? kits[id] : standard)
+  const bays = displayBays(pack, renderer, restore, kit, $('#album'))
   let focusId = team[selected],
     page = 0,
     afterClose = null,
@@ -98,18 +100,23 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     },
     { root: dialog },
   )
-  function tile(id) {
+  function tile(id, bay = false) {
     const g = card(id),
       el = document.createElement('button')
     el.type = 'button'
     el.className = 'unitTile'
     el.dataset.unit = id
     el.dataset.rank = g.rank
-    el.innerHTML = '<img alt=""><strong></strong><b></b><small></small><em></em>'
-    const img = el.querySelector('img')
-    img.dataset.unit = id
-    if (art.has(id)) img.src = art.get(id)
-    else watch.observe(img)
+    el.innerHTML = (bay
+      ? '<div class="bayStage"><canvas aria-hidden="true"></canvas><span>装配中</span></div>'
+      : '<img alt="">') + '<strong></strong><b></b><small></small><em></em>'
+    if (bay) el.setAttribute('aria-busy', 'true')
+    else {
+      const img = el.querySelector('img')
+      img.dataset.unit = id
+      if (art.has(id)) img.src = art.get(id)
+      else watch.observe(img)
+    }
     el.querySelector('strong').textContent = grade(g)
     el.querySelector('b').textContent = g.title || id
     el.querySelector('small').textContent = (stars.has(id) ? '★ ' : '') + id.toUpperCase()
@@ -139,7 +146,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     beep()
     render(false)
   }
-  // Only the focused bay needs a 3D model. Keep the thumbnail while loading
+  // The left preview has independent framing. Keep the thumbnail while loading
   // and never allow an older request to overwrite a new selection.
   const turntable = $('#pilotModel')
   let focusRig, focusKey, request = 0, timer, angle, drag
@@ -213,6 +220,13 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
       id === team[selected] ? (afterClose ? '返回大厅' : '返回机库') : owned.has(id) ? '设为出击' : '试驾出击'
     $('#roomNote').textContent = volatile ? '进度仅本次有效' : '出击 · ' + team[selected].toUpperCase()
   }
+  function compare(large) {
+    dialog.classList.toggle('comparing', large)
+    $('#bayZoom').setAttribute('aria-pressed', large)
+    $('#bayZoom').textContent = large ? '返回房间' : '放大对比'
+    dialog.scrollTop = 0
+  }
+  $('#bayZoom').onclick = () => compare(!dialog.classList.contains('comparing'))
   function album() {
     watch.disconnect()
     queue.clear()
@@ -241,19 +255,27 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     const items = list.slice(6 * page, 6 * page + 6)
     const el = $('#album')
     el.replaceChildren(...items.map((id) => {
-      const button = tile(id)
+      const button = tile(id, true)
       const width = document.createElement('span')
       width.className = 'bayWidth'
       width.textContent = '↔ ' + bodyFor(card(id)).width.toFixed(2)
       width.title = '受击判定宽度（米）'
-      button.append(width)
+      const height = document.createElement('span')
+      height.className = 'bayHeight'
+      height.textContent = '主高 ' + bodyFor(card(id)).height.toFixed(2) + ' m'
+      button.append(width, height)
       return button
     }))
     if (!items.length) el.textContent = '没有匹配的机体'
-    else while (el.children.length < 6) el.append(document.createElement('i'))
+    else while (el.children.length < 6) {
+      const empty = document.createElement('i')
+      empty.innerHTML = '<div class="bayStage"><canvas aria-hidden="true"></canvas></div><b>空位</b>'
+      el.append(empty)
+    }
     $('#fleetPage').textContent = (pages ? page + 1 : 0) + ' / ' + pages
     $('#prevFleet').disabled = page === 0
     $('#nextFleet').disabled = page + 1 >= pages
+    bays.show()
     pilot()
   }
   $('#prevFleet').onclick = () => {
@@ -456,7 +478,10 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
   )
   function render(draw) {
     const store = draw === 'shop'
-    if (draw) releasePreview()
+    if (draw) {
+      bays.clear()
+      releasePreview()
+    }
     drawing = draw
     if (!store) confirming = false
     watch.disconnect()
@@ -548,6 +573,8 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     if (loading) e.preventDefault()
   }
   dialog.onclose = () => {
+    compare(false)
+    bays.clear()
     releasePreview()
     queue.clear()
     watch.disconnect()
@@ -607,6 +634,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
       return n
     },
     dispose() {
+      bays.dispose()
       releasePreview()
       alive = false
       queue.clear()

@@ -344,7 +344,27 @@ export async function texture(b) {
     URL.revokeObjectURL(url)
   }
 }
-export async function loadUnit(pack, id, progress, override) {
+// Apply the same idle transforms in the size audit and the six display bays.
+// These are private nodes from a fresh MOD, never a live combat skeleton.
+export function idleBones(nodes, tracks) {
+  const bones = nodes.map(n => n.rest)
+  for (const { id, channels } of tracks) {
+    const b = bones[id]
+    if (channels[0]) b.scale.fromArray(channels[0].data)
+    if (channels[1]) b.quaternion.fromArray(channels[1].data).normalize()
+    if (channels[2]) b.position.fromArray(channels[2].data)
+  }
+  for (const [i, { parent, name }] of nodes.entries()) {
+    const b = bones[i]
+    if (/^(r03_bs[12]|l03_bs|bsr|bsl|bs|bs01)$/.test(name) ||
+      (parent === 0 && /^funnel\d+$/.test(name) && b.position.lengthSq() < 0.01)) b.scale.setScalar(1e-6)
+    b.updateMatrix()
+    if (parent >= 0) b.matrix.premultiply(bones[parent].matrix)
+  }
+  return bones
+}
+
+export async function loadUnit(pack, id, progress, override, idleOnly = false) {
   const { geometry, materials, nodes, refs, events } = model(await pack.read('mdrs\\' + id + '.mod'))
   const clips = new Map(),
     maps = new Map(),
@@ -370,6 +390,10 @@ export async function loadUnit(pack, id, progress, override) {
           side: T.DoubleSide,
         }),
       )
+    }
+    if (idleOnly) {
+      const { tracks } = animation(await pack.read(refs.get('wait_01')), nodes)
+      return { nodes, geometry, surfaces, dispose, bones: idleBones(nodes, tracks) }
     }
     const list = [...refs]
     let total = 0
