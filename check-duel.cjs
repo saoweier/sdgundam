@@ -93,6 +93,7 @@ const errors = []
     await g.fill('#roomCode', code)
     await g.tap('#joinRoom')
     await h.waitForFunction(() => !document.querySelector('#roomAction').disabled)
+    if (process.argv.includes('--effects')) await h.selectOption('#selfPick', 'xunlei2')
     await g.selectOption('#selfPick', 'fengling1')
     await h.waitForFunction(() => document.querySelector('#rivalSeat h3')?.innerText.includes('风灵'))
     await h.selectOption('[name=mode]', 'duel')
@@ -111,6 +112,22 @@ const errors = []
     await Promise.all(
       [h, g].map((p) => p.waitForFunction(() => document.querySelector('#field').dataset.match === 'peer')),
     )
+    if (process.argv.includes('--effects')) {
+      await h.keyboard.press('i')
+      await g.waitForFunction(() => document.querySelector('#field').dataset.enemyStatus?.includes('隐身'))
+      await h.waitForFunction(() => document.querySelector('#field').dataset.status?.includes('隐身'))
+      await g.waitForFunction(() => document.querySelector('#target').hidden)
+      await cap(g, 'cloak')
+      await g.waitForFunction(() => !document.querySelector('#field').dataset.enemyStatus)
+      await g.waitForFunction(() => document.querySelector('#field').dataset.tracking === 'locked')
+      await g.keyboard.press('i')
+      await h.waitForFunction(() => document.querySelector('#field').dataset.status?.includes('定身'), null, {
+        polling: 30,
+      })
+      console.log('peer cloak, reacquire, stun OK')
+      assert.deepEqual(errors, [])
+      return
+    }
     if (process.argv.includes('--complete')) {
       await h.keyboard.down('f')
       await h.keyboard.down('j')

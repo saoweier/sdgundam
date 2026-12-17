@@ -1,3 +1,4 @@
+import { effectFor } from './weapon-effects.js'
 import { family } from './collision.js'
 // Original HUD silhouettes. Keep the markup independent of names read from the pack.
 const cyan = '#63f5ff',
@@ -88,6 +89,8 @@ const art = {
 export function weaponIcon(g, i, kind) {
   if (i === 3) return 'special'
   const n = g?.name || ''
+  if (family(g) === 'pods') return 'pods'
+  if (g?.power === 1 && effectFor(g)?.self) return effectFor(g).key === 'blink' ? 'dash' : 'enhance'
   if (g?.power === 0)
     return /修理/.test(n) ? 'repair' : /增幅/.test(n) ? 'enhance' : /突进/.test(n) ? 'dash' : 'cloak'
   if (g?.type === 1 || (!g && (kind === 'melee' || (!kind && i === 0)))) {

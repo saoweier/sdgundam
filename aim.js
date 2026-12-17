@@ -3,7 +3,7 @@ export function detectable(unit, radar, distance, reach, obstructed) {
   return (
     unit.hp > 0 &&
     !unit.protected &&
-    (radar || (!unit.stealth && !unit.mods.jam)) &&
+    (radar || unit.marked || (!unit.stealth && !unit.mods.jam)) &&
     distance <= reach &&
     !obstructed()
   )

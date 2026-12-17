@@ -1,3 +1,4 @@
+import { effectFor } from './weapon-effects.js'
 import { timing } from './timing.js'
 import { family } from './collision.js'
 import { blastRadius, trajectory } from './ordnance.js'
@@ -150,7 +151,13 @@ export function tune(card, defaults) {
   const ratio = clip(card.attack / 130, 0.76, 1.3)
   // The float at 118 describes attack tempo, not a damage multiplier.
   const shot = (g, d) =>
-    Math.round(clip(power(g, d) * (g?.type === 1 ? 1 : burst(g)) * ratio, g?.type === 1 ? 1 : 240, 3400))
+    Math.round(
+      clip(
+        power(g, d) * (family(g) === 'melee' ? 1 : burst(g)) * ratio,
+        family(g) === 'melee' ? 1 : 240,
+        3400,
+      ),
+    )
   return {
     ...defaults,
     card,
@@ -257,27 +264,21 @@ export function modifiers(card, hp, sp = 0, lastLife = false) {
 // V5.3 timing is interpreted in 60 Hz animation ticks. One multi-muzzle
 // volley counts as one trigger event. Melee without ammo uses its combo rhythm.
 export function weaponSpec(g, i, asset) {
-  const melee = g ? g.type === 1 : i === 0
+  const melee = g ? family(g) === 'melee' : i === 0
   const cap = clip(g?.rounds || 0, 0, 300)
   const sequence = timing(g, i, asset)
   const delay = sequence[0].interval
+  const effect = i === 3 ? null : effectFor(g)
   const utility =
-    g?.power === 0
-      ? /修理/.test(g.name)
-        ? '修理'
-        : /增幅/.test(g.name)
-          ? '增幅'
-          : /突进/.test(g.name)
-            ? '突进'
-            : '隐身'
-      : null
+    effect?.self && g.power <= 1 ? effect.label : g?.power === 0 && /突进/.test(g.name) ? '突进' : null
   const radius = i === 3 || ['scatter', 'pods'].includes(family(g)) ? 0 : blastRadius(g)
   return {
     radius,
     path: trajectory(g, family(g)),
     shellSpeed: radius ? trajectory(g, family(g)).speed : 0,
     utility,
-    melee,
+    effect,
+    melee: melee && !utility,
     cap,
     delay,
     sequence,
@@ -323,4 +324,27 @@ export function gainSP(unit, amount, taken, destroyed, award = true) {
     100,
     unit.sp + points * (taken ? unit.mods.spGain : 1) + (destroyed ? (taken ? 20 : 12) : 0),
   )
+}
+
+// Optional offline validation against the supplied pack. Only classify the
+// initializer name. Never evaluate the contents of a record.
+export async function readEffects(pack) {
+  const mask = padding(await pack.read('gdrs\\0237.gdt'))
+  const guns = records(await pack.read('gdrs\\0238.gdt'), 1871, mask, (r) => {
+    const tag = text(r, 1771)
+    const seeker = !/Homin|ChainArm|FangInit|GadelazaMissile/i.test(tag)
+      ? 0
+      : Number(tag.match(/Class([1-4])/)?.[1]) || (/Boomerang/.test(tag) ? 5 : /ChainArm/.test(tag) ? 6 : 7)
+    return { effect: u(r, 132), seeker }
+  })
+  const effects = records(await pack.read('gdrs\\0265.gdt'), 1559, mask, (r) => ({
+    name: text(r, 5),
+    frames: u(r, 111),
+    move: signed(r, 115),
+    boost: signed(r, 117),
+    attack: signed(r, 129),
+    defense: signed(r, 131),
+    charge: float(r, 123),
+  }))
+  return { guns, effects }
 }

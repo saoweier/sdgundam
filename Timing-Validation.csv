@@ -30,7 +30,6 @@ pyzaku1,1,2,46937,melee,local,2,0,atk01_stay02,13,133,217,267
 pyzaku1,1,3,46937,melee,local,2,0,atk01_stay03,16,183,267,333
 pyzaku1,1,4,46937,melee,local,2,0,atk01_stay04,22,283,367,417
 pyzaku1,2,1,47177,ranged,local,1.5,40,atk02_stay,35,333,56,667
-pyzaku1,3,1,46931,ranged,local,10,0,atk06_stay,,50,313,833
 byl2,1,1,46768,ranged,local,1.5,30,atk01_stay,17,133,56,500
 byl2,2,1,46769,ranged,local,1.8,20,atk02_stay,25,185,46,333
 wmntd1,1,1,46807,melee,local,1.5,0,atk01_stay01,12,156,267,356
@@ -224,7 +223,6 @@ klx02,3,1,46820,ranged,local,1.6,5,atk03_stay,8,25,58,83
 00rdjr,1,3,46805,melee,local,1.8,0,atk01_stay03,14,167,259,333
 00rdjr,1,4,46805,melee,local,1.8,0,atk01_stay04,16,204,296,352
 00rdjr,2,1,47125,ranged,local,2,10,atk02_stay,18,58,92,167
-00rdjr,3,1,46802,ranged,local,1,10,atk7_stay01,,50,87,167
 xunlei2,1,1,46799,melee,local,1.2,0,atk01_stay04,,352,483,680
 xunlei2,2,1,47123,ranged,local,1.6,30,atk03_stay,15,104,52,500
 xunlei1,1,1,46795,melee,local,1.6,0,atk01_stay01,14,208,292,312
@@ -587,7 +585,7 @@ bbts3,3,1,46543,ranged,local,1.5,0,atk03_stay,15,111,56,333
 6835,1,2,29150,melee,public,1.1,0,atk01_stay02,13,242,394,424
 6835,1,3,29150,melee,public,1.1,0,atk01_stay03,12,212,364,636
 6835,2,1,29151,ranged,public,1.5,40,atk02_stay,25,222,56,667
-6835,3,1,29152,melee,local,1.5,10,atk03_stay,,156,360,667
+6835,3,1,29152,ranged,local,1.5,10,atk03_stay,15,78,89,167
 6582,1,1,28899,melee,public,1.4,0,atk01_stay01,15,238,357,381
 6582,1,2,28899,melee,public,1.4,0,atk01_stay02,11,143,262,405
 6582,2,1,28900,ranged,public,1.6,35,atk02_stay,15,104,52,583
@@ -607,7 +605,7 @@ bbts3,3,1,46543,ranged,local,1.5,0,atk03_stay,15,111,56,333
 6415,1,2,28751,melee,public,1.3,0,atk01_stay02,13,205,333,462
 6415,1,3,28751,melee,public,1.3,0,atk01_stay03,22,428,554,680
 6415,2,1,28752,ranged,local,1.9,20,atk02_stay,15,88,44,333
-6415,3,1,28753,melee,local,1.59,10,atk03_stay,33,168,692,839
+6415,3,1,28753,ranged,local,1.59,10,atk03_stay,,84,134,167
 6317,1,1,28652,melee,public,1.3,0,atk01_stay01,,179,231,308
 6317,1,2,28652,melee,public,1.3,0,atk01_stay02,20,385,513,538
 6317,2,1,28653,ranged,local,1.5,20,atk02_stay,15,111,56,333
@@ -785,13 +783,13 @@ bbts3,3,1,46543,ranged,local,1.5,0,atk03_stay,15,111,56,333
 4079,1,1,45514,melee,public,1.8,0,atk01_stay01,19,238,323,680
 4079,1,2,45514,melee,public,1.8,0,atk01_stay02,20,255,340,680
 4079,2,1,45515,ranged,public,1.7,30,atk02_stay,15,98,49,500
-4079,3,1,45516,melee,local,1.5,10,atk03_stay,,173,373,667
+4079,3,1,45516,ranged,local,1.5,10,atk03_stay,25,89,167,167
 5596,1,1,45511,melee,public,1.8,0,atk01_stay01,12,130,222,259
 5596,1,2,45511,melee,public,1.8,0,atk01_stay02,,130,167,222
 5596,1,3,45511,melee,public,1.8,0,atk01_stay03,17,222,315,370
 5596,1,4,45511,melee,public,1.8,0,atk01_stay04,17,222,315,444
 5596,2,1,45512,ranged,local,1.9,5,atk04_stay,11,44,53,83
-5596,3,1,45513,melee,local,1.5,10,atk02_stay,,173,373,667
+5596,3,1,45513,ranged,local,1.5,10,atk02_stay,25,89,167,167
 5595,1,1,45508,melee,public,1.3,0,atk01_stay01,12,179,308,359
 5595,1,2,45508,melee,public,1.3,0,atk01_stay02,13,205,333,385
 5595,1,3,45508,melee,public,1.3,0,atk01_stay03,11,154,282,538
@@ -856,7 +854,7 @@ bbts3,3,1,46543,ranged,local,1.5,0,atk03_stay,15,111,56,333
 3905,1,2,42896,melee,public,1.4,0,atk01_stay02,9,167,214,238
 3905,1,3,42896,melee,public,1.4,0,atk01_stay03,18,310,429,595
 3905,2,1,42897,ranged,local,1.2,15,atk02_stay,,69,56,250
-3905,3,1,42898,melee,local,1.3,10,atk04_stay,,200,431,769
+3905,3,1,42898,ranged,local,1.3,10,atk04_stay,25,103,167,167
 4796,1,1,42815,melee,public,1.4,0,atk01_stay01,11,143,262,286
 4796,1,2,42815,melee,public,1.4,0,atk01_stay02,9,95,214,238
 4796,1,3,42815,melee,public,1.4,0,atk01_stay03,13,190,310,571
@@ -869,7 +867,7 @@ bbts3,3,1,46543,ranged,local,1.5,0,atk03_stay,15,111,56,333
 4828,1,2,45343,melee,public,1.4,0,atk01_stay02,10,119,238,333
 4828,1,3,45343,melee,public,1.4,0,atk01_stay03,13,190,310,548
 4828,2,1,45344,ranged,local,1.8,20,atk02_stay,15,93,46,333
-4828,3,1,45345,melee,local,1.3,10,atk04_stay,33,205,846,1026
+4828,3,1,45345,ranged,local,1.3,10,atk04_stay,,103,164,167
 4817,1,1,45319,melee,public,1.5,0,atk01_stay01,15,222,333,356
 4817,1,2,45319,melee,public,1.5,0,atk01_stay02,16,244,356,378
 4817,1,3,45319,melee,public,1.5,0,atk01_stay03,15,222,333,356
@@ -1711,7 +1709,7 @@ bbts3,3,1,46543,ranged,local,1.5,0,atk03_stay,15,111,56,333
 5168,1,2,42955,melee,public,1.1,0,atk01_stay02,8,91,242,273
 5168,1,3,42955,melee,public,1.1,0,atk01_stay03,9,121,273,515
 5168,2,1,42956,ranged,local,1.3,5,atk02_stay,,64,51,83
-5168,3,1,42957,melee,local,1.5,10,atk03_stay,,173,400,667
+5168,3,1,42957,ranged,local,1.5,10,atk03_stay,,111,89,167
 5230,1,1,42902,melee,public,1,0,atk01_stay01,12,233,400,533
 5230,1,2,42902,melee,public,1,0,atk01_stay02,13,227,368,680
 5230,2,1,42903,ranged,public,1.4,20,atk02_stay,15,119,60,333
@@ -2122,7 +2120,7 @@ bbts3,3,1,46543,ranged,local,1.5,0,atk03_stay,15,111,56,333
 6752,1,3,29012,melee,public,1.6,0,atk01_stay03,15,208,313,375
 6752,1,4,29012,melee,public,1.6,0,atk01_stay04,14,188,292,458
 6752,2,1,29013,ranged,local,1.4,5,atk02_stay,15,119,60,83
-6752,3,1,29014,melee,local,1.3,10,atk03_stay,17,200,436,769
+6752,3,1,29014,ranged,local,1.3,10,atk03_stay,,103,113,167
 6484,1,1,28926,melee,public,1,0,atk01_stay01,12,233,400,467
 6484,1,2,28926,melee,public,1,0,atk01_stay02,15,333,500,667
 6484,2,1,28927,ranged,public,1.4,20,atk02_stay,15,119,60,333

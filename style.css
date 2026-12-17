@@ -3814,3 +3814,29 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
 }
 #hud #weapons button.canCancel:after {background: #50ffcf}
 #hud #weapons button.canCancel small {color: #78ffcf}
+
+#conditions {
+  position: absolute;
+  right: var(--edge);
+  max-width: 32vw;
+  top: calc(env(safe-area-inset-top) + 84px);
+  display: grid;
+  gap: 3px;
+  justify-items: end;
+  font: 700 clamp(11px, 1.8vh, 14px)/1.55 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+#conditions > div:not(:empty) {
+  color: #81f6ff;
+  background: #031127de;
+  padding: 1px 9px;
+  border-left: 3px solid;
+  white-space: pre-wrap;
+}
+#conditions #theirStatus { color: #ffbf8c; }
+@media (max-height: 510px) {
+  #conditions { top: calc(env(safe-area-inset-top) + 68px); }
+}
+
+#hud:has(#radar:not([hidden])) #conditions { right: calc(var(--edge) + 72px); }

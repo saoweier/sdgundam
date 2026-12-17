@@ -1,3 +1,4 @@
+import { searchable } from './weapon-effects.js'
 import { workshop, fitted, kitOK, standard, kitLabel } from './workshop.js'
 import { grade, rating } from './reference.js'
 const $ = (s) => document.querySelector(s)
@@ -172,7 +173,13 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     const q = $('#findUnit').value.toLowerCase().trim(),
       rank = $('#rankFilter').value
     const list = ($('#poolScope').value === 'all' ? [...pool] : [...owned].reverse()).filter(
-      (id) => (!rank || card(id).rank === rank) && (id + ' ' + card(id).title).toLowerCase().includes(q),
+      (id) =>
+        (!rank || card(id).rank === rank) &&
+        (!q ||
+          [id, card(id).title, searchable(card(id)), searchable(card(card(id).other))]
+            .join(' ')
+            .toLowerCase()
+            .includes(q)),
     )
     const order = $('#unitOrder').value
     if (order === 'star') list.sort((a, b) => Number(stars.has(b)) - Number(stars.has(a)))
@@ -278,7 +285,13 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     const q = $('#shopQuery').value.toLowerCase().trim(),
       rank = $('#shopRank').value
     const list = pool.filter(
-      (id) => (!rank || card(id).rank === rank) && (id + ' ' + card(id).title).toLowerCase().includes(q),
+      (id) =>
+        (!rank || card(id).rank === rank) &&
+        (!q ||
+          [id, card(id).title, searchable(card(id)), searchable(card(card(id).other))]
+            .join(' ')
+            .toLowerCase()
+            .includes(q)),
     )
     const pages = Math.ceil(list.length / 5)
     shopPage = Math.max(0, Math.min(shopPage, pages - 1))

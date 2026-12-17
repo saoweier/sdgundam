@@ -1,3 +1,4 @@
+import { describe } from './weapon-effects.js'
 import { Color, Float32BufferAttribute } from 'three'
 import { tune, skillRequirement } from './catalog.js'
 import { grade } from './reference.js'
@@ -191,7 +192,9 @@ export function workshop({ card, kit, commit, preview, beep }) {
     $('#fitInnate').textContent =
       c.passives.map((s, i) => s.name + ' ' + skillRequirement(s, i)).join('　/　') || '无固有技能'
     $('#fitGear').textContent = c.gear
-      .map((g, i) => (g ? i + 1 + ' ' + g.name : ''))
+      .map((g, i) =>
+        g ? i + 1 + ' ' + g.name + (i < 3 && describe(g) ? '（' + describe(g) + '）' : '') : '',
+      )
       .filter(Boolean)
       .join('　')
     $('#paintTip').textContent = '正在装配预览…'

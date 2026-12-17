@@ -1,3 +1,4 @@
+import { isFang } from './weapon-effects.js'
 import { multiHits } from './collision.js'
 
 const bound = (n, lo, hi) => Math.min(hi, Math.max(lo, n))
@@ -31,7 +32,7 @@ function sequences(g, i, asset, blade) {
 // MOD event 12:1 is the strike/muzzle cue. Later 12:2 and 12:3 are recovery
 // candidates, not verified server cancel frames. Keep estimates bounded on outliers.
 export function timing(g, i, asset) {
-  const blade = g ? g.type === 1 : i === 0
+  const blade = g ? g.type === 1 && !isFang(g) : i === 0
   const factor = bound(Number.isFinite(g?.factor) && g.factor > 0 ? g.factor : 1.5, 0.7, 4)
   const explicit = seconds(g?.intervalFrames)
   return sequences(g, i, asset, blade).map((key) => {

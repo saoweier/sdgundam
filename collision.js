@@ -1,3 +1,4 @@
+import { isFang } from './weapon-effects.js'
 const bounded = (x, low, high) => Math.max(low, Math.min(high, x))
 const field = (x, d) => (Number.isFinite(x) && x > 0 && x <= 600 ? x : d)
 export function footprint(g, kind) {
@@ -92,6 +93,7 @@ export function family(g, fallback = 'beam') {
   const n = g?.name || ''
   if (!g) return fallback
   if (!g.power) return 'utility'
+  if (isFang(g)) return 'pods'
   if (g.type === 1) return 'melee'
   if (/散弹|散彈|霰弹|霰彈|扩散|散射|散布/.test(n)) return 'scatter'
   if (/浮游炮|浮遊炮|浮游机|浮游刃|龙骑兵|龍騎兵/.test(n) && !/盾|防护/.test(n)) return 'pods'

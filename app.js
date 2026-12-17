@@ -1,3 +1,4 @@
+import { effectDetail, searchable } from './weapon-effects.js'
 import { fitted, paint, kitLabel } from './workshop.js'
 import { ultimateSpec, ultNames } from './ultimate.js'
 import { family, footprint, meleeShape, multiHits } from './collision.js'
@@ -525,7 +526,8 @@ $('#details').onclick = () => {
   c.gear.forEach((g, i) => {
     if (!g) add(['近击', '主射', '副射', '必杀'][i], '缺少对应武器记录，使用试玩默认值', weaponIcon(g, i))
     const w = weaponSpec(g, i, mechs[selected].asset)
-    const cls = family(g)
+    const statusText = i < 3 ? effectDetail(g) : ''
+    const cls = w.utility ? 'utility' : family(g)
     const kind = cls === 'cannon' ? 'heavy' : cls === 'solid' ? 'shell' : 'beam'
     const typeLabel = {
       cannon: '光炮',
@@ -546,7 +548,8 @@ $('#details').onclick = () => {
     if (g)
       add(
         (i === 3 ? ultNames[ultimateSpec(g).mode] : i + 1 + ' 号 · ' + typeLabel) + '　' + g.name,
-        '威力 ' +
+        (statusText ? statusText + '　' : '') +
+          '威力 ' +
           g.power +
           '　攻速 ' +
           g.factor.toFixed(2) +
@@ -554,7 +557,7 @@ $('#details').onclick = () => {
           '　距离 ' +
           g.range / 100 +
           ' m' +
-          (i !== 3 && w.path.speed
+          (i !== 3 && !w.utility && w.path.speed
             ? '　' +
               (w.path.arc ? '抛物线' : w.path.guided ? '可追踪' : '直射') +
               ' ' +
@@ -893,7 +896,14 @@ function list() {
   const title = (n) => pack.catalog?.get(n)?.title || ''
   const rank = $('#libRank').value
   const names = (
-    q ? pack.names.filter((n) => n.includes(q) || title(n).toLowerCase().includes(q)) : pack.pilots
+    q
+      ? pack.names.filter(
+          (n) =>
+            n.includes(q) ||
+            title(n).toLowerCase().includes(q) ||
+            searchable(pack.catalog?.get(n)).toLowerCase().includes(q),
+        )
+      : pack.pilots
   ).filter((n) => !rank || pack.catalog?.get(n)?.rank === rank)
   names.sort((a, b) => Number(pack.pilotSet.has(b)) - Number(pack.pilotSet.has(a)))
   const candidates = names.filter((n) => n.startsWith(q)).concat(names.filter((n) => !n.startsWith(q)))
@@ -912,7 +922,7 @@ function list() {
       names.length +
       ' 个模型' +
       (pack.online ? '。选好后点「装配到机库」下载。' : '。选择含待机、移动和射击动作的人形机体。')
-    : '找不到这个代号。'
+    : '没有匹配的机体或武器。'
 }
 function equip(model, i = selected, finalize = true) {
   mechs[selected].root.removeFromParent()

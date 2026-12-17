@@ -82,6 +82,7 @@
   <button id="fullView" aria-label="全屏" title="全屏" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
   <button aria-label="暂停" id="pause"><i data-i="pause"></i></button>
   <div id="bearing" hidden></div><div id="sight" hidden><i></i><span>手动</span></div><div id="target"><div><b></b><div><span></span></div></div><i data-i="aim"></i><small></small></div>
+  <div id="conditions"><div id="myStatus"></div><div id="theirStatus"></div></div>
   <div id="perks" hidden></div><div id="perkAlert" hidden role="status"><strong>技能发动</strong><b></b></div>
 <div id="boostGauge" hidden><strong><svg viewBox="0 0 16 18" aria-hidden="true"><path fill="currentColor" d="M9 0h6L9 7h5L3 18l3-8H1z"/></svg>BOOST</strong><b></b><div><i></i></div></div>
 <div id="speedFX" hidden></div><div id="lockout" hidden></div><div id="radar" hidden><i></i></div><div id="notice" role="status"></div><div id="flash"></div>
@@ -125,7 +126,7 @@
  </select>
  <button id="team" hidden>载入快捷机体　<small>FSZY1　/　FENGLING1　/　KEXI1</small></button>
  <div id="catalog" hidden>
- <div class="libQuery"><select id="libRank" aria-label="机体等级"><option value="">全等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select><input type="search" id="filter" placeholder="输入中文名称或机体代号" aria-label="搜索机体" autocomplete="off" spellcheck="false"></div>
+ <div class="libQuery"><select id="libRank" aria-label="机体等级"><option value="">全等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select><input type="search" id="filter" placeholder="机体、武器名或效果" aria-label="搜索机体" autocomplete="off" spellcheck="false"></div>
  <select id="codes" aria-label="模型代号"></select>
  </div>
  <p id="feedback" role="status">同时选中索引和数据文件。仅在本机读取，关闭页面后需重新选择。</p>
@@ -156,14 +157,14 @@
   <div class="pilotButtons"><button id="editFit">整备</button><button id="saveTeam">设为出击</button></div>
  </div>
  <div class="depot">
-  <div class="roomSearch"><select id="poolScope" aria-label="机库范围"><option value="owned">已拥有</option><option value="all">全机试驾</option></select><input type="search" id="findUnit" placeholder="名称或代号" aria-label="搜索机体" autocomplete="off"><select id="rankFilter" aria-label="等级"><option value="">全等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select><select id="unitOrder" aria-label="排序"><option value="new">最近</option><option value="star">★ 优先</option><option value="rank">等级</option><option value="use">出击</option></select></div>
+  <div class="roomSearch"><select id="poolScope" aria-label="机库范围"><option value="owned">已拥有</option><option value="all">全机试驾</option></select><input type="search" id="findUnit" placeholder="机体 / 武器 / 效果" aria-label="搜索机体" autocomplete="off"><select id="rankFilter" aria-label="等级"><option value="">全等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select><select id="unitOrder" aria-label="排序"><option value="new">最近</option><option value="star">★ 优先</option><option value="rank">等级</option><option value="use">出击</option></select></div>
   <div id="album"></div>
   <div class="fleetPages"><small id="roomNote" role="status"></small><button id="prevFleet" aria-label="上一页">‹</button><span id="fleetPage"></span><button id="nextFleet" aria-label="下一页">›</button></div>
  </div>
 </div>
 </section>
 <section id="storeView" hidden>
-<div class="roomSearch"><b>定向兑换</b><input type="search" id="shopQuery" aria-label="搜索商城" placeholder="名称或代号"><select id="shopRank" aria-label="商城等级"><option value="">全部等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select></div>
+<div class="roomSearch"><b>定向兑换</b><input type="search" id="shopQuery" aria-label="搜索商城" placeholder="机体 / 武器 / 效果"><select id="shopRank" aria-label="商城等级"><option value="">全部等级</option><option>S</option><option>A</option><option>B</option><option>C</option></select></div>
 <div class="storeDisplay"><div id="highlight"></div><div class="offer"><small id="offerCode"></small><h3 id="offerName"></h3><p id="offerInfo"></p><button id="redeem"></button><span id="statusMsg" role="status"></span></div></div>
 <div class="pages"><button id="prevShop">‹　上一页</button><span id="storeCount"></span><button id="nextShop">下一页　›</button></div>
 <div id="offers"></div>

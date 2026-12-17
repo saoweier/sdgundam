@@ -1,3 +1,4 @@
+import { effectFor, applyModifiers, drainRack, canTrack, statusLine, steer } from './weapon-effects.js'
 import { swingTime, aimShot } from './timing.js'
 import { fitSkill } from './workshop.js'
 import { targeting, persistentTargeting, fireTrim, detectable } from './aim.js'
@@ -256,29 +257,28 @@ export function battle({
     say(autoAim ? (touchLock ? '持续锁定' : '自动索敌 · 开') : '自由瞄准', 0.7)
   }
   const boom = chaseCamera(blocks, world.groundAt && groundAt),
-    fade = pilotFade()
+    fade = pilotFade(),
+    rivalFade = pilotFade()
   const spanAngle = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle))
   const labelsFor = () =>
     me.u.card?.gear.map((g, i) =>
-      g?.power === 0
-        ? /修理/.test(g.name)
-          ? '修理'
-          : /增幅/.test(g.name)
-            ? '增幅'
-            : /突进/.test(g.name)
-              ? '突进'
-              : '隐身'
-        : g?.type === 1
-          ? i
-            ? '格斗'
-            : '近击'
-          : /磁轨炮|电磁加农炮/.test(g?.name)
-            ? '磁轨炮'
-            : g?.type === 3
-              ? i === 2
-                ? '重光束'
-                : '光束'
-              : null,
+      family(g) === 'pods'
+        ? '浮游'
+        : g?.power <= 1 && effectFor(g)?.self
+          ? effectFor(g).label.slice(0, 2)
+          : g?.power === 0
+            ? '突进'
+            : g?.type === 1
+              ? i
+                ? '格斗'
+                : '近击'
+              : /磁轨炮|电磁加农炮/.test(g?.name)
+                ? '磁轨炮'
+                : g?.type === 3
+                  ? i === 2
+                    ? '重光束'
+                    : '光束'
+                  : null,
     )
   let labels = labelsFor()
   const formButton = $('#transform'),
@@ -384,6 +384,7 @@ export function battle({
     source.rack = me.rack
     source.slot = weapon
     fade.restore()
+    rivalFade.restore()
     const old = source.model.root
     const { model, unit } = dest
     old.removeFromParent()
@@ -456,6 +457,7 @@ export function battle({
     if (parked.rack) {
       const c = parked.unit.card
       const mods = modifiers(c, (me.hp * c.hp) / me.u.hp, me.sp, me.lastLife)
+      applyModifiers(me, mods)
       tickRack({ rack: parked.rack, mods }, dt)
     }
     if (morph) {
@@ -575,6 +577,7 @@ export function battle({
   }
   function beginMovie(hit) {
     fade.restore()
+    rivalFade.restore()
     me.protected = bot.protected = Infinity
     me.cd = 0.24
     me.windup = null
@@ -816,7 +819,6 @@ export function battle({
       remotePose = d
       mirrorForm(!!d.alt)
       bot.sp = clamp(d.sp, 0, 100)
-      bot.stealth = d.hide ? 0.2 : 0
       if (!bot.down && !movie && d.safe) bot.protected = Math.max(bot.protected, 0.15)
       refresh(bot, true)
     } else if (
@@ -849,9 +851,11 @@ export function battle({
       me.stun = me.lockTime = 0.205
       me.speed.set(0, 0, 0)
       beam(center(bot), center(me), 0x60eaff, 0.28)
-    } else if (d.type === 'repair' && bot.rack[2].utility === '修理') {
-      bot.hp = Math.min(bot.u.hp, bot.hp + Math.round(bot.u.hp * 0.22))
-      refresh(bot)
+    } else if (d.type === 'proc' && Number.isInteger(d.weapon) && !movie) {
+      const gun = [remoteBase.unit.card, opponent?.alt?.unit.card]
+        .flatMap((c) => c?.gear.slice(0, 3) || [])
+        .find((g) => g?.id === d.weapon)
+      if (gun) proc(bot, me, effectFor(gun), true)
     }
   }
   function moveRival(dt) {
@@ -886,7 +890,6 @@ export function battle({
       lift: me.lift,
       sp: me.sp,
       alt,
-      hide: !!me.stealth,
       safe: !!me.protected,
     })
     if (net.host) transmit('clock', { left: remaining })
@@ -906,6 +909,7 @@ export function battle({
     castResult = ''
     pulseHits = 0
     fade.restore()
+    rivalFade.restore()
     boom.reset()
     morph = null
     formCD = 0
@@ -946,6 +950,9 @@ export function battle({
       a.u.hp = Math.round(base.hp * (lastLife && base.card?.passives.some((s) => s.id === 70020) ? 1.18 : 1))
       Object.assign(a, {
         phaseLock: 0,
+        specialWait: 2.6,
+        controlWait: 0,
+        strikePower: 0,
         hp: previous || Math.round(a.u.hp * (lives?.[losses] ?? 1)),
         striking: 0,
         queuedShot: null,
@@ -956,7 +963,7 @@ export function battle({
         down: 0,
         protected: 0,
         stagger: 0,
-        stealth: 0,
+        statuses: new Map(),
         surge: 0,
         windup: null,
         heldFire: false,
@@ -1075,6 +1082,7 @@ export function battle({
       stopCast('exit')
       endMovie()
       fade.restore()
+      rivalFade.restore()
       if (net) net.receive = null
       mirrorForm(false)
       disposed = true
@@ -1391,6 +1399,7 @@ export function battle({
     const old = a.cap || a.u.boost
     a.mods = modifiers(a.u.card, a.u.card ? (a.hp * a.u.card.hp) / a.u.hp : a.hp, a.sp, a.lastLife)
     const chip = fitSkill(a.u, a.mods, a.sp)
+    applyModifiers(a, a.mods)
     a.cap = Math.round(a.u.boost * a.mods.fuel)
     a.en = Math.min(a.cap, a.en + Math.max(0, a.cap - old))
     a.reach = a.u.reach * a.mods.range
@@ -1481,6 +1490,8 @@ export function battle({
       a === me && kinds && !assisting ? Math.atan2(forward.x, forward.z) : Math.atan2(delta.x, delta.z)
     const w = a.rack[slot],
       last = a.swing
+    onUse(a, w)
+    shape.effect = w.effect
     const chain = last && !last.cut && a.strikeSlot === slot && t - last.start <= last.interval + 0.36
     shape.combo = (remoteIndex ?? (chain ? last.combo + 1 : 0)) % w.sequence.length
     Object.assign(shape, swingTime(w, shape.combo, a.mods.rate))
@@ -1524,7 +1535,13 @@ export function battle({
       )
       sample(blade.impact, 0.16)
     }
-    if (dealt) stagger(target, a.rack[a.strikeSlot].stagger, true)
+    if (dealt) {
+      if (!shape.applied && shape.effect && !shape.effect.self) {
+        proc(a, target, shape.effect)
+        shape.applied = true
+      }
+      stagger(target, a.rack[a.strikeSlot].stagger, true)
+    }
     if (a === me) {
       const hud = $('#field').dataset
       hud.meleeSlot = String(a.strikeSlot + 1)
@@ -1533,6 +1550,87 @@ export function battle({
     }
     if (target.down) burst(target)
     shake = shape.nextPart === shape.parts ? 0.09 : 0.035
+  }
+  function refreshEffects(a) {
+    a.lastHP = null
+    refresh(a, true)
+  }
+  function tickEffects(a, dt) {
+    let changed = false
+    for (const [key, e] of a.statuses) {
+      e.left -= dt
+      if (e.left <= 1e-7) {
+        a.statuses.delete(key)
+        changed = true
+      }
+    }
+    if (changed) refreshEffects(a)
+  }
+  // The firing peer reports successful hits. Both sides look up the weapon
+  // locally, including its original form if it transformed during flight.
+  function proc(from, target, e, received = false) {
+    if (!e || (!received && net && from !== me)) return
+    const a = e.self ? from : target
+    if (!a.hp || (!e.self && a.protected)) return
+    // A continuous burst must leave a window for a counterattack.
+    if (e.key === 'stun' && a.controlWait > 0) return
+    if (e.key === 'stun') a.controlWait = 1.05
+    if (from === me) transmit('proc', { weapon: e.weapon })
+    if (e.key === 'empty') {
+      drainRack(a.rack)
+      if (a === me && other) {
+        const parked = alt ? original : other
+        parked.rack ??= createRack(parked.unit.card, parked.model.asset)
+        drainRack(parked.rack)
+      }
+      a.queuedShot = a.queuedMelee = a.windup = null
+      a.heldFire = false
+    } else if (e.key === 'drain') {
+      a.en = a.dash = 0
+      a.depleted = true
+      a.charge = e.time
+      a.lift = a.powered = false
+      a.vy = Math.min(0, a.vy)
+    } else if (e.key === 'root') {
+      a.speed.set(0, 0, 0)
+      a.dash = a.vy = 0
+      a.powered = a.lift = false
+    } else if (e.key === 'repair') {
+      a.hp = Math.min(a.u.hp, a.hp + Math.round(a.u.hp * 0.22))
+    }
+    if (e.stun && !a.statuses.has(e.key)) {
+      a.stun = Math.max(a.stun, e.stun)
+      interrupt(a)
+    }
+    const state = { ...e, left: e.time || 1 }
+    if (e.key === 'pull') state.source = from
+    if (e.key === 'blink')
+      state.axis = from === me ? forward.clone() : me.p.clone().sub(from.p).setY(0).normalize()
+    a.statuses.set(e.key, state)
+    refreshEffects(a)
+    if (e.self) burst(a)
+    else hitFx(center(a), e.key === 'break' ? 0xff4f78 : 0x78deff, 9)
+  }
+  function onUse(a, w) {
+    if (w.effect?.self) proc(a, a, w.effect)
+  }
+  function useUtility(a, move) {
+    const w = a.rack[2]
+    if (!w.utility || a.cd || a.striking || a.windup || a.stun || !ready(w)) return
+    spend(w, a.mods.rate)
+    a.cd = 0.45
+    if (w.effect) onUse(a, w)
+    else if (w.utility === '突进') dash(a, move)
+    if (a === me) say(w.utility + '已启动')
+  }
+  function interrupt(a) {
+    a.queuedMelee = a.queuedShot = a.recoil = a.swing = null
+    a.lockTime = a.stun
+    a.speed.set(0, 0, 0)
+    a.vy = a.striking = a.dash = 0
+    a.windup = null
+    a.powered = a.lift = a.heldFire = false
+    a.action = { x: 0, z: 0, hit: true }
   }
   function stagger(a, points, melee = false) {
     if (!a.hp || a.protected) return
@@ -1545,13 +1643,7 @@ export function battle({
       say(a !== me ? '击倒  ·  解除锁定' : '被击倒  ·  暂时无敌', 1.35)
     } else if (melee || points >= 300) a.stun = Math.max(a.stun, hitStop(a, points, melee))
     else return
-    a.queuedMelee = a.queuedShot = a.recoil = a.swing = null
-    a.lockTime = a.stun
-    a.speed.set(0, 0, 0)
-    a.vy = a.striking = a.dash = 0
-    a.windup = null
-    a.powered = a.lift = a.heldFire = false
-    a.action = { x: 0, z: 0, hit: true }
+    interrupt(a)
     const attacker = a !== me ? me : bot
     if (a.down) {
       attacker.queuedMelee = attacker.queuedShot = null
@@ -1588,7 +1680,7 @@ export function battle({
     fxs.push({ obj, life: 0.44, wave: a.size })
   }
   function jump(a) {
-    if (!a.ground || a.en < 7 || a.depleted) return
+    if (a.rooted || !a.ground || a.en < 7 || a.depleted) return
     a.vy = 16.5
     a.ground = false
     if (!a.mods.freeLift) a.en -= 7
@@ -1596,7 +1688,7 @@ export function battle({
     if (a === me && !sample(a.model.asset?.fx.sound('jump_01'), 0.115)) beep(240, 0.18, 652)
   }
   function dash(a, v) {
-    if (a.powered || a.dash > 0 || a.en < 8 || a.depleted) return
+    if (a.rooted || a.powered || a.dash > 0 || a.en < 8 || a.depleted) return
     a.dir.copy(v).normalize()
     a.dash = 0.15
     a.action.dashStart = true
@@ -1609,7 +1701,8 @@ export function battle({
   }
   function step(a, v, dt, boost = false, vertical = 0) {
     const cast = a === me ? casting : null
-    if (a.stun > 0 || cast) {
+    if (a.rooted) a.dash = 0
+    if (a.rooted || a.stun > 0 || cast) {
       v.set(0, 0, 0)
       boost = false
       vertical = 0
@@ -1652,6 +1745,14 @@ export function battle({
       )
     a.speed.lerp(desired, 1 - Math.exp(-dt * (sprint ? 32 : 24) * (a.u.response || 1)))
     if (cast) a.speed.copy(cast.direction).multiplyScalar(cast.stride(dt) / Math.max(dt, 0.00001))
+    const pull = a.statuses.get('pull')?.source,
+      blink = a.statuses.get('blink')
+    if (pull?.hp && !a.down) {
+      const delta = pull.p.clone().sub(a.p).setY(0)
+      const gap = Math.max(0, delta.length() - 1.35 * (a.size + pull.size))
+      a.speed.copy(delta).setLength(Math.min(50, gap / Math.max(dt, 0.001)))
+    } else if (a.rooted) a.speed.set(0, 0, 0)
+    else if (blink && !a.stun) a.speed.copy(blink.axis).multiplyScalar(42)
     if (a.speed.lengthSq() < 0.001) a.speed.set(0, 0, 0)
     if (a === me)
       for (const enemy of rivals) {
@@ -1701,11 +1802,12 @@ export function battle({
     }
     tickRack(a, dt)
     for (const k of [
-      'stealth',
       'surge',
       'evade',
       'cd',
       'phaseLock',
+      'controlWait',
+      'specialWait',
       'down',
       'dash',
       'charge',
@@ -1778,6 +1880,7 @@ export function battle({
   ) {
     const { profile: baseProfile, points } = a.model.discharge(big, slot, a.rack[slot].sequence[0].key)
     const spec = a.rack[slot]
+    onUse(a, spec)
     const profile = { ...baseProfile, size: a.size, radius: spec.radius }
     if (spec.radius) profile.kind = 'shell'
     const gun = a.u.card?.gear[slot]
@@ -1818,7 +1921,7 @@ export function battle({
     const offsets = clusterOffsets(profile.family)
     const pod = profile.family === 'pods',
       scatter = profile.family === 'scatter'
-    const volley = { counted: false, contacts: 0 }
+    const volley = { counted: false, contacts: 0, affected: new Set() }
     const axis = aim.clone().sub(from).normalize()
     const right = axis
       .clone()
@@ -1836,7 +1939,7 @@ export function battle({
               ? 4.2
               : 11.5
     const speed = spec.path.speed || 45
-    const guided = spec.path.guided && (enemy ? (net ? remoteGuided : !target.mods.jam) : assisting)
+    const guided = spec.path.guided && canTrack(a, target) && (enemy ? !net || remoteGuided : assisting)
     if (!enemy) {
       telemetry.lastTrim = telemetry.trim
       transmit('shot', { slot, aim: aim.toArray(), guided })
@@ -1883,12 +1986,15 @@ export function battle({
         damage: damage / offsets.length,
         attacker: a,
         stagger: spec.stagger,
+        effect: spec.effect,
+        seeker: spec.path.seeker,
         slot,
         speed,
         length,
         big,
         enemy,
         guided,
+        curved: guided,
         arc: spec.path.arc,
         travel: 0,
         limit: gun?.range ? (gun.range / 100) * a.mods.range : a.reach,
@@ -1937,9 +2043,10 @@ export function battle({
         const actual = before - unit.hp
         total += actual
         scale = Math.max(scale, factor)
-        if (actual > 0 && unit.hp > 0 && !s.volley.staggered) {
+        if (actual > 0 && unit.hp > 0 && !s.volley.affected.has(unit)) {
+          s.volley.affected.add(unit)
+          if (s.effect && !s.effect.self) proc(s.attacker, unit, s.effect)
           stagger(unit, s.stagger)
-          s.volley.staggered = true
         }
         if (actual && s.big) shake = Math.max(shake, 0.17 * factor)
         if (actual && radius && !s.enemy) {
@@ -2000,17 +2107,7 @@ export function battle({
         // Sweep the complete step, including frames that cross a whole target.
         const to = Math.min(s.limit, s.travel + (s.first ? Math.min(dt, 0.012) : dt) * s.speed)
         s.first = false
-        if (
-          s.guided &&
-          s.target.hp > 0 &&
-          s.travel > 1.5 &&
-          !s.target.protected &&
-          !s.target.stealth &&
-          !s.target.mods.jam
-        ) {
-          const wanted = center(s.target).sub(s.current).normalize()
-          if (s.dir.dot(wanted) > 0.65) s.dir.lerp(wanted, Math.min(1, dt * 2.2)).normalize()
-        }
+        steer(s, Math.max(0, to - s.travel) / s.speed, center)
         const next = s.current.clone().addScaledVector(s.dir, to - s.travel)
         if (s.arc) {
           const span = Math.min(s.limit, s.aim.distanceTo(s.source))
@@ -2065,7 +2162,7 @@ export function battle({
           .clone()
           .addScaledVector(s.dir, tail)
           .addScaledVector(diff, Math.max(0, 1 - tail / dist))
-        if (s.arc || s.guided)
+        if (s.arc || s.curved)
           base.copy(s.current).addScaledVector(s.dir, -Math.min(s.travel, s.length * alpha))
         const tip = s.current.clone().addScaledVector(diff, Math.max(0, 1 - s.travel / dist))
         s.trails[j].draw(base, tip, camera.position, alpha)
@@ -2086,6 +2183,7 @@ export function battle({
       z = sy + Number(keys.has('KeyW')) - Number(keys.has('KeyS'))
     let right = V(-forward.z, 0, forward.x)
     let v = forward.clone().multiplyScalar(z).addScaledVector(right, x).clampLength(0, 1)
+    if (me.reversed) v.negate()
     let dir = bot.p.clone().sub(me.p)
     dir.y = 0
     let len = dir.length()
@@ -2119,36 +2217,17 @@ export function battle({
         requestCancel(me)
       } else if (!me.striking) dash(me, move)
     }
-    if (bot.protected) {
-      for (const key of ['strike', 'fire', 'aux', 'ult']) actions.delete(key)
-    }
-    const trigger =
-      !bot.protected &&
-      !locked &&
-      (manualFire || keys.has('KeyJ') || actions.has('fire') || pressed.includes('fire'))
-    const bladeSlot = me.rack[weapon].melee
     const utility = me.rack[2].utility
-    if (utility && (actions.has('aux') || (trigger && weapon === 2))) {
+    const fireInput =
+      !locked && (manualFire || keys.has('KeyJ') || actions.has('fire') || pressed.includes('fire'))
+    if (utility && !locked && (actions.has('aux') || (fireInput && weapon === 2))) {
       actions.delete('aux')
-      if (!me.cd && !me.striking && !me.windup && ready(me.rack[2])) {
-        spend(me.rack[2], me.mods.rate)
-        me.cd = 0.45
-        if (utility === '修理') {
-          transmit('repair')
-          me.hp = Math.min(me.u.hp, me.hp + Math.round(me.u.hp * 0.22))
-          refresh(me)
-        }
-        if (utility === '增幅') {
-          me.en = me.cap
-          me.surge = 3
-        }
-        if (utility === '突进') dash(me, v.lengthSq() ? v : forward)
-        if (utility === '隐身') me.stealth = 3
-        burst(me)
-        say(utility + '已启动')
-      }
+      useUtility(me, v.lengthSq() ? v : forward)
     }
-    const quickBlade = actions.has('aux') && me.u.card?.gear[2]?.type === 1
+    if (bot.protected) for (const key of ['strike', 'fire', 'aux', 'ult']) actions.delete(key)
+    const trigger = !bot.protected && fireInput
+    const bladeSlot = me.rack[weapon].melee
+    const quickBlade = actions.has('aux') && me.rack[2].melee
     if (quickBlade) actions.delete('aux')
     if (!me.rack[0].melee) actions.delete('strike')
     if (!kinds?.[2]) actions.delete('aux')
@@ -2207,11 +2286,7 @@ export function battle({
       let ai = dir
         .clone()
         .multiplyScalar(
-          len > (bot.u.card?.gear[1]?.type === 1 ? 3.5 * contact : 15) || wasBlocked
-            ? -0.56
-            : len < 8
-              ? 0.48
-              : 0,
+          len > (bot.rack[1].melee ? 3.5 * contact : 15) || wasBlocked ? -0.56 : len < 8 ? 0.48 : 0,
         )
         .addScaledVector(right, 0.39 * side)
       if (!bot.stun && (wasBlocked || (bot.hp < bot.u.hp * 0.48 && len < 12)) && bot.jumpCD <= 0) {
@@ -2232,6 +2307,15 @@ export function battle({
         dash(bot, right.clone().multiplyScalar(side))
         bot.evade = 3.4
       }
+      if (
+        bot.rack[2].utility &&
+        t > 2.2 &&
+        !bot.protected &&
+        bot.hp > 0 &&
+        (bot.rack[2].utility !== '修理' || bot.hp < bot.u.hp * 0.72)
+      )
+        useUtility(bot, dir.clone().negate())
+      if (bot.reversed) ai.negate()
       if (bot.dash > 0) ai.copy(bot.dir)
       if (bot.stun > 0 || bot.striking > 0) ai.set(0, 0, 0)
       step(me, v, dt, !casting && boost, casting ? 0 : vertical)
@@ -2246,23 +2330,44 @@ export function battle({
       q = center(bot),
       dist = p.distanceTo(q),
       wall = blocked(p, q)
-    const botBlade = bot.u.card?.gear[1]?.type === 1
+    const specialSlot =
+      !net &&
+      !rangeMode &&
+      !bot.specialWait &&
+      bot.model.asset &&
+      [2, 0, 1].find((i) => {
+        const w = bot.rack[i],
+          g = bot.u.card?.gear[i]
+        if (!g || w.utility || !(w.effect || w.path.guided) || !ready(w)) return false
+        if (w.effect?.self && bot.statuses.has(w.effect.key)) return false
+        if (w.melee) return dist < meleeShape(g, bot.size).reach
+        return i !== 1 && dist <= (g.range ? (g.range / 100) * bot.mods.range : bot.reach)
+      })
+    const useSpecial = Number.isInteger(specialSlot)
+    const cpuBlade = useSpecial && bot.rack[specialSlot].melee ? specialSlot : 0
+    const cpuShot = bot.windup?.slot ?? (useSpecial && !bot.rack[specialSlot].melee ? specialSlot : 1)
+    const botGun = bot.rack[cpuShot]
+    const botBlade = botGun.melee
+    const cpuPower = (i) => [bot.u.first, bot.u.damage, Math.round(bot.u.aux * bot.mods.aux)][i]
     if (
       !net &&
       !rangeMode &&
       bot.model.asset &&
-      bot.rack[0].melee &&
+      bot.rack[cpuBlade].melee &&
+      (!me.stealth || canTrack(bot, me)) &&
       !bot.stun &&
       !me.protected &&
-      ready(bot.rack[0]) &&
+      ready(bot.rack[cpuBlade]) &&
       !wall &&
       bot.cd <= 0 &&
       !bot.striking &&
       !bot.windup &&
       dist < 4.8 * contact
     ) {
-      const swing = startSwing(bot, me, 0)
-      spend(bot.rack[0], bot.mods.rate, swing.lock)
+      const swing = startSwing(bot, me, cpuBlade)
+      bot.strikePower = cpuPower(cpuBlade)
+      spend(bot.rack[cpuBlade], bot.mods.rate, swing.lock)
+      if (cpuBlade !== 0) bot.specialWait = 3.6
     }
     strike(me, bot, wall)
     if (!net && !rangeMode) strike(bot, me, wall)
@@ -2358,18 +2463,19 @@ export function battle({
     }
     const botCanFire =
       !net &&
-      !me.stealth &&
-      ready(bot.rack[1]) &&
+      (!me.stealth || canTrack(bot, me)) &&
+      ready(botGun) &&
       !me.protected &&
       !botBlade &&
       !bot.striking &&
-      !bot.rack[1].utility &&
+      !botGun.utility &&
       bot.cd <= 0 &&
       !wall &&
       bot.stun <= 0 &&
       bot.hp > 0 &&
-      dist <= bot.reach
-    const botFires = botCanFire && (!bot.model.asset || aimShot(bot, 1, t))
+      dist <=
+        (cpuShot === 1 ? bot.reach : (bot.u.card?.gear[cpuShot]?.range / 100) * bot.mods.range || bot.reach)
+    const botFires = botCanFire && (!bot.model.asset || aimShot(bot, cpuShot, t))
     if (!net) {
       bot.action.shot = botFires
       bot.heldFire = !me.protected && !botBlade && !bot.stun && !wall && !bot.striking
@@ -2378,9 +2484,11 @@ export function battle({
     animateUnit(bot, me, dt)
     sendPose()
     if (botFires) {
-      spend(bot.rack[1], bot.mods.rate, bot.rack[1].delay, true)
+      spend(botGun, bot.mods.rate, botGun.delay, true)
+      if (cpuShot !== 1) bot.specialWait = 3.6
       if (!bot.model.asset) bot.cd = (bot.i === 2 ? 1.06 : 0.62) / bot.mods.rate
-      if (bot.model.asset) launch(bot, me, bot.u.card ? bot.u.damage : bot.i === 2 ? 175 : 97)
+      if (bot.model.asset)
+        launch(bot, me, bot.u.card ? cpuPower(cpuShot) : bot.i === 2 ? 175 : 97, cpuShot === 2, cpuShot)
       else {
         const source = bot.model.origin()
         let obj = fx(scene, ball, 0xff4219, source)
@@ -2547,7 +2655,8 @@ export function battle({
     pivot.y += 0.54 * me.size
     const arm = boom.move(camera, pivot, dt)
     const opacity = 0.045 + 0.955 * T.MathUtils.smoothstep(arm, 0.13, 0.72)
-    fade.set(me.model.root, opacity)
+    fade.set(me.model.root, opacity * (me.stealth ? 0.36 : 1))
+    rivalFade.set(bot.model.root, bot.stealth ? (canTrack(me, bot) ? 0.48 : 0.065) : 1)
     telemetry.boom = arm.toFixed(3)
     telemetry.opacity = opacity.toFixed(3)
     telemetry.cameraY = (camera.position.y - me.p.y).toFixed(3)
@@ -2612,6 +2721,7 @@ export function battle({
           unit === bot ||
           unit.hp <= 0 ||
           !!unit.protected ||
+          (unit.stealth && !canTrack(me, unit)) ||
           projected.z > 1 ||
           Math.abs(projected.x) > 0.98 ||
           Math.abs(projected.y) > 0.95 ||
@@ -2631,11 +2741,12 @@ export function battle({
     }
     const outside = screen.z > 1 || Math.abs(screen.x) > 1 || Math.abs(screen.y) > 1
     const guide = $('#bearing')
-    guide.hidden = !freeAim || (!!bot.stealth && !me.mods.radar) || !outside || !!bot.protected || respawn > 0
+    guide.hidden =
+      !freeAim || (!!bot.stealth && !canTrack(me, bot)) || !outside || !!bot.protected || respawn > 0
     guide.textContent = spanAngle(angle) > 0 ? '敌机　›' : '‹　敌机'
     guide.style.left = spanAngle(angle) > 0 ? '91%' : '9%'
     ui.target.hidden =
-      !bot.hp || !!bot.protected || (!!bot.stealth && !me.mods.radar) || respawn > 0 || outside
+      !bot.hp || !!bot.protected || (!!bot.stealth && !canTrack(me, bot)) || respawn > 0 || outside
     ui.target.classList.toggle('unlocked', freeAim && !assisting)
     ui.target.style.left = clamp(50 + screen.x * 50, 12, 88) + '%'
     ui.target.style.top = clamp(50 - screen.y * 50, 16, 82) + '%'
@@ -2715,6 +2826,16 @@ export function battle({
     field.dataset.enemyStun = bot.stun.toFixed(3)
     field.dataset.sp = String(me.sp)
     field.dataset.enemySP = String(bot.sp)
+    const mine = statusLine(me),
+      theirs = statusLine(bot)
+    if (mine !== field.dataset.status) {
+      field.dataset.status = mine
+      $('#myStatus').textContent = mine ? '我方  ' + mine : ''
+    }
+    if (theirs !== field.dataset.enemyStatus) {
+      field.dataset.enemyStatus = theirs
+      $('#theirStatus').textContent = theirs ? '敌方  ' + theirs : ''
+    }
     field.dataset.enemyPassives = bot.mods.active.map((s) => s.id).join(',')
     field.dataset.skillEffects = me.litSkills.map((s) => s.effect || 'generic').join(',')
     field.dataset.particles = String(me.model.emitters?.().length || 0)
@@ -2763,7 +2884,7 @@ export function battle({
       (rangeMode ? '0' + (rivals.indexOf(bot) + 1) + ' · ' : '') + bot.u.name + '　' + bot.hp
     ui.bar.style.width = (100 * bot.hp) / bot.u.hp + '%'
     ui.dist.textContent =
-      bot.mods.jam && !me.mods.radar
+      bot.mods.jam && !canTrack(me, bot)
         ? '锁定干扰'
         : bot.stun
           ? '硬直 ' + bot.stun.toFixed(1) + ' s'
@@ -2843,6 +2964,7 @@ export function battle({
           round++
         }
       } else {
+        for (const a of combatants) tickEffects(a, dt)
         attack(dt)
         if (trim && trim.id === null && me.windup === null) trim = null
         updateCast(dt)

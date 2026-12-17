@@ -1,3 +1,4 @@
+import { guidance } from './weapon-effects.js'
 export function blastRadius(g) {
   if (!g?.power) return 0
   const n = g.name || ''
@@ -66,11 +67,12 @@ export function intersect(p, q, b) {
 // Positive speed values are in table units. The arcade simulation assumes
 // 60 ticks/s and 100 map units/m. Zero is a category default, never zero travel.
 export function trajectory(g, category) {
-  if (!g || !g.power || g.type === 1) return { speed: 0, arc: false, guided: false }
+  if (!g || !g.power || (g.type === 1 && !guidance(g))) return { speed: 0, arc: false, guided: false }
   const raw = g.flightHint
   const explicit = raw >= 10 && raw <= 300
-  const arc = /手榴弹|抛射|投掷榴弹|手雷/.test(g.name)
-  const guided = !arc && /追踪|跟踪|诱导|制导|导弹|飞弹/.test(g.name) && category === 'solid'
+  const seeker = guidance(g)
+  const arc = !seeker && /手榴弹|抛射|投掷榴弹|手雷/.test(g.name)
+  const guided = !!seeker
   const fallback =
     category === 'solid'
       ? /机枪|火神炮|机炮|格林炮|加特林/.test(g.name)
@@ -83,5 +85,5 @@ export function trajectory(g, category) {
           : category === 'pods'
             ? 114
             : 175
-  return { speed: explicit ? raw * 0.6 : fallback, arc, guided, explicit }
+  return { speed: explicit ? raw * 0.6 : fallback, arc, guided, seeker, explicit }
 }
