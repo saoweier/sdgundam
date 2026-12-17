@@ -6,7 +6,7 @@ new Function(
   es.buildSync({
     stdin: {
       contents:
-        "export {applyReference} from './reference.js';export {ultimateSpec,ultNames} from './ultimate.js';export {family,footprint} from './collision.js';export {model,openPack,animation} from './pack.js';export {readCatalog,tune,weaponSpec,skillRequirement} from './catalog.js';export {compatible} from './roster.js'",
+        "export {applyReference} from './reference.js';export {ultimateSpec,ultNames} from './ultimate.js';export {family,footprint,weaponDistance} from './collision.js';export {model,openPack,animation} from './pack.js';export {readCatalog,tune,weaponSpec,skillRequirement} from './catalog.js';export {compatible} from './roster.js'",
       resolveDir: process.cwd(),
     },
     bundle: true,
@@ -25,6 +25,7 @@ const {
   skillRequirement,
   compatible,
   family,
+  weaponDistance,
   footprint,
   ultimateSpec,
   ultNames,
@@ -92,6 +93,7 @@ async function run() {
     '段数（试玩）',
     '威力',
     '射程原值',
+    '射程米（近战为追击距离，试玩）',
     '攻速原值推断',
     '弹量',
     '间隔帧',
@@ -117,10 +119,14 @@ async function run() {
     '耐久',
     '攻',
     '防',
-    '移动',
-    '字段543',
-    '字段545',
-    '字段548',
+    '步行原值',
+    '推进速度原值',
+    '近战推进原值（未启用）',
+    '响应原值',
+    '回气原值',
+    '耗气原值',
+    '步行米每秒（试玩）',
+    '持续推进米每秒（试玩）',
     '索敌原值推断',
     '推进槽（试玩）',
     '推进倍率（试玩）',
@@ -199,6 +205,7 @@ async function run() {
         i === 3 ? ult.count : w.melee ? w.sequence.reduce((n, p) => n + p.hits.length, 0) : cls === 'scatter' ? 7 : cls === 'pods' ? 3 : 1,
         g.power,
         g.range,
+        ult ? ult.range : w.utility ? '': weaponDistance(g),
         Number(g.factor.toFixed(4)),
         g.rounds,
         g.intervalFrames,
@@ -225,10 +232,14 @@ async function run() {
       c.hp,
       c.attack,
       c.defense,
+      c.walk,
       c.mobility,
       c.boostStat,
       c.response,
-      c.thrustStat,
+      c.recovery,
+      c.burn,
+      +t.speed.toFixed(2),
+      +(t.speed * t.thrust).toFixed(2),
       c.lockRange,
       t.boost,
       +t.thrust.toFixed(2),
@@ -248,7 +259,7 @@ async function run() {
       .replace(/"/g, '""') +
     '"'
   if (!rows.every((row) => row.length === headings.length)) throw Error('字段不一致')
-  fs.writeFileSync('Unit-Parameters.csv', '\ufeff' + rows.map((row) => row.map(quote).join(',')).join('\r\n'))
+  fs.writeFileSync(process.env.ORBIT_UNIT_CSV || 'Unit-Parameters.csv', '\ufeff' + rows.map((row) => row.map(quote).join(',')).join('\r\n'))
   console.log({
     total: roster.length,
     linked: roster.filter((c) => c.other).length,

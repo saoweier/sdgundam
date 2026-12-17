@@ -259,7 +259,8 @@ export async function loadFX(pack, events, texture, model, card) {
       : !key.startsWith('atk0_') && (/bazooka|missile/.test(layer?.bone) || path === fxid(51))
     const family = solid ? shell : spray ? rapid : big ? heavy : beam
     const muzzle = def(path),
-      trace = def(special?.trace)[0] || def(gun?.trace)[0] || def(family.trace)[0],
+      traceLayers = [special?.trace, gun?.trace, family.trace].map(def).find(l => l.length) || [],
+      trace = traceLayers[0],
       hit = def(special?.hit).length
         ? def(special.hit)
         : def(gun?.hit).length
@@ -269,6 +270,7 @@ export async function loadFX(pack, events, texture, model, card) {
       muzzle,
       layers,
       trace,
+      traceLayers,
       hit,
       path,
       flash: family.spark,
@@ -306,18 +308,31 @@ export async function loadFX(pack, events, texture, model, card) {
     .flatMap((e) => def(e.path))
     .map((l) => l.color)
     .find((c) => c.r + c.g + c.b > 0.35 && Math.min(c.r, c.g, c.b) < 0.7)
-  const melee = {
-    ...profile('atk01_stay01', 0),
-    hit: def(card?.gear[0]?.hit).length ? def(card.gear[0].hit) : def(fxid(33)),
-    impact: sounds.get(soundid(20)),
-    flash: txid(803),
+  const meleeSlots = new Map()
+  function meleeFor(slot = 0) {
+    if (meleeSlots.has(slot)) return meleeSlots.get(slot)
+    const gun = card?.gear[slot]
+    const hit = def(gun?.hit).length ? def(gun.hit) : def(fxid(33))
+    const tint = hit.find(({color: c}) => Math.max(c.r,c.g,c.b) - Math.min(c.r,c.g,c.b) > 0.28)
+    const fx = {
+      ...profile('atk01_stay01', 0),
+      kind: 'melee',
+      hit,
+      color: tint?.color.clone() || new T.Color(0xff428f),
+      impact: sounds.get(soundid(20)),
+      flash: txid(803),
+    }
+    meleeSlots.set(slot, fx)
+    return fx
   }
+  const melee = meleeFor()
   return {
     image,
     events,
     sound,
     profile,
     melee,
+    meleeFor,
     nozzles,
     jetColor,
     def,

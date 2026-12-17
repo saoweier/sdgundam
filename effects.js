@@ -48,7 +48,7 @@ export function flash(parent, profile, position) {
   parent.add(group)
   const size =
     (profile.size ?? 1) *
-    (big ? 1.34 : 1) *
+    (profile.family === 'cannon' ? 1.02 : big ? 1.34 : 1) *
     (group.userData.studio ? 0.72 : profile.rapid ? 1.28 : 1.56) *
     T.MathUtils.clamp((muzzle[0]?.size || 0.4) * 2, 0.7, 1.32)
   const tint = color.clone().lerp(new T.Color(white), 0.08)
@@ -75,7 +75,7 @@ export function flash(parent, profile, position) {
     dispose: () => clean(group),
     draw(age) {
       const t = T.MathUtils.clamp(age / life, 0, 1),
-        a = 1 - t
+        a = (1 - t) ** (profile.family === 'cannon' ? 3 : 1)
       update(accent, 2.9 * size, 2.9 * size, a * 0.7)
       update(spokes, 3.5 * size, 3.5 * size, a * 0.95, t * 2)
       flares.forEach((s, i) => {
@@ -323,6 +323,36 @@ function explosion(parent, { image, radius }, pos, intensity) {
     },
   }
 }
+// A camera almost parallel to a billboard sees only its edge. Keep a
+// capped, world-space core behind the ZFX ribbons at every viewing angle.
+const tube = new T.CylinderGeometry(0.5, 0.5, 1, 20)
+const up = new T.Vector3(0, 1, 0)
+function beamCore(group, tint, width) {
+  const axis = vec()
+  const layers = [
+    [tint, 1.13, 0.2],
+    [tint, 1, 0.65],
+    [tint.clone().lerp(new T.Color(white), 0.33), 0.76, 0.63],
+    [white, 0.53, 0.95],
+  ].map(([color, scale, opacity], i) => {
+    const obj = new T.Mesh(tube, new T.MeshBasicMaterial({...additive, color, blending: T.NormalBlending}))
+    obj.renderOrder = 2 + i * 0.5
+    group.add(obj)
+    return {obj, diameter: width * scale, opacity}
+  })
+  return (a, b, fade) => {
+    const length = axis.subVectors(b, a).length()
+    axis.normalize()
+    for (const {obj, diameter, opacity} of layers) {
+      obj.visible = length > 0.001
+      obj.position.lerpVectors(a, b, 0.5)
+      obj.quaternion.setFromUnitVectors(up, axis)
+      obj.scale.set(diameter, length, diameter)
+      obj.material.opacity = fade * opacity
+    }
+  }
+}
+
 export function bolt(parent, profile, enemy = false) {
   const { image, trace, big, rapid } = profile
   const group = new T.Group()
@@ -343,10 +373,21 @@ export function bolt(parent, profile, enemy = false) {
   const cluster = profile.family === 'scatter' || profile.family === 'pods'
   // Keep the collision volume independent of the colored fringe. A flat
   // saturated spine behind the textured bloom stays visible on white maps.
-  const width = group.userData.studio || cannon ? diameter
+  const broad = cannon && !group.userData.studio
+  const extra = profile.traceLayers?.find(layer => layer.tex !== trace?.tex)
+  const sourceWidth = Math.max(trace?.size || 0, extra?.size || 0)
+  const width = broad ? Math.max(1.32, diameter * 1.22, sourceWidth * 1.16)
+    : group.userData.studio ? diameter
     : Math.max(rapid ? 0.13 : cluster ? 0.18 : 0.29, diameter * (cluster ? 1.12 : 1.34))
   if (!enemy && rapid && profile.family !== 'pods') tint.set(0xff7924)
   if (Math.max(tint.r, tint.g, tint.b) < 0.16) tint.copy(profile.color)
+  if (broad && !enemy && trace?.color && !profile.ultimate) tint.lerp(trace.color, 0.28)
+  if (broad) {
+    // Saturate the fringe so stacked muzzle flashes do not erase the beam.
+    const low = Math.min(tint.r, tint.g, tint.b)
+    if (Math.max(tint.r, tint.g, tint.b) - low > 0.06) tint.addScalar(-low * 0.96)
+  }
+  const volume = broad && beamCore(group, tint, width)
   const strip = image(trace?.tex || 1467)
   const spine = ribbon(group, null, tint, width * (cannon ? 1 : 1.22), 0.88)
   group.children.at(-1).material.blending = T.NormalBlending
@@ -354,7 +395,7 @@ export function bolt(parent, profile, enemy = false) {
   const under = ribbon(group, strip, tint, width * (cannon ? 1.35 : 2.6), 0.9)
   studioMat(group.children.at(-1).material)
   group.children.at(-1).renderOrder = 3
-  const rim = ribbon(group, strip, tint, width * (cannon ? 1.56 : 2.85), 0.86)
+  const rim = ribbon(group, broad && extra ? image(extra.tex) : strip, tint, width * (cannon ? 2.15 : 2.85), 0.86)
   const core = ribbon(group, strip, white, width * 1.16, 1.32)
   const outer = ribbon(group, image(22), tint, width * (cannon ? 3.1 : 7.8), cluster || profile.salvo ? 0.45 : 0.85)
   const light = glow(group, image(22), tint)
@@ -364,16 +405,17 @@ export function bolt(parent, profile, enemy = false) {
     group,
     dispose: () => clean(group),
     draw(a, b, cam, fade = 1) {
+      if (volume) volume(a, b, fade)
       spine(a, b, cam, fade)
       under(a, b, cam, fade)
-      outer(a, b, cam, fade)
-      rim(a, b, cam, fade)
-      core(a, b, cam, fade)
+      outer(a, b, cam, broad ? fade * 0.34 : fade)
+      rim(a, b, cam, broad ? fade * 0.42 : fade)
+      core(a, b, cam, broad ? fade * 0.38 : fade)
       light.position.copy(b)
       hot.position.copy(b)
       cap.position.copy(b)
       update(light, width * (cannon ? 2.7 : 6), width * (cannon ? 2.7 : 6), fade * 0.74)
-      update(hot, width * 2, width * 2, fade * 1.5)
+      update(hot, width * 2, width * 2, fade * (broad ? 0.7 : 1.5))
       update(cap, width * 6, width, fade * 0.72)
     },
   }
@@ -390,7 +432,7 @@ export function impact(parent, profile, pos, intensity = 1, melee = false) {
   const cross = glow(group, image(27), color)
   // The charge can connect on the last swing frame. Anchor the cut to contact
   // so its short afterimage survives a follow-up, cancel or weapon swap.
-  const cut = melee && glow(group, image(27), 0xff2585)
+  const cut = melee && glow(group, image(27), color)
   if (cut) {
     studioMat(cut.material)
     cut.renderOrder = 6
@@ -418,7 +460,7 @@ export function impact(parent, profile, pos, intensity = 1, melee = false) {
         r = (0.38 + Math.sqrt(t)) * size
       if (cut) update(cut, 7.3 * r, r * 0.92, Math.min(1, a * 2), 0.78)
       update(cross, 6 * r, (melee ? 0.31 : 0.61) * r, a * 1.34, melee ? 0.78 : -0.13)
-      const shine = melee ? a * 0.58 : a
+      const shine = melee ? a * 0.4 : a
       update(wave, 3.5 * r, 3.5 * r, shine * 0.77, t)
       update(fire, 1.44 * r, 1.44 * r, shine * 0.94, t * 0.5)
       update(ring, 2.25 * r, 2.25 * r, a * a * 1.55)
@@ -498,12 +540,21 @@ export function gallery(parent) {
 export function slashArc(parent, a, reverse) {
   const group = new T.Group()
   parent.add(group)
+  const gun = a.u.card?.gear[a.strikeSlot]
+  // Match beam trails to the illuminated blade. Contact sparks still use the hit record.
+  const hitColor = a.model.asset?.fx.meleeFor(a.strikeSlot).color
+  const color = /光束.*(刀|剑|刃|镰|戟)/.test(gun?.name) || !hitColor
+    ? new T.Color(0xff207d) : hitColor.clone()
+  color.addScalar(-Math.min(color.r, color.g, color.b) * 0.9)
+  const claw = /爪|钩/.test(gun?.name)
+  const blades = claw ? 3 : /二刀|双|雙|两刃/.test(gun?.name) ? 2 : 1
   const layers = [
-    [0.73, 1.035, 0xee107a, 0.88],
-    [0.4, 1.08, 0xff3d9d, 0.46],
-    [0.82, 1.01, 0xff65ab, 0.76],
+    [0.73, 1.035, color.clone().multiplyScalar(0.74), 0.9],
+    [0.4, 1.08, color, 0.27],
+    [0.82, 1.01, color, 0.31],
     [0.915, 0.994, 0xfffaff, 1],
   ]
+  const trails = []
   const swing = a.swing
   const life = swing?.duration || 0.3
   const angle = swing?.angle || 1.24
@@ -527,30 +578,47 @@ export function slashArc(parent, a, reverse) {
       }),
     )
     arc.material.forceSinglePass = true
-    arc.rotation.x = Math.PI / 2
-    group.add(arc)
+    trails.push(arc)
+    for (let i = 0; i < blades; i++) {
+      const trail = i ? arc.clone() : arc
+      trail.rotation.x = Math.PI / 2 + (i && !claw ? -0.74 : 0)
+      trail.position.y = claw ? (i - 1) * 0.16 : i * 0.06
+      group.add(trail)
+    }
   }
   return {
     life,
     dispose() {
-      for (const c of group.children) c.geometry.dispose()
-      clean(group)
+      group.removeFromParent()
+      for (const arc of trails) {
+        arc.geometry.dispose()
+        arc.material.dispose()
+      }
     },
     draw(age) {
       group.visible = a.swing === swing && !!a.striking && !swing?.cut
       if (!group.visible) return
-      const peak = swing?.hits?.[0] || life / 2
-      const f = age < peak ? age / (2 * peak) : 0.5 + (0.5 * (age - peak)) / (life - peak)
+      // Sweep anew at every contact cue in a multi-hit animation.
+      const hits = swing?.hits?.length ? swing.hits : [life / 2]
+      let i = 0
+      while (i + 1 < hits.length && age > (hits[i] + hits[i + 1]) / 2) i++
+      const peak = hits[i]
+      const start = i ? (hits[i - 1] + peak) / 2 : 0
+      const end = i + 1 < hits.length ? (peak + hits[i + 1]) / 2 : life
+      const span = age < peak ? peak - start : end - peak
+      const f = 0.5 + 0.5 * T.MathUtils.clamp((age - peak) / Math.max(0.001, span), -1, 1)
+      const back = reverse !== !!(i % 2)
       group.position.copy(a.p)
       group.position.y += Math.max(swing?.height || 0, 1.85 * a.size)
       group.rotation.set(
-        reverse ? 0.36 : -0.36,
-        (swing?.heading ?? a.model.root.rotation.y) - Math.PI / 2 + (reverse ? -1 : 1) * (f - 0.5) * 1.37,
+        blades === 2 || back ? 0.36 : -0.36,
+        (swing?.heading ?? a.model.root.rotation.y) - Math.PI / 2 + (back ? -1 : 1) * (f - 0.5) * 1.37,
         0.08,
         'YXZ',
       )
       group.scale.setScalar((swing?.reach ?? a.size * 3.51) * (0.86 + 0.14 * Math.sin(f * Math.PI)))
-      group.children.forEach((o, i) => (o.material.opacity = layers[i][3] * Math.sqrt(Math.max(0, Math.sin(Math.PI * f)))))
+      const fade = Math.sqrt(Math.max(0, Math.sin(Math.PI * f)))
+      trails.forEach((arc, i) => (arc.material.opacity = layers[i][3] * fade))
     },
   }
 }

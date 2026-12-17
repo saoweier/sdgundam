@@ -1,7 +1,7 @@
 import { podSpec } from './pod-rules.js'
 import { effectFor } from './weapon-effects.js'
 import { timing } from './timing.js'
-import { family } from './collision.js'
+import { family, rangedDistance, weaponDistance } from './collision.js'
 import { blastRadius, trajectory } from './ordnance.js'
 // The custom catalog stores records in 256-byte tiles. Recover the blank
 // tile from padding in the unit table, then validate all three schemas.
@@ -132,10 +132,13 @@ export async function readCatalog(pack) {
       hp,
       attack: u(r, 556),
       defense: u(r, 558),
+      walk: r[540],
       mobility: r[542],
       boostStat: r[543],
       response: r[545],
-      thrustStat: u(r, 548),
+      recovery: u(r, 546),
+      burn: u(r, 548),
+      capacity: u(r, 550),
       lockRange: u(r, 573),
       passives: [575, 579].map((p) => skills.get(id(r, p))).filter(Boolean),
       gear: [585, 589, 593, 597].map((p) => guns.get(id(r, p))),
@@ -156,6 +159,9 @@ export async function readCatalog(pack) {
 }
 export function tune(card, defaults) {
   const [blade, main, aux, special] = card.gear
+  // 0237 stores two independent speed stats. These scales are arena tuning.
+  const speed = clip(card.walk || 15, 8, 26) * 0.4
+  const mobility = clip(card.mobility || 74, 40, 115)
   // Raw power is per event. Combat factors, burst sizes and timing below
   // translate the data to a short, single-opponent arcade round.
   const power = (slot, defaultValue) => (slot?.power > 1 && slot.power <= 30000 ? slot.power : defaultValue)
@@ -176,18 +182,19 @@ export function tune(card, defaults) {
     hp: card.hp,
     role: (card.rank || 'MS') + ' 级',
     desc: card.title,
-    speed: clip(card.mobility / 8, 7, 12.5),
-    boost: card.capacity || Math.round(clip(100 + ((card.boostStat || 45) - 45) * 0.65, 80, 135)),
-    thrust: clip((card.thrustStat || 20) / 20, 0.82, 1.18),
+    speed,
+    boost: card.capacity || 100,
+    mobility,
+    thrust: (mobility * 0.17) / speed,
     response: clip((card.response || 55) / 55, 0.75, 1.3),
-    lockRange: clip((card.lockRange || 3800) / 100, 8, 60),
+    lockRange: rangedDistance(card.lockRange || 3800),
     first: shot(blade, 1100),
     damage: shot(main, 1100),
     aux: shot(aux, 1450),
     melee: shot(blade, 1100),
     skill: Math.round(clip(power(special, 5500), 3000, 7800)),
     rate: clip((main?.power || 1050) / 3400, 0.21, 0.64),
-    reach: Math.round(clip((main?.range || 2800) / 100, 16, 80)),
+    reach: weaponDistance(main) || rangedDistance(2800),
   }
 }
 // Slot thresholds are an approximation. The passive table provides HP and last-life conditions.

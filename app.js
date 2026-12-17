@@ -5,7 +5,7 @@ import { drawSkill } from './skill-ui.js'
 import { effectDetail, searchable, describe } from './weapon-effects.js'
 import { fitted, paint, kitLabel } from './workshop.js'
 import { ultimateSpec, ultNames } from './ultimate.js'
-import { family, footprint, meleeShape } from './collision.js'
+import { family, footprint, meleeShape, weaponDistance } from './collision.js'
 import { weaponIcon, drawWeapon } from './weapon-icons.js'
 import { applyReference, grade } from './reference.js'
 import { collection } from './collection.js'
@@ -520,9 +520,9 @@ function select(i) {
   $('#hangar').dataset.kit = u.kit || '0000'
   $('#bars').innerHTML = [
     ['耐久', u.hp, u.card ? 19500 : 1800],
-    ['机动', Math.round(u.speed * 8), 90],
+    ['机动', Math.round(u.mobility ?? u.speed * 8), 90],
     ['推进', u.boost, 120],
-    ['射程', u.reach, 50],
+    ['射程', u.reach, 75],
   ]
     .map(
       ([l, v, max]) =>
@@ -564,12 +564,9 @@ $('#details').onclick = () => {
     (c.other ? '　变形后　' + bodyLabel(pack.catalog.get(c.other)) : ''))
   add(
     '机动与索敌 · 试玩换算',
-    '移动 ' +
-      Math.round(u.speed * 8) +
+    '步行 ' + u.speed.toFixed(2) + ' m/s　推进 ' + (u.speed * u.thrust).toFixed(2) + ' m/s' +
       '　推进槽 ' +
       u.boost +
-      '　推进倍率 ' +
-      u.thrust.toFixed(2) +
       '　响应 ' +
       u.response.toFixed(2) +
       '　辅助瞄准距离 ' +
@@ -618,7 +615,7 @@ $('#details').onclick = () => {
           g.factor.toFixed(2) +
           (i === 3 ? '' : detail) +
           '　距离 ' +
-          g.range / 100 +
+          (i === 3 ? ultimateSpec(g).range : weaponDistance(g)) +
           ' m' +
           (w.pod
             ? '　追击间隔 ' + w.pod.cadence + ' 秒　最多同时 ' + w.pod.limit + ' 枚'

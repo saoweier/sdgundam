@@ -1,5 +1,5 @@
 import { MathUtils } from 'three'
-import { sweep, meleeShape, meleeContact } from './collision.js'
+import { rangedDistance, sweep, meleeShape, meleeContact } from './collision.js'
 import { bolt, flash, impact, slashArc } from './effects.js'
 
 export const ultNames = { melee: '近战必杀', ranged: '远程必杀', area: '范围必杀' }
@@ -15,7 +15,7 @@ export function ultimateSpec(g) {
   const diameter = (v) => MathUtils.clamp((v || 100) * 0.017, 1.45, 4.2)
   return {
     mode,
-    range: range / 100,
+    range: mode === 'melee' ? range / 100 : rangedDistance(range),
     shape: { width: diameter(g?.axisX), height: diameter(g?.axisY) },
     count: mode === 'area' ? MathUtils.clamp(g.rounds || 21, 2, 32) : 1,
   }
@@ -38,6 +38,7 @@ export function castUltimate({ me, bot, aim, center, scene, camera, sample, loca
     ...fx.profile(key, 0, true, '', gun),
     kind: 'heavy',
     family: 'cannon',
+    ultimate: true,
     rapid: false,
     big: true,
     shape,
@@ -73,8 +74,10 @@ export function castUltimate({ me, bot, aim, center, scene, camera, sample, loca
   const pose = (name, f) => {
     if (clips.has(name)) me.model.change(name, MathUtils.clamp(f, 0, 0.999))
   }
-  if (melee) localFx.push(slashArc(scene, { p: me.p, size: me.size, swing, striking: true }, false))
-  else localFx.push(flash(scene, profile, start))
+  if (melee) {
+    const attacker = { p: me.p, size: me.size, model: me.model, u: me.u, strikeSlot: 3, swing, striking: true }
+    localFx.push(slashArc(scene, attacker, false))
+  } else localFx.push(flash(scene, profile, start))
   sample(fx.sound(key) || profile.sound, 0.15)
   return {
     mode,

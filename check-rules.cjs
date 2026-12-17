@@ -18,6 +18,8 @@ new Function(
 const {
   chaseCamera,
   turnAssist,
+  tune,
+  weaponDistance,
   applyStagger,
   footprint,
   sweep,
@@ -40,6 +42,21 @@ const body = () => ({
   stagger: 0,
   recover: 0,
 })
+// A different fuel burn rate must never change the velocity or range.
+const card = {
+  gear: [{type: 1, power: 1025, range: 650}, {type: 3, power: 1200, range: 2800}],
+  walk: 14, mobility: 76, burn: 18, capacity: 100, lockRange: 3800, attack: 130,
+}
+for (const burn of [12,18,30]) {
+  const u = tune({...card, burn}, {})
+  assert.ok(Math.abs(u.speed - 5.6) < 1e-6)
+  assert.ok(Math.abs(u.speed * u.thrust - 12.92) < 1e-6)
+  assert.equal(u.reach, 42)
+  assert.equal(u.lockRange, 57)
+  assert.equal(u.boost, 100)
+}
+assert.equal(weaponDistance(card.gear[0]), 6.5)
+assert.equal(weaponDistance({type: 2, power: 1450, range: 3500}), 52.5)
 const rifle = footprint({ power: 1100, type: 3, name: '光束步枪' }, 'beam')
 const cannon = footprint({ power: 1800, type: 3, name: '光束炮', axisX: 100, axisY: 65 }, 'heavy')
 const crossing = (x, y, shape) => sweep(v(x, y, -8), v(x, y, 8), body(), shape)

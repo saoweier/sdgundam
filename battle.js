@@ -9,6 +9,7 @@ import { castUltimate, ultimateSpec, ultNames } from './ultimate.js'
 import { chaseCamera, pilotFade, turnAssist } from './follow.js'
 import {
   applyStagger,
+  weaponDistance,
   downThreshold,
   family,
   clusterOffsets,
@@ -65,7 +66,6 @@ export function battle({
   const { scene } = world
   // Halve the previous 5x arena while keeping simulation units for rigs and attacks.
   const terrainScale = models[selected].asset ? 2.5 : 1
-  const spawnOffset = models[selected].asset ? 7.5 : 10
   const stage = new T.Group()
   for (const obj of [...scene.children]) if (!obj.isLight) stage.add(obj)
   stage.scale.setScalar(terrainScale)
@@ -82,6 +82,10 @@ export function battle({
     ? (x, z) => world.groundAt(x / terrainScale, z / terrainScale) * terrainScale
     : () => 0
   const bounds = (world.bounds || [22.93, 22.93]).map((b) => b * terrainScale)
+  // Leave space for ranged exchanges before an opponent reaches free lunge distance.
+  // Keep the compact layout for the training targets and standalone quick practice.
+  const duel = arena && arena.mode !== 'range' && terrainScale !== 1
+  const spawnOffset = duel ? Math.min(16, bounds[1] - 3) : terrainScale === 1 ? 10 : 7.5
   const blocks = world.blocks.map(({ g, x, z, w, d, h }) => ({
     g,
     x: x * terrainScale,
@@ -102,12 +106,12 @@ export function battle({
         let penalty = Math.hypot(dx, dz) * 0.03
         if (penalty >= cost) continue
         const base = groundAt(dx, dz)
-        for (let z = -12; z <= 20; z += 2) {
+        for (let z = duel ? -24 : -12; z <= (duel ? 24 : 20); z += 2) {
           for (const x of [-1, 0, 1]) {
             const p = V(dx + x, 0, dz + z)
             const h = groundAt(p.x, p.z)
             penalty += Math.min(5, Math.abs(h - base)) * 0.035
-            if (blocks.some((b) => inside(p, b, 0.5) && b.h > h)) penalty += 10
+            if (blocks.some((b) => inside(p, b, 0.5) && b.h > h)) penalty += Math.abs(Math.abs(z) - spawnOffset) < 1 ? 1000 : 10
           }
         }
         if (penalty < cost) {
@@ -538,7 +542,10 @@ export function battle({
   }
   function stopCast(result) {
     if (!casting) return
-    if (casting.mode === 'area') me.protected = 0
+    if (casting.mode === 'area') {
+      me.protected = 0
+      if (result === 'complete' && pulseHits) stagger(bot, downThreshold)
+    }
     casting.dispose()
     casting = null
     castResult = result
@@ -549,6 +556,13 @@ export function battle({
   }
   const twoCells = 200 / 3
   function startCast() {
+    if (morph) {
+      swapForm(morph.next)
+      morph = null
+    }
+    if (me.striking) transmit('cutSwing')
+    me.swing = null
+    me.stun = me.lockTime = me.down = me.protected = 0
     // Reserve just the third cell. The lower cells stay active until first contact.
     castDamage = damage(me, bot, me.u.skill, 'special')
     spendSP(100 - twoCells)
@@ -575,8 +589,7 @@ export function battle({
         hurt(bot, amount, false)
         pulseHits++
         if (bot.hp <= 0) return
-        if (n === count) stagger(bot, downThreshold)
-        else {
+        if (n < count) {
           transmit('pulse')
           bot.stun = bot.lockTime = 0.205
           bot.striking = bot.dash = bot.vy = 0
@@ -591,7 +604,7 @@ export function battle({
   }
   function updateCast(dt) {
     if (!casting) return
-    if (me.stun || !me.hp || !bot.hp) {
+    if (!me.hp || !bot.hp) {
       stopCast('cancel')
       return
     }
@@ -708,7 +721,7 @@ export function battle({
       endMovie()
       localFx.push(impact(scene, me.model.asset.fx.melee, aim, 2.25 * bot.size))
       hurt(bot, hit, false)
-      stagger(bot, me.u.card?.gear[3]?.stagger ?? 0)
+      stagger(bot, downThreshold)
       shake = 0.17
       burst(bot)
     }
@@ -905,7 +918,7 @@ export function battle({
   }
   function canDeploy(a, w, target) {
     if (!w.pod) return true
-    const range = (a.u.card.gear[a.rack.indexOf(w)].range / 100 || a.reach) * a.mods.range
+    const range = shotRange(a, a.rack.indexOf(w))
     return (
       (a !== me || assisting) &&
       canTrack(a, target) &&
@@ -1108,7 +1121,7 @@ export function battle({
       hurt(me, clamp(Math.round(d.n), 1, 15000), !!d.sp, true)
     } else if (d.type === 'stop' && Number.isFinite(d.points)) {
       stagger(me, clamp(d.points, 0, 1000), !!d.blade)
-    } else if (d.type === 'pulse') {
+    } else if (d.type === 'pulse' && !casting && !movie) {
       me.stun = me.lockTime = 0.205
       me.speed.set(0, 0, 0)
       beam(center(bot), center(me), 0x60eaff, 0.28)
@@ -1674,7 +1687,6 @@ export function battle({
     applyModifiers(a, a.mods)
     a.cap = Math.round(a.u.boost * a.mods.fuel)
     a.en = Math.min(a.cap, a.en + Math.max(0, a.cap - old))
-    a.reach = a.u.reach * a.mods.range
     const previous = a.litSkills || []
     a.litSkills = a.mods.active
     const lit = a.litSkills.filter((s) => !previous.some((p) => s.id === p.id))
@@ -1854,7 +1866,7 @@ export function battle({
     const dealt = damage(a, target, power, 'melee')
     hurt(target, dealt)
     a.dash = 0
-    const blade = a.model.asset?.fx.melee
+    const blade = a.model.asset?.fx.meleeFor(a.strikeSlot)
     if (blade) {
       const finish = shape.nextPart === shape.parts
       localFx.push(
@@ -1927,7 +1939,7 @@ export function battle({
     } else if (e.key === 'repair') {
       a.hp = Math.min(a.u.hp, a.hp + Math.round(a.u.hp * 0.22))
     }
-    if (e.stun && !a.statuses.has(e.key)) {
+    if (e.stun && !(a === me && casting) && !a.statuses.has(e.key)) {
       a.stun = Math.max(a.stun, e.stun)
       interrupt(a)
     }
@@ -1964,7 +1976,7 @@ export function battle({
     a.action = { x: 0, z: 0, hit: true }
   }
   function stagger(a, points, melee = false) {
-    if (!a.hp || a.protected) return
+    if (!a.hp || a.protected || (a === me && casting)) return
     if (a === bot) transmit('stop', { points, blade: melee })
     if (applyStagger(a, points)) {
       a.down = 1.6
@@ -2032,8 +2044,11 @@ export function battle({
       if (!sample(a.model.asset?.fx.sound('boost_forward_01'), 0.12)) beep(396, 0.2, 68)
     }
   }
+  function shotRange(a, slot) {
+    return (weaponDistance(a.u.card?.gear[slot]) || a.u.reach) * a.mods.range
+  }
   function boostSpeed(a) {
-    return a.u.speed * a.mods.speed * a.mods.boost * (a.u.thrust || 1) * 2.36
+    return a.u.speed * a.mods.speed * a.mods.boost * (a.u.thrust || 2.36)
   }
   function lungeActive(a) {
     const swing = a.swing
@@ -2109,10 +2124,10 @@ export function battle({
       if (dt > 0) a.speed.setLength(travel / dt)
       a.swing.lunge -= travel
     }
-    if (cast) a.speed.copy(cast.direction).multiplyScalar(cast.stride(dt) / Math.max(dt, 0.00001))
     const pull = a.statuses.get('pull')?.source,
       blink = a.statuses.get('blink')
-    if (pull?.hp && !a.down) {
+    if (cast) a.speed.copy(cast.direction).multiplyScalar(cast.stride(dt) / Math.max(dt, 0.00001))
+    else if (pull?.hp && !a.down) {
       const delta = pull.p.clone().sub(a.p).setY(0)
       const gap = Math.max(0, delta.length() - 1.35 * (a.size + pull.size))
       a.speed.copy(delta).setLength(Math.min(50, gap / Math.max(dt, 0.001)))
@@ -2375,7 +2390,7 @@ export function battle({
           curved: guided,
           arc: spec.path.arc,
           travel: 0,
-          limit: gun?.range ? (gun.range / 100) * a.mods.range : a.reach,
+          limit: shotRange(a, slot),
           fade: 0,
           first: true,
           volley,
@@ -2599,18 +2614,16 @@ export function battle({
         ? 1
         : [...tilt.values()][0]?.axis || 0
     let locked = me.stun > 0 || !!morph || !!casting
-    if (locked) actions.clear()
-    if (actions.has('ult') && me.model.asset) {
+    if (actions.has('ult') && me.model.asset && !casting && !movie) {
       actions.delete('ult')
       if (me.sp < 100) say('必杀能量不足')
-      else if (me.protected || bot.protected || !bot.hp) say('暂时无法施放')
-      else if (me.striking || me.windup) say('动作未结束')
+      else if (!me.hp || !bot.hp) say('暂时无法施放')
       else {
         startCast()
         locked = true
-        actions.clear()
       }
     }
+    if (locked) actions.clear()
     if (!locked && (actions.has('jump') || (vertical > 0 && me.ground))) jump(me)
     if (!locked && actions.has('boost')) {
       const move = v.length() > 0.1 ? v : forward
@@ -2737,7 +2750,7 @@ export function battle({
           return false
         if (w.effect?.self && bot.statuses.has(w.effect.key)) return false
         if (w.melee) return dist < meleeShape(g, bot.size).reach
-        return i !== 1 && dist <= (g.range ? (g.range / 100) * bot.mods.range : bot.reach)
+        return i !== 1 && dist <= shotRange(bot, i)
       })
     const useSpecial = Number.isInteger(specialSlot)
     const cpuBlade = nextCut(bot, bot.strikeSlot)
@@ -2881,7 +2894,7 @@ export function battle({
       bot.stun <= 0 &&
       bot.hp > 0 &&
       dist <=
-        (cpuShot === 1 ? bot.reach : (bot.u.card?.gear[cpuShot]?.range / 100) * bot.mods.range || bot.reach)
+        shotRange(bot, cpuShot)
     const botFires = botCanFire && (!bot.model.asset || aimShot(bot, cpuShot, t))
     if (!net) {
       bot.action.shot = botFires
@@ -3307,7 +3320,7 @@ export function battle({
           ? '硬直 ' + bot.stun.toFixed(1) + ' s'
           : covered(me, weapon, q)
             ? '掩体遮挡'
-            : dist > (me.u.card?.gear[weapon]?.range / 100 || me.u.reach) * me.mods.range
+            : dist > shotRange(me, weapon)
               ? '超出射程'
               : Math.round(dist) + ' m'
     if (kinds) {
@@ -3349,7 +3362,7 @@ export function battle({
         b.dataset.cooldown = left.toFixed(3)
       })
     }
-    const waiting = respawn > 0 || casting || bot.protected > 0 || me.stun > 0 || !!morph || !!movie
+    const waiting = respawn > 0 || casting || !me.hp || !bot.hp || !!movie
     ui.sp.textContent = waiting && me.sp >= 100 ? '—' : Math.floor(me.sp) + '%'
     const meter = $('#spMeter')
     if (meter.dataset.value !== String(me.sp)) {

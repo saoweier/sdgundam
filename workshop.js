@@ -27,6 +27,7 @@ export function fitted(card, defaults, code = standard) {
   const [, , hp, speed, boost] = parts[code[0]]
   u.hp = Math.round(u.hp * hp)
   u.speed *= speed
+  u.mobility *= speed
   u.boost = Math.round(u.boost * boost)
   u.kit = code
   return u
@@ -106,7 +107,7 @@ export function workshop({ card, kit, commit, preview, beep }) {
     $('#fitValues').replaceChildren(
       ...[
         ['耐久', stock.hp, u.hp, 21000],
-        ['机动', Math.round(stock.speed * 8), Math.round(u.speed * 8), 110],
+        ['机动', Math.round(stock.mobility ?? stock.speed * 8), Math.round(u.mobility ?? u.speed * 8), 110],
         ['推进', stock.boost, u.boost, 155],
       ].map(([label, raw, val, max]) => {
         const el = document.createElement('div')

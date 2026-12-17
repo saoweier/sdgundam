@@ -20,7 +20,7 @@ const { pathToFileURL } = require('node:url')
               .readFileSync(file.path, 'utf8')
               .replace(
                 '  return state\n}',
-                '  window.fixture={me,bot,keys,camera,blocks,scene,refresh,hurt,follow,reset,clearFx,aim(v){yaw=v;pitch=0}};return state\n}',
+                '  window.fixture={me,bot,stagger,keys,camera,blocks,scene,refresh,hurt,follow,reset,clearFx,aim(v){yaw=v;pitch=0}};return state\n}',
               ),
           }))
         },
@@ -154,7 +154,14 @@ const { pathToFileURL } = require('node:url')
     async function cinema(mode) {
       let before = await place(mode === 'melee' ? 4 : 14)
       await clip(12)
+      await p.evaluate(() => fixture.stagger(fixture.me, 400, true))
+      assert.ok(+((await frame(1)).stun) > 0)
       const initial = await cast()
+      assert.equal(+initial.stun, 0)
+      await p.evaluate(() => {
+        fixture.stagger(fixture.me, 1000, true)
+        if (fixture.me.stun) throw Error('Interrupted ultimate')
+      })
       assert.equal(initial.cast, mode)
       assert.equal(initial.enemyHP, before.enemyHP)
       let st = initial
@@ -177,7 +184,7 @@ const { pathToFileURL } = require('node:url')
       } while (st.cast === 'movie' && n < 700)
       assert.equal(st.cast, 'hit')
       assert.equal(+st.protection, 0)
-      assert.equal(+st.enemyProtection, 0)
+      assert.ok(+st.enemyProtection > 0 && +st.enemyDown > 0)
       assert.ok(st.enemyHP < before.enemyHP)
       console.log(mode, st.form, 'settlement', before.enemyHP - st.enemyHP)
       await clip(14)
@@ -209,7 +216,7 @@ const { pathToFileURL } = require('node:url')
         assert.ok(rush.closing && rush.speed > 0 && Math.abs(rush.speed - normal.speed) < 0.001)
         assert.equal(rush.fuel, fuel)
         if (!fuel) await capture('empty-lunge')
-        const hit = await frame(16)
+        const hit = await frame(25)
         assert.ok(hit.enemyHP < rush.enemyHP && +hit.enemyStun > 0)
         assert.equal(hit.fuel, fuel)
         if (!fuel) await capture('empty-hit')
@@ -239,6 +246,23 @@ const { pathToFileURL } = require('node:url')
       await prepare(37)
       await press('Shift')
       assert.equal((await frame(1)).fuel, 29)
+      await select(1)
+      // Test live barrel travel, independent of the lock indicator.
+      for (const d of [35, 48]) {
+        const start = await place(d)
+        await p.evaluate(() => {
+          fixture.me.sp = 0
+          fixture.refresh(fixture.me, true)
+        })
+        await press('2')
+        await frame(12)
+        await press('j')
+        const end = await frame(42)
+        console.log('rifle', d, end.tracking, end.family, start.enemyHP - end.enemyHP)
+        assert.equal(end.family, 'beam')
+        assert.equal(end.tracking, 'locked')
+        assert.equal(end.enemyHP < start.enemyHP, d === 35)
+      }
       await select(1)
     }
     const orig = await place(14)
@@ -311,7 +335,7 @@ const { pathToFileURL } = require('node:url')
     console.log('identical tracking')
     await press('2')
     for (const scenario of ['wall', 'wide', 'range']) {
-      const before = await place(scenario === 'range' ? 30 : 14, scenario === 'wide' ? 6 : 0)
+      const before = await place(scenario === 'range' ? 45 : 14, scenario === 'wide' ? 6 : 0)
       if (scenario === 'wall') await wall()
       if (scenario === 'wide') {
         await press('f')
@@ -319,7 +343,7 @@ const { pathToFileURL } = require('node:url')
         await frame(2)
       }
       await cast()
-      const st = await frame(32)
+      const st = await frame(50)
       console.log(scenario, st.cast)
       assert.equal(st.cast, 'miss')
       assert.equal(+st.sp, 200 / 3)
@@ -374,7 +398,7 @@ const { pathToFileURL } = require('node:url')
     })
     const escaped = await frame(140)
     assert.equal(escaped.pulses, first.pulses)
-    assert.equal(+escaped.enemyDown, 0)
+    assert.ok(+escaped.enemyDown > 0)
     await place(14)
     await wall()
     await cast()

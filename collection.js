@@ -206,7 +206,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     $('#pilotName').textContent = grade(g) + ' · ' + g.title
     $('#pilotCode').textContent = id.toUpperCase() + '　' + games + ' 战 ' + wins + ' 胜'
     $('#pilotStats').textContent =
-      'HP ' + unit.hp + '　机动 ' + Math.round(unit.speed * 8) + '　推进 ' + unit.boost
+      'HP ' + unit.hp + '　机动 ' + Math.round(unit.mobility ?? unit.speed * 8) + '　推进 ' + unit.boost
     $('#pilotBody').textContent = bodyLabel(g)
     $('#pilotScale').textContent = '尺寸 ' + bodyFor(g).size
     $('#pilotBuild').textContent = kitLabel(code)

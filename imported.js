@@ -133,9 +133,9 @@ export function imported(asset) {
     ([name, bone]) => /^funnel[0-9]+$/.test(name) && bone.parent === bones[0],
   )
   const stowed = ['03sr_bs', '03sl_bs', 'br'].map((n) => named.get(n)).filter(Boolean)
-  const blades = ['beam_sword_01', 'beam_sword_02']
-    .map((n) => named.get(n))
-    .filter(Boolean)
+  const blades = [...named]
+    .filter(([name]) => /^beam[ _-]?(sword|saber)[ _-]?\d*$/i.test(name))
+    .map(([,bone]) => bone)
     .map((bone) => {
       const group = new T.Group()
       root.add(group)
@@ -308,10 +308,12 @@ export function imported(asset) {
     named.get('r03_bs2')?.scale.setScalar(0.000001)
     rig.updateMatrixWorld(true)
     for (const { group, bone, sparks } of blades) {
-      group.visible = striking
-      if (!striking) continue
+      group.visible = striking && bone.matrixWorld.getMaxScaleOnAxis() > 0.001
+      if (!group.visible) continue
       point(bone, group.position)
-      const dir = point(bone.parent, new T.Vector3()).sub(group.position).normalize()
+      const dir = point(bone.parent, new T.Vector3()).sub(group.position)
+      group.visible = dir.lengthSq() > 0.0001
+      dir.normalize()
       sparks.forEach((s, i) => s.position.copy(dir).multiplyScalar(-0.12 * i))
     }
     for (const [bone, obj] of jets) {

@@ -90,6 +90,14 @@ export function hitStop(target, points, melee) {
 }
 
 // Classify by the record, independent of the weapon's slot or animation name.
+// Ranged reach and radar share a scale. Melee still uses the local swing volume.
+export const rangedDistance = (stat) => (stat * 15) / 1000
+export function weaponDistance(g) {
+  if (!g?.range) return 0
+  const kind = family(g)
+  return kind === 'melee' || kind === 'utility' ? g.range / 100 : rangedDistance(g.range)
+}
+
 export function family(g, fallback = 'beam') {
   const n = g?.name || ''
   if (!g) return fallback

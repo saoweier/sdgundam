@@ -13,14 +13,14 @@ export function applyReference(catalog) {
       hp,
       attack,
       defense,
-      lockRange,
+      lockRange: c.lockRange || lockRange,
       response,
-      burn,
-      capacity,
-      recovery,
+      burn: c.burn || burn,
+      capacity: c.capacity || capacity,
+      recovery: c.recovery || recovery,
       reference: true,
     })
-    if (mobility >= 20) c.mobility = mobility
+    if (!c.mobility && mobility >= 20) c.mobility = mobility
     c.gear = c.gear.map((g, i) => {
       const w = g && data.weapons[g.id]
       if (i >= 3 || !w || w[0] !== g.type || !g.power || !w[3]) return g
@@ -30,7 +30,7 @@ export function applyReference(catalog) {
         ...g,
         reference: true,
         flightHint,
-        range: range || g.range,
+        range: g.range || range,
         power,
         rounds,
         refillFrames,

@@ -131,7 +131,7 @@ verifyRules()
       assert.equal(state.blastRadius, '2.5')
       return state
     }
-    const direct = await fireAt(-64, 20)
+    const direct = await fireAt(-40, 20)
     const near = await fireAt(-64, 30)
     await tick(7)
     await shot('blast-near')
