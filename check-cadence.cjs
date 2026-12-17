@@ -45,7 +45,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
     await p.goto('https://orbit.test/')
     await p.waitForSelector('#boot', { state: 'detached' })
     await p.tap('#details')
-    assert.match(await p.innerText('#spec'), /连射间隔 0.417 秒/)
+    assert.match(await p.innerText('#spec'), /连射间隔 1\.000 秒/)
     await p.locator('#spec').evaluate((e) => (e.scrollTop = e.scrollHeight))
     await p.screenshot({ path: 'test-visual/timing-details.png' })
     await p.tap('#panel button:last-child')
@@ -148,7 +148,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
               tick(11)
               equip(1)
               actions.add('fire')
-              tick(12)
+              tick(20)
               ok(me.rack[1].ammo === 9, 'cancel to gun')
               place(0)
               actions.add('fire')
@@ -176,7 +176,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
             // Isolate the clock from the target's knockdown invulnerability.
             gun.stagger = 0
             keys.add('KeyJ')
-            for (let j = 0; j < fps * 3 && log.length < Math.min(4, gun.cap || 4); j++) {
+            for (let j = 0; j < fps * 8 && log.length < Math.min(4, gun.cap || 4); j++) {
               const before = record.shots
               tick(1, fps)
               if (before < record.shots) log.push(j)
@@ -207,15 +207,39 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
         if (code === 'fszy1') {
           place(1, 17)
           actions.add('fire')
-          tick(7)
+          tick(14)
           ok(me.rack[1].ammo === 9, 'tap')
           equip(2)
           actions.add('fire')
-          tick(15)
+          tick(32)
           ok(me.rack[2].ammo === 3 && me.rack[1].cd > 0, 'independent cooldown')
           equip(1)
           tick(5)
           ok(me.rack[1].ammo === 9, 'switch reset')
+          // Mash the trigger across a full cycle. Neither tapping nor switching
+          // back from the other slot may bypass or double-charge the wind-up.
+          place(1, 17)
+          const taps = []
+          for (let i = 0; i < 140; i++) {
+            if (!(i % 4)) actions.add('fire')
+            const before = record.shots
+            tick()
+            if (record.shots !== before) taps.push(i)
+          }
+          ok(taps.join(',') === '13,73,133', 'repeated taps ' + taps)
+          place(1, 17)
+          // Cap SP to prevent hits refreshing the injected attack speed.
+          me.sp = 100
+          refresh(me, true)
+          me.mods.rate = 1.25
+          keys.add('KeyJ')
+          const boosted = []
+          for (let i = 0; i < 115; i++) {
+            const before = record.shots
+            tick()
+            if (record.shots !== before) boosted.push(i)
+          }
+          ok(boosted.join(',') === '11,59,107', 'rate buff ' + boosted)
         }
         clean()
         return times

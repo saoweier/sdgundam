@@ -632,7 +632,7 @@ $('#details').onclick = () => {
                   : '　起手 ' +
                     w.sequence[0].first.toFixed(2) +
                     (w.cap === 1 ? ' 秒　再次射击至少 ' : ' 秒　连射间隔 ') +
-                    (w.cap === 1 ? Math.max(w.delay, w.refill) + w.sequence[0].first : w.delay).toFixed(3) +
+                    (w.cap === 1 ? Math.max(w.delay, w.refill + w.sequence[0].first) : w.delay).toFixed(3) +
                     ' 秒') +
               (w.cap
                 ? '　弹量 ' +
@@ -651,7 +651,7 @@ $('#details').onclick = () => {
   })
   add(
     c.reference ? 'SD 敢达数据库 · 编号与模型匹配' : 'V5.3 本地机体 · 兼容参数',
-    '有弹速记录时按每秒 60 帧换算，无记录时按类别估算。伤害、连击与弹道为街机适配。',
+    '单发间隔按动作时长和武器表估算，未计入技能加成。有弹速记录时按每秒 60 帧换算，其余按类别估算。',
   )
 }
 const previews = []

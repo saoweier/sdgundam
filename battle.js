@@ -1,6 +1,6 @@
 import { drawSkill, skillInfo } from './skill-ui.js'
 import { effectFor, applyModifiers, drainRack, canTrack, statusLine, steer } from './weapon-effects.js'
-import { swingTime, aimShot } from './timing.js'
+import { swingTime, aimShot, canAim } from './timing.js'
 import { fitSkill } from './workshop.js'
 import { targeting, persistentTargeting, fireTrim, detectable } from './aim.js'
 import { rules } from './room-rules.js'
@@ -2735,7 +2735,7 @@ export function battle({
       !gun.melee &&
       !gun.utility &&
       canDeploy(me, gun, bot) &&
-      ready(gun) &&
+      canAim(gun, me.mods.rate) &&
       !me.cd
     if (gun.pod && !canDeploy(me, gun, bot)) {
       if (actions.has('fire') || quickShot) say(!assisting ? '先锁定目标' : wall ? '掩体遮挡' : '超出射程或浮游已放出', 0.75)
@@ -2791,7 +2791,7 @@ export function battle({
     const botCanFire =
       !net &&
       (!me.stealth || canTrack(bot, me)) &&
-      ready(botGun) &&
+      canAim(botGun, bot.mods.rate) &&
       canDeploy(bot, botGun, me) &&
       !me.protected &&
       !botBlade &&

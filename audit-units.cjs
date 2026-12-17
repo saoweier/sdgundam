@@ -6,7 +6,7 @@ new Function(
   es.buildSync({
     stdin: {
       contents:
-        "export {ultimateSpec,ultNames} from './ultimate.js';export {family,footprint,multiHits} from './collision.js';export {model,openPack,animation} from './pack.js';export {readCatalog,tune,weaponSpec,skillRequirement} from './catalog.js';export {compatible} from './roster.js'",
+        "export {applyReference} from './reference.js';export {ultimateSpec,ultNames} from './ultimate.js';export {family,footprint,multiHits} from './collision.js';export {model,openPack,animation} from './pack.js';export {readCatalog,tune,weaponSpec,skillRequirement} from './catalog.js';export {compatible} from './roster.js'",
       resolveDir: process.cwd(),
     },
     bundle: true,
@@ -41,6 +41,7 @@ async function run() {
   const pack = await openPack(files)
 
   pack.catalog = await readCatalog(pack)
+  mod.exports.applyReference(pack.catalog)
   const roster = compatible(pack)
     .map((id) => pack.catalog.get(id))
     .filter(Boolean)
@@ -141,6 +142,17 @@ async function run() {
     first = 0
   for (const c of roster) {
     const t = tune(c, {})
+    // Read the same animation markers used for the in-game weapon detail panel.
+    const { geometry, nodes, refs, events } = model(await pack.read('mdrs\\' + c.code + '.mod'))
+    geometry.dispose()
+    const clips = new Map()
+    for (const [key, file] of refs) {
+      if (!/tk\d+_/.test(key) || (!key.includes('stay') && !key.includes('dash03'))) continue
+      try {
+        const { end } = animation(await pack.read(file), nodes)
+        clips.set(key, { end })
+      } catch {}
+    }
     let flags = []
     const gear = c.gear.flatMap((g, i) => {
       const name = i === 3 ? '必杀' : i + 1 + '号'
@@ -148,12 +160,12 @@ async function run() {
         flags.push(name + '无关联记录')
         return Array(fields.length).fill('')
       }
-      const w = weaponSpec(g, i)
+      const w = weaponSpec(g, i, { clips, fx: { events } })
       if (i !== 3) {
         if (!i && !w.melee) first++
         if (!g.intervalFrames && !w.melee && !w.utility) {
           intervals++
-          flags.push(name + '间隔为零，使用默认值')
+          flags.push(name + '间隔为零，按动作估算')
         }
         if (w.stagger >= 1000) knock++
         if (w.utility) {

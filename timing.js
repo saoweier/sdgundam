@@ -3,6 +3,9 @@ import { multiHits } from './collision.js'
 
 const bound = (n, lo, hi) => Math.min(hi, Math.max(lo, n))
 const slotName = (i) => 'atk0' + (i + 1)
+// Map 30 Hz clip samples to 1-based 60 Hz action frames. Ignore float32
+// noise at exact boundaries. The 10/15/30 clip at 1.4 yields 16/23/44F.
+const actionTime = (frame, factor) => (1 + Math.ceil((2 * frame) / factor - 1e-5)) / 60
 const seconds = (n) => (n > 0 && n <= 600 ? n / 60 : 0)
 
 // Prefer the weapon's action family. Some forms exchange slots 2/3 or use btk/ctk.
@@ -66,9 +69,19 @@ export function timing(g, i, asset) {
         marker,
       }
     }
+    // A single discharge plays one action per trigger. Estimate the same-slot
+    // cycle as the action plus the table gap. Multi-cue clips are bursts, so
+    // charging a full action for each bullet would also slow down machine guns.
+    if (i < 3 && g?.power > 1 && !podSpec(g) && cues.length === 1 && cue > 0 && cue < end) {
+      const duration = actionTime(end, factor)
+      const first = actionTime(cue, factor)
+      const release = marker ? actionTime(marker, factor) : first + (duration - first) * 0.4
+      const cancel = bound(release - first, 1 / 60, duration - first)
+      const interval = duration + explicit
+      return { key, first, duration, cancel, interval, lock: interval, marker, single: true }
+    }
     const duration = bound(end / (60 * factor), 0.09, 1.8)
     const first = duration * ratio
-    // An explicit interval is muzzle-to-muzzle. Do not add another wind-up while held.
     const interval = explicit ? Math.max(0.05, explicit) : bound(duration, 0.1, 2)
     const cancel = Math.min(interval, Math.max(0.025, duration * (close - ratio)))
     return { key, first, duration, cancel, interval, lock: interval, marker }
@@ -86,6 +99,13 @@ export function swingTime(w, index, rate) {
   }
 }
 
+// Start raising a single-shot weapon during the tail of its cooldown.
+// The actual discharge still has to wait for cd == 0, including after a swap.
+export function canAim(w, rate) {
+  const p = w.sequence[0]
+  return (!w.cap || w.ammo > 0) && w.cd <= (p.single ? p.first / rate : 0) + 1e-7
+}
+
 // Shared by the player and practice opponent. The shot is committed at its cue.
 // Releasing a tap keeps that shot, while a swap or stun explicitly discards it.
 export function aimShot(a, slot, now) {
@@ -93,12 +113,16 @@ export function aimShot(a, slot, now) {
     p = w.sequence[0]
   if (a.windup === null) {
     const chained = a.heldFire && a.lastSlot === slot && now - a.lastShot <= w.cycle + 0.12
-    a.windup = { slot, start: now, wait: chained ? 0 : p.first / a.mods.rate, rate: a.mods.rate, chained }
+    const first = p.first / a.mods.rate
+    // With a held trigger the next start can land between simulation ticks.
+    const wait = chained && (!p.single || w.cd > 0) ? w.cd : first
+    a.windup = { slot, start: now, wait, rate: a.mods.rate, chained }
   }
   const q = a.windup
   const age = now - q.start
-  if (age + 1e-7 < q.wait) {
-    a.action.pose = { key: p.key, phase: (age * q.rate) / p.duration }
+  if (w.cd > 0 || age + 1e-7 < q.wait) {
+    const remaining = Math.max(w.cd, q.wait - age)
+    a.action.pose = { key: p.key, phase: Math.max(0, p.first - remaining * q.rate) / p.duration }
     return false
   }
   a.windup = null
