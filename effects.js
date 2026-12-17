@@ -527,27 +527,30 @@ export function slashArc(parent, a, reverse) {
 }
 
 const podHull = new T.OctahedronGeometry(1)
-export function remotePod(parent, start, end, dir, delay, profile) {
+export function remotePod(parent, start, profile, blade, enemy) {
   const group = new T.Group()
-  const hull = new T.Mesh(podHull, new T.MeshBasicMaterial({ color: 0xdaeaff }))
-  hull.scale.set(0.16, 0.13, 0.42)
+  const shell = new T.MeshBasicMaterial({ color: enemy ? 0xffbb93 : 0xdceefe })
+  const hull = new T.Mesh(podHull, shell)
+  hull.scale.set(0.16, 0.12, blade ? 0.64 : 0.41)
   group.add(hull)
-  const light = glow(group, profile.image(22), profile.color)
-  light.position.z = -0.35
-  parent.add(group)
+  const trim = new T.MeshBasicMaterial({ color: enemy ? 0xdc472a : 0x184fb0 })
+  for (const side of [-1, 1]) {
+    const fin = new T.Mesh(podHull, trim)
+    fin.position.set(side * 0.125, 0, -0.09)
+    fin.scale.set(0.058, 0.1, 0.32)
+    fin.rotation.y = -side * 0.28
+    group.add(fin)
+  }
+  const light = glow(group, profile.image(22), enemy ? 0xff7240 : profile.color)
+  light.position.z = -0.38
   group.position.copy(start)
-  group.lookAt(start.clone().add(dir))
-  const life = delay + 0.32
+  parent.add(group)
   return {
     group,
-    life,
     dispose: () => clean(group),
-    draw(age) {
-      const f = Math.min(1, age / delay)
-      group.position.lerpVectors(start, end, 1 - (1 - f) ** 2)
-      const size = Math.max(0, Math.min(1, age * 18, (life - age) * 6))
-      group.scale.setScalar(size)
-      update(light, 0.8, 0.8, 1.3)
+    draw(target, fire) {
+      group.lookAt(target)
+      update(light, fire ? 1.3 : 0.65, fire ? 1 : 0.65, 1.2)
     },
   }
 }

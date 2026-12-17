@@ -1,4 +1,4 @@
-import { isFang } from './weapon-effects.js'
+import { podSpec } from './pod-rules.js'
 const bounded = (x, low, high) => Math.max(low, Math.min(high, x))
 const field = (x, d) => (Number.isFinite(x) && x > 0 && x <= 600 ? x : d)
 export function footprint(g, kind) {
@@ -93,10 +93,9 @@ export function family(g, fallback = 'beam') {
   const n = g?.name || ''
   if (!g) return fallback
   if (!g.power) return 'utility'
-  if (isFang(g)) return 'pods'
+  if (podSpec(g)) return 'pods'
   if (g.type === 1) return 'melee'
   if (/散弹|散彈|霰弹|霰彈|扩散|散射|散布/.test(n)) return 'scatter'
-  if (/浮游炮|浮遊炮|浮游机|浮游刃|龙骑兵|龍騎兵/.test(n) && !/盾|防护/.test(n)) return 'pods'
   if (g.type === 2 || g.type === 0) return 'solid'
   if (
     /光束炮|光束加农|光束火箭|粒子炮|加农炮|矮星炮|破坏步枪|高出力|最大出力|高能炮|MEGA|破坏炮|重炮|VSBR|照射|光炮/i.test(

@@ -75,6 +75,7 @@ verifyRules()
     await start(p, process.env.ORBIT_PACK || 'D:/CEM')
     const shot = async (name) => p.screenshot({ path: 'test-visual/local-fx-' + name + '.png' })
     await p.click('#go')
+    await p.click('#stageGo')
     await p.evaluate(() => {
       window.frozen = true
       window.testTime = performance.now()
@@ -89,7 +90,7 @@ verifyRules()
         return { ...document.querySelector('#field').dataset }
       }, n)
     const restart = async () => {
-      for (const sel of ['#pause', '#panel button:last-child', '#go'])
+      for (const sel of ['#pause', '#panel button:last-child', '#go', '#stageGo'])
         await p.locator(sel).evaluate((el) => el.click())
       await tick(2)
     }
@@ -101,6 +102,8 @@ verifyRules()
       }
       throw Error(JSON.stringify(state))
     }
+    // Disable sticky touch aim before testing ground shots with the manual reticle.
+    await p.keyboard.press('f')
     const fireAt = async (dx, dy) => {
       await restart()
       await p.waitForFunction(() => !document.querySelector('#transform').disabled, null, { polling: 35 })
@@ -126,11 +129,11 @@ verifyRules()
       assert.equal(state.blastRadius, '2.5')
       return state
     }
-    const direct = await fireAt(-50, 0)
-    const near = await fireAt(-50, 23)
+    const direct = await fireAt(-27, 0)
+    const near = await fireAt(-28, 20)
     await tick(7)
     await shot('blast-near')
-    const edge = await fireAt(-82, 23)
+    const edge = await fireAt(-64, 20)
     const out = await fireAt(-110, 30)
     const air = await fireAt(0, 0)
     assert.equal(direct.blastContact, 'unit')

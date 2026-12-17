@@ -18,7 +18,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           build.onLoad({ filter: /battle\.js$/ }, (x) => ({
             contents: read(x.path).replace(
               '  return state\n}',
-              '  window.testBattle={me,bot,record,keys,actions,clean,reset,equip,follow,refresh,stagger,step:update,proc,effectFor,shots:()=>projectiles,canTrack};state.update=()=>{};return state\n}',
+              '  window.testBattle={me,bot,record,keys,actions,clean,reset,equip,follow,refresh,stagger,step:update,proc,effectFor,blocks,flight,launch,drones,toggleAssist,shots:()=>projectiles,canTrack};state.update=()=>{};return state\n}',
             ),
           }))
         },
@@ -66,6 +66,10 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
       2227: 'root',
       10307: 'guided',
       4079: 'fang',
+      del1: 'pods',
+      4674: 'pods',
+      5285: 'pods',
+      2011: 'pods',
       6565: 'overdrive',
       xunlei1: 'pull',
       1922: 'cloakShot',
@@ -137,14 +141,76 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
         }
         if (key === 'repair') me.hp = Math.floor(me.u.hp * 0.5)
         actions.add('fire')
-        if (key === 'guided' || key === 'fang') {
+        if (key === 'pods' || key === 'fang') {
+          const { drones, toggleAssist } = testBattle
+          const before = weapon.ammo
+          for (let j = 0; j < 60 && !drones.length; j++) tick()
+          ok(
+            drones.length === 1 && weapon.ammo === before - 1,
+            'deployment ' + field.tracking + ' ' + field.family,
+          )
+          const d = drones[0],
+            start = d.p.clone()
+          equip(1)
+          toggleAssist()
+          tick(30)
+          ok(start.distanceTo(d.p) > 3, 'launch')
+          bot.p.x += 3
+          tick(80)
+          ok(d.p.distanceTo(bot.p) < 6, 'chase')
+          ok(bot.hp < hp && +field.podShots >= 2, 'damage ' + bot.hp + ' ' + field.podShots)
+          ok(+field.damageCount >= 2, 'popups')
+          toggleAssist()
+          tick(300)
+          ok(!drones.length && +field.podShots === weapon.pod.rounds, 'return ' + field.podShots)
+          const result = field.podShots + ' attacks, hp -' + (hp - bot.hp)
+          if (key === 'pods') {
+            const { launch, blocks } = testBattle
+            launch(me, bot, 100, true, 2)
+            tick(3)
+            const here = drones[0].p.clone()
+            blocks.push({ x: here.x, z: here.z, w: 2, d: 2, h: here.y + 2 })
+            tick(2)
+            blocks.pop()
+            ok(!drones.length, 'terrain')
+            launch(me, bot, 100, true, 2)
+            const interceptor = drones[0].p.clone()
+            launch(bot, me, 100, false, 1, interceptor)
+            const beam = shots().at(-1)
+            beam.current.copy(interceptor)
+            // Check segment ordering with the pod between the shot and pilot.
+            beam.current.x += 1
+            beam.current.y += 1
+            beam.dir.set(-1, 0, 0)
+            const drone = drones[0]
+            drone.p.copy(beam.current)
+            drone.p.x -= 0.22
+            testBattle.flight(0.001)
+            ok(!drones.length && beam.fade > 0, 'intercept')
+            launch(me, bot, 100, true, 2)
+            tick(12)
+            proc(bot, bot, effectFor({ id: 46800 }))
+            tick(4)
+            ok(
+              drones.every((d) => d.phase === 'return'),
+              'stealth',
+            )
+            tick(100)
+            ok(!drones.length, 'recall')
+            launch(me, bot, 100, true, 2)
+            bot.hp = 0
+            tick()
+            ok(!drones.length, 'KO')
+          }
+          return result
+        }
+        if (key === 'guided') {
           for (let i = 0; i < 60 && !shots().length; i++) tick()
           const s = shots()[0]
           ok(s && s.guided, 'no seeker ' + field.path)
-          if (key === 'fang') ok(shots().length === 3 && s.profile.family === 'pods', 'fang classification')
           const dir = s.dir.clone()
           bot.p.x += 3
-          tick(key === 'fang' ? 19 : 6)
+          tick(6)
           ok(s.dir.x > dir.x + 0.02, 'no turn')
           proc(bot, bot, effectFor({ id: 46800 }))
           tick()

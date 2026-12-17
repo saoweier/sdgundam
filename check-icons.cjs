@@ -18,6 +18,7 @@ const assert = require('node:assert/strict')
     await shot('details')
     await p.tap('#panel button')
     await p.tap('#go')
+    await p.tap('#stageGo')
     const slots = p.locator('#weapons button:visible')
     await p.waitForFunction(() => document.querySelector('#field').dataset.form === 'fszy1')
     for (const [index, key] of [

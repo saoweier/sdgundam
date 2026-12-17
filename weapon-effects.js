@@ -1,3 +1,4 @@
+import { podLabel } from './pod-rules.js'
 import data from './effect-data.json'
 
 // 0238 weapon IDs -> 0265 effect IDs. Times in seconds. Attribute deltas are
@@ -62,7 +63,7 @@ export function guidance(g) {
 export function describe(g) {
   const e = effectFor(g)
   return [
-    guidance(g) ? '锁定追踪' : '',
+    podLabel(g) || (guidance(g) ? '锁定追踪' : ''),
     e
       ? (e.self ? '自身' : '命中') + ' · ' + e.label + (e.time ? ' ' + Number(e.time.toFixed(2)) + '秒' : '')
       : '',

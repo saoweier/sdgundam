@@ -21,13 +21,13 @@ async function startOnline() {
     )
     await $('#pack').onchange({ target: { files: [online], value: '' } })
     if (!room) throw Error('机库载入失败')
-    const initial = [...room.team, 'map_0005']
+    const initial = [room.team[room.selected], 'map_0005']
     total = online.sizeOf(initial)
     await Promise.all(initial.map(online.preload))
     label.textContent = '正在装配机体与场地'
     bar.style.width = '92%'
-    await $('#team').onclick()
-    if (!mechs.every((m) => m.asset)) throw Error(feedback.textContent)
+    await assemble(room.team, room.selected)
+    if (!mechs[selected].asset) throw Error(feedback.textContent)
     bar.style.width = '100%'
     boot.remove()
     $('#go').firstChild.textContent = '对战大厅 '
@@ -47,7 +47,7 @@ async function startOnline() {
 startOnline()
 import { lounge } from './lounge.js'
 function openHall() {
-  if (!pack?.online || !mechs[selected].asset) return start()
+  if (!pack?.online || !mechs[selected].asset) return openStages()
   const current = pack
   lounge({
     pack,
@@ -96,21 +96,41 @@ function openHall() {
             }
           }
         }
+        let nextForm = null
+        const base = current.catalog.get(own)
+        if (base?.other) {
+          const c = current.catalog.byId.get(base.nextId)
+          if (c)
+            try {
+              const model = await load(c.code, c)
+              const kit = room.kit(own)
+              paint(model.asset, kit)
+              nextForm = {
+                model,
+                unit: {
+                  ...fitted(c, defaults[index < 0 ? selected : index], kit),
+                  name: c.code.toUpperCase(),
+                },
+              }
+            } catch (error) {
+              console.warn('变形预装失败，进入战斗后重试', error.message)
+            }
+        }
         await switchStage(map)
         if (map !== mapIndex) throw Error('map')
-        return { self, index, rival, dispose }
+        return { self, index, rival, dispose, nextForm }
       } catch (e) {
         dispose()
         throw e
       }
     },
-    play({ self, index, rival }, session) {
+    play({ self, index, rival, nextForm }, session) {
       if (self) equip(self, selected)
       else select(index)
       room.remember(mechs[selected].asset.id)
       opponent?.model.dispose()
       opponent = rival
-      start(session)
+      start(session, nextForm)
     },
     back() {
       $('#modal').close()

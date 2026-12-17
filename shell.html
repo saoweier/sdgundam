@@ -18,7 +18,9 @@
  <section id="stats">
   <div class="serial"><b></b> <span></span></div>
   <h1></h1><div class="loadout"><strong></strong><span></span></div>
-  <div id="bars"></div><button id="details" hidden>技能与武装　›</button>
+  <div id="bars"></div>
+  <div id="unitSheet" hidden><div id="passList"></div><div id="gearList"></div></div>
+  <button id="details" hidden>详细参数　›</button>
  </section>
  <aside><div class="indicator"><span></span>系统就绪</div><div>HANGAR &nbsp; / &nbsp; 01</div></aside>
  <div id="hint"><button id="import">导入机体</button> <span><i data-i="rotate"></i> 拖动旋转</span> <select id="quick" hidden aria-label="切换快捷组"></select><button id="review" aria-label="动作预览">动作预览</button></div>
@@ -34,9 +36,8 @@
     </div>
   </div>
  </section>
- <section id="roster"><h3>快捷出击 <small>01 / 03</small></h3><div id="choices"></div></section>
+ <section id="roster" hidden><h3>快捷出击 <small>01 / 03</small></h3><div id="choices"></div></section>
  <section id="mission">
-  <select hidden id="stageSelect" aria-label="地图列表"></select><button id="map" aria-label="切换地图"><img alt=""><span><small></small><b></b></span><i data-i="swap"></i></button>
   <button id="go" aria-label="出击">出击 <i data-i="fast"></i></button>
  </section>
 </main>
@@ -82,12 +83,12 @@
   <button id="fullView" aria-label="全屏" title="全屏" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
   <button aria-label="暂停" id="pause"><i data-i="pause"></i></button>
   <div id="bearing" hidden></div><div id="sight" hidden><i></i><span>手动</span></div><div id="target"><div><b></b><div><span></span></div></div><i data-i="aim"></i><small></small></div>
-  <div id="conditions"><div id="myStatus"></div><div id="theirStatus"></div></div>
+  <div id="conditions"><div id="podsOut"></div><div id="myStatus"></div><div id="theirStatus"></div></div>
   <div id="perks" hidden></div><div id="perkAlert" hidden role="status"><strong>技能发动</strong><b></b></div>
 <div id="boostGauge" hidden><strong><svg viewBox="0 0 16 18" aria-hidden="true"><path fill="currentColor" d="M9 0h6L9 7h5L3 18l3-8H1z"/></svg>BOOST</strong><b></b><div><i></i></div></div>
 <div id="speedFX" hidden></div><div id="lockout" hidden></div><div id="radar" hidden><i></i></div><div id="notice" role="status"></div><div id="flash"></div>
   <div id="pad" aria-label="移动摇杆"><div></div></div>
-  <div id="blastNumber" hidden aria-hidden="true"><svg viewBox="0 0 32 32"><path fill="currentColor" d="M2 7l10 4 5-11 3 11 11-5-6 11 6 8-11-2-3 9-5-9-11 3 6-10z"/></svg><b></b></div>
+  <div id="damageLayer" aria-hidden="true"></div>
   <div id="weapons" role="group" aria-label="武器切换" hidden><button><b>1</b><i class="weaponArt"></i><span>近击</span><small></small></button><button><b>2</b><i class="weaponArt"></i><span>主射</span><small></small></button><button><b>3</b><i class="weaponArt"></i><span>副射</span><small></small></button></div>
   <div id="cut" hidden><strong></strong><span></span><i></i></div>
   <div id="actions"><button id="fire"><i data-i="aim"></i><span>射击</span><kbd>J</kbd></button><button id="boost" aria-label="推进" title="推进"><i data-i="fast"></i><span>推进</span><kbd>⇧</kbd></button><button id="jump" aria-label="跳跃" title="跳跃"><i data-i="up"></i><span>跳跃</span><kbd>空格</kbd></button><button id="transform" title="切换形态" hidden aria-label="变形"><i data-i="swap"></i><span>变形</span><kbd>R</kbd></button><button id="assist" title="自动索敌 · F" aria-label="自动索敌" aria-pressed="true"><i data-i="aim"></i><span>瞄准</span><kbd>F</kbd></button><button id="strike"><i data-i="slash"></i>近击<kbd>K</kbd></button><button id="ult"><i data-i="nova"></i><strong>爆发</strong> <span>0%</span><kbd>L</kbd></button></div>
@@ -117,9 +118,12 @@
   <footer><div><small id="roomRule"></small><b role="status" id="roomLog"></b></div><button id="unready" hidden>取消准备</button><button id="roomAction">准备</button></footer>
  </section>
 </dialog>
+<dialog id="stageDialog"><h2>选择场地</h2>
+  <select hidden id="stageSelect" aria-label="地图列表"></select><button id="map" aria-label="切换地图"><img alt=""><span><small></small><b></b></span><i data-i="swap"></i></button>
+<div><button id="stageBack">返回</button><button id="rollStage">随机地图</button><button class="primary" id="stageGo">出击</button></div></dialog>
 <dialog id="library" aria-labelledby="libTitle">
  <div class="kicker">LOCAL FILES　/　<span id="slot"></span></div>
- <h2 id="libTitle">导入机体</h2>
+ <h2 id="libTitle">导入机体</h2><select id="basePick" aria-label="内置机体"></select>
  <button id="dismiss" aria-label="关闭导入">×</button>
  <label class="file">选择资源包　.zdx + .zpk<input id="pack" type="file" multiple accept=".zdx,.zpk" aria-label="选择资源包"></label>
  <select id="squads" aria-label="切换快捷组" hidden>

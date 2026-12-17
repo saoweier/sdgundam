@@ -93,6 +93,11 @@ const errors = []
     await g.fill('#roomCode', code)
     await g.tap('#joinRoom')
     await h.waitForFunction(() => !document.querySelector('#roomAction').disabled)
+    if (process.argv.includes('--pods')) await h.selectOption('#selfPick', '4674')
+    if (process.argv.includes('--random')) {
+      await h.selectOption('[name=map]', 'random')
+      await g.waitForFunction(() => document.querySelector('[name=map]').value === 'random')
+    }
     if (process.argv.includes('--effects')) await h.selectOption('#selfPick', 'xunlei2')
     await g.selectOption('#selfPick', 'fengling1')
     await h.waitForFunction(() => document.querySelector('#rivalSeat h3')?.innerText.includes('风灵'))
@@ -112,6 +117,29 @@ const errors = []
     await Promise.all(
       [h, g].map((p) => p.waitForFunction(() => document.querySelector('#field').dataset.match === 'peer')),
     )
+    if (process.argv.includes('--random')) {
+      await Promise.all(
+        [h, g].map((p) => p.waitForFunction(() => document.querySelector('#field').dataset.map)),
+      )
+      const map = (p) => p.getAttribute('#field', 'data-map')
+      assert.equal(await map(h), await map(g))
+      console.log('Both peers drew map', await map(h))
+      assert.deepEqual(errors, [])
+      return
+    }
+    if (process.argv.includes('--pods')) {
+      await h.waitForFunction(() => document.querySelector('#field').dataset.tracking === 'locked')
+      await h.keyboard.press('i')
+      await g.waitForFunction(() => +document.querySelector('#field').dataset.enemyPods > 0)
+      await h.tap('#assist')
+      await h.waitForFunction(() => +document.querySelector('#field').dataset.damageCount >= 2)
+      await g.waitForFunction(() => +document.querySelector('#field').dataset.damageCount >= 2)
+      await cap(h, 'pursuit')
+      await h.waitForFunction(() => document.querySelector('#field').dataset.pods === '0')
+      console.log('Peer drone deployed, hit after unlock and returned')
+      assert.deepEqual(errors, [])
+      return
+    }
     if (process.argv.includes('--effects')) {
       await h.keyboard.press('i')
       await g.waitForFunction(() => document.querySelector('#field').dataset.enemyStatus?.includes('隐身'))

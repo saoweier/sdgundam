@@ -47,11 +47,12 @@ const assert = require('node:assert/strict')
     await p.waitForSelector('#collection', { state: 'hidden' })
     await p.setViewportSize({ width: 1080, height: 600 })
     await start(p, process.env.ORBIT_PACK || 'D:/CEM')
-    assert.equal(await p.textContent('h1'), 'BAIXUE1')
+    assert.equal(await p.getAttribute('#hangar', 'data-unit'), 'BAIXUE1')
     await p.click('#roomOpen')
     assert.equal(await p.textContent('#tickets'), '7')
     await p.click('#roomClose')
     await p.click('#go')
+    await p.click('#stageGo')
     await p.evaluate(() => {
       window.frozen = true
       window.testTime = performance.now()
@@ -66,7 +67,7 @@ const assert = require('node:assert/strict')
         return { ...document.querySelector('#field').dataset }
       }, n)
     const restart = async () => {
-      for (const sel of ['#pause', '#panel button:last-child', '#go'])
+      for (const sel of ['#pause', '#panel button:last-child', '#go', '#stageGo'])
         await p.locator(sel).evaluate((el) => el.click())
       await tick(2)
     }
@@ -101,6 +102,7 @@ const assert = require('node:assert/strict')
     await click('#saveTeam')
     await p.waitForFunction(() => !document.querySelector('#collection').open, null, { polling: 50 })
     await click('#go')
+    await click('#stageGo')
     await tick(1)
     await p.keyboard.down('w')
     await p.keyboard.down('Shift')
@@ -110,9 +112,17 @@ const assert = require('node:assert/strict')
     await p.keyboard.press('1')
     await p.keyboard.down('j')
     const values = new Set()
+    let canceled = false
     for (let n = 0; n < 75; n++) {
       let state = await tick(3)
       values.add(+state.stagger)
+      // FSZY1 has a long recovery after its fourth hit. Cancel to re-enter
+      // before the sparring partner can retaliate. The meter must survive.
+      if (!canceled && +state.stagger === 800) {
+        canceled = true
+        await p.keyboard.press('2')
+        await p.keyboard.press('1')
+      }
       if (+state.enemyDown > 0) break
     }
     console.log('melee', values)

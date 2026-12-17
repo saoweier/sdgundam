@@ -3410,29 +3410,6 @@ nav:has(#roomOpen:not([hidden])) {
 #weapons button[data-ammo='empty'] .weaponArt {
   opacity: 0.45;
 }
-#blastNumber {
-  position: absolute;
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  pointer-events: none;
-  color: #ffd168;
-  transform: translate(-50%, -50%);
-  font: italic 900 clamp(16px, 2vw, 27px) Arial;
-  filter: drop-shadow(0 1px 2px #411908);
-  text-shadow:
-    0 0 3px #301807,
-    1px 1px 2px #3c1501;
-}
-#blastNumber svg {
-  width: 1em;
-  height: 1em;
-  color: #ffac35;
-}
-#blastNumber.direct {
-  color: white;
-}
-
 #target.hasStagger > div::after {
   content: '';
   position: absolute;
@@ -3840,3 +3817,118 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
 }
 
 #hud:has(#radar:not([hidden])) #conditions { right: calc(var(--edge) + 72px); }
+
+#spec .selectedLine {background:#e0edff;color:#133f8b}
+
+/* Single-pilot hangar */
+#hangar:not(.studio) {
+  --dock-side:clamp(335px,39vw,630px);
+  --cta:clamp(48px,8vh,79px);
+  --gutter:clamp(16px,3vw,62px);
+  --marginY:clamp(10px,3vh,36px);
+  background:radial-gradient(ellipse at 31% 45%,#fff 5%,#e0eaf5 58%,#c5d5ea);
+}
+#hangar:not(.studio)::before {
+  background:linear-gradient(110deg,transparent 42%,#aac6de55 42% 43%,transparent 43% 45%,#fff4 45% 47%,transparent 47%);
+}
+#hangar:not(.studio)::after {
+  content:'';position:absolute;inset:0 0 0 auto;width:var(--dock-side);
+  background:#f5f9fded;box-shadow:-1px 0 #b2c5db;z-index:-1;
+}
+#hangar:not(.studio) :is(aside,#roster,#quick,#hint span,.loadout) { display:none }
+#hangar:not(.studio) #viewer {inset:0 var(--dock-side) 62px 0}
+#hangar:not(.studio) .ghost {right:var(--dock-side);font-size:min(13vw,21vh);overflow:hidden}
+#hangar:not(.studio) #stats {
+  inset:var(--marginY) var(--gutter) calc(var(--cta) + var(--marginY) + 14px) auto;
+  width:calc(var(--dock-side) - 2 * var(--gutter));pointer-events:auto;
+  display:flex;flex-direction:column;justify-content:center;gap:clamp(6px,1.9vh,20px);
+  overflow:auto;scrollbar-width:thin;scrollbar-color:#bfd1e6 transparent;
+}
+#hangar #stats>* {flex:none}
+#hangar #stats h1 {font-size:clamp(22px,min(2.65vw,4.9vh),49px);line-height:1.15;letter-spacing:-.025em;transform:none;text-shadow:none;margin:0;white-space:normal;overflow-wrap:anywhere}
+#hangar #stats .serial {font-size:clamp(12px,1.05vw,18px);letter-spacing:.07em}
+#hangar #bars {display:grid;grid-template-columns:repeat(4,1fr);margin:0;width:100%;max-width:none;gap:8px}
+#hangar #bars .stat {display:flex;gap:2px;flex-direction:column;align-items:start;font-size:clamp(12px,1vw,17px)}
+#hangar #bars b {font-size:1.26em;text-align:left;line-height:1.12;color:#192e4e}
+#hangar #bars .meter {display:none}
+#hangar #bars label{color:#546882;font-weight:600}
+#unitSheet {display:grid;gap:clamp(6px,1.65vh,18px)}
+#unitSheet button {
+  display:grid;grid-template-columns:clamp(38px,4vw,64px) minmax(0,1fr) auto;gap:9px;
+  text-align:left;align-items:center;font-size:clamp(13px,min(1.2vw,2.18vh),20px);
+  width:100%;height:clamp(33px,5.3vh,67px);border-bottom:1px solid #d4e0ec;
+}
+#unitSheet button:hover {background:#e2ecfc}
+#unitSheet strong {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#unitSheet small {color:#466081;font-size:.83em;max-width:11em;text-align:right}
+#passList i {color:#125ada;font:bold italic 1.08em Bahnschrift,sans-serif;text-align:center}
+#unitSheet .weaponArt {display:grid;align-items:center;justify-items:center;background:#173253;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%);height:75%;width:100%;position:static;transform:none}
+#unitSheet .weaponArt svg {width:74%;height:100%;max-height:3.5vh}
+#hangar #details {position:absolute;right:0;top:0;font-size:clamp(12px,1vw,16px);margin:0;padding:0 0 8px 10px;border:none;background:none;color:#1358cf}
+#hangar #stats .serial {min-height:18px}
+#hangar:not(.studio) #mission {
+  inset:auto var(--gutter) var(--marginY) auto;width:calc(var(--dock-side) - 2 * var(--gutter));height:var(--cta);
+  display:block;
+}
+#hangar #go {width:100%;height:100%;font-size:clamp(21px,3vh,36px)}
+#hangar:not(.studio) #hint {position:absolute;left:calc((100% - var(--dock-side))/2);bottom:var(--marginY);display:flex;gap:12px;transform:translateX(-50%);width:auto}
+#hangar #hint button {height:clamp(40px,5.25vh,56px);font-size:clamp(14px,1.1vw,19px);margin:0;padding:0 1.5em}
+#hangar #import {background:#fff;color:#133966;border:1px solid #abc1df}
+#stageDialog #map,#stageDialog #stageSelect,#basePick {position:static;display:flex;width:100%;margin:14px 0}
+#stageDialog select,#basePick {font:inherit;padding:10px}
+#stageDialog>div {display:flex;gap:18px;align-items:center;justify-content:space-between}
+@media(orientation:landscape) and (max-height:650px){
+  #hangar:not(.studio){--dock-side:clamp(295px,42vw,490px);--gutter:clamp(12px,2.25vw,24px);--marginY:10px;--cta:44px}
+  #hangar:not(.studio) #stats {justify-content:safe center;gap:5px;bottom:calc(var(--cta) + 17px)}
+  #hangar #stats h1{font-size:clamp(18px,4.9vh,28px)}
+  #hangar #bars .stat {flex-direction:row;gap:4px;align-items:center;font-size:11px}
+  #hangar #bars b {font-size:13px}
+  #hangar #bars {grid-template-columns:1.3fr 1fr 1fr 1fr;gap:3px}
+  #unitSheet button {height:clamp(25px,7.5vh,40px);font-size:12px;gap:6px;grid-template-columns:36px minmax(0,1fr) auto}
+  #unitSheet small {font-size:11px}
+  #unitSheet {gap:4px}
+  #hangar:not(.studio) #viewer {bottom:49px}
+}
+@media(orientation:portrait){
+  #hangar:not(.studio){--dock-side:100%;--marginY:12px;--gutter:6vw;--cta:48px}
+  #hangar:not(.studio)::after{top:44%}
+  #hangar:not(.studio) #viewer{inset:0 0 61%}
+  #hangar:not(.studio) #hint{left:50%;bottom:56.7%}
+  #hangar:not(.studio) #stats{top:46%;justify-content:safe center;gap:6px}
+  #unitSheet button{height:clamp(28px,4vh,43px)}
+  #unitSheet{gap:6px}
+  #hangar #stats h1{font-size:22px}
+}
+#damageLayer {position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.damagePop {
+  position:absolute;left:0;top:0;white-space:nowrap;color:#fffbe6;
+  font:italic 900 clamp(17px,2.3vw,31px)/1 Bahnschrift,Arial,sans-serif;
+  text-shadow:1px 2px 1px #132436,-1px -1px 1px #132436,1px -1px 1px #132436,-1px 1px 1px #132436;
+}
+.damagePop.heavy {color:#ffda54;font-size:clamp(22px,2.85vw,38px)}
+.damagePop.incoming {color:#ff9980}
+#hud.localHUD #actions #assist::after {display:none}
+#hud.localHUD #actions #assist span {
+  display:block;position:absolute;bottom:1px;left:50%;transform:translateX(-50%);white-space:nowrap;
+  width:auto;height:auto;overflow:visible;clip-path:none;
+  font-size:10px;line-height:1.1;background:#062e59cb;padding:1px 3px;border-radius:2px
+}
+#hud.localHUD #actions #assist i {transform:translateY(-4px) scale(.82)}
+#actions #transform.down {background:#ff7628}
+#conditions #podsOut {color:#cdffaa}
+
+
+#hangar:not(.studio) #stats {height:auto;justify-content:safe center}
+#hangar #bars {position:static}
+#hangar #stats .serial {position:relative}
+@media (orientation:landscape) and (max-height:355px){
+  #hangar:not(.studio) #stats {gap:2px}
+  #unitSheet button {height:22px}
+  #unitSheet {gap:1px}
+}
+@media(orientation:portrait){
+  #hangar #bars .stat {flex-direction:row;align-items:center;gap:4px}
+  #hangar #bars b{font-size:13px}
+  #hangar #bars {grid-template-columns:1.3fr 1fr 1fr 1fr;gap:4px}
+  #hangar:not(.studio) #viewer{bottom:62%}
+}

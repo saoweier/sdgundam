@@ -3,6 +3,11 @@ const { pathToFileURL } = require('node:url')
 const fs = require('node:fs/promises')
 const url = pathToFileURL(process.cwd() + '/index.html').href
 const btn = (page, name) => page.getByRole('button', { name, exact: true })
+async function chooseUnit(page, name) {
+  await page.tap('#import')
+  await page.selectOption('#basePick', { label: '内置机体 · ' + name })
+  await expect(page.locator('#library')).not.toBeVisible()
+}
 test.beforeEach(async ({ page }) => {
   page.on('pageerror', (error) => {
     throw error
@@ -12,11 +17,13 @@ test.beforeEach(async ({ page }) => {
 test('竖屏选机、切图、查看资料和空战报', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   for (const name of ['赤獠', '磐鲸', '疾隼']) {
-    await btn(page, name).tap()
+    await chooseUnit(page, name)
     await expect(page.getByRole('heading', { name })).toBeVisible()
   }
+  await page.tap('#go')
   await btn(page, '切换地图').tap()
-  await expect(page.getByText('落日环站', { exact: true })).toBeVisible()
+  await expect(page.locator('#map b')).toHaveText('落日环站')
+  await page.tap('#stageBack')
   await btn(page, '项目规划').tap()
   await expect(page.getByRole('link', { name: '新漫猫机体库' })).toHaveAttribute(
     'href',
@@ -28,9 +35,10 @@ test('竖屏选机、切图、查看资料和空战报', async ({ page }) => {
   await expect(btn(page, '出击')).toBeVisible()
 })
 test('触屏跳跃与推进消耗能量，暂停退出不留战报', async ({ page }) => {
-  await btn(page, '赤獠').tap()
+  await chooseUnit(page, '赤獠')
+  await page.tap('#go')
   await btn(page, '切换地图').tap()
-  await btn(page, '出击').tap()
+  await page.tap('#stageGo')
   await btn(page, /跳跃/).tap()
   await expect(page.getByText(/推进\s+11[1-3] \/ 120/)).toBeVisible()
   await btn(page, /推进/).tap()
@@ -43,7 +51,8 @@ test('触屏跳跃与推进消耗能量，暂停退出不留战报', async ({ pa
   await expect(btn(page, '导出 CSV')).toBeDisabled()
 })
 test('双指可同时移动与连射', async ({ page }) => {
-  await btn(page, '出击').tap()
+  await page.tap('#go')
+  await page.tap('#stageGo')
   const session = await page.context().newCDPSession(page)
   const stick = await page.getByLabel('移动摇杆').boundingBox()
   const fire = await btn(page, /射击/).boundingBox()
@@ -58,8 +67,8 @@ test('双指可同时移动与连射', async ({ page }) => {
 })
 for (const dodge of [false, true])
   test((dodge ? '预警时跳跃' : '原地连射') + '完成后保留战报并导出 CSV', async ({ page }) => {
-    await btn(page, '疾隼').tap()
-    await btn(page, '出击').tap()
+    await page.tap('#go')
+    await page.tap('#stageGo')
     await page.keyboard.down('j')
     const result = page.getByRole('dialog')
     if (dodge) {
@@ -90,7 +99,8 @@ for (const dodge of [false, true])
   })
 
 test('每次预警起跳，满能量爆发并完成对局', async ({ page }) => {
-  await btn(page, '出击').tap()
+  await page.tap('#go')
+  await page.tap('#stageGo')
   await page.keyboard.down('j')
   const result = page.getByRole('dialog')
   const warning = page.getByText(/红圈预警/)
@@ -135,7 +145,7 @@ test('每次预警起跳，满能量爆发并完成对局', async ({ page }) => 
 test('三台机体均能在动作预览中切换、定格和慢放', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   for (const name of ['疾隼', '赤獠', '磐鲸']) {
-    await btn(page, name).tap()
+    await chooseUnit(page, name)
     await btn(page, '动作预览').tap()
     const review = page.getByRole('region', { name: '动作预览' })
     await expect(review).toContainText(name)

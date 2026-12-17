@@ -65,6 +65,7 @@ const assert = require('node:assert/strict')
         await p.locator('#library').waitFor({ state: 'hidden', timeout: 8000 })
       }
       await p.click('#go')
+      await p.click('#stageGo')
       await p.evaluate(() => {
         window.frozen = true
         window.testTime = performance.now()
@@ -148,7 +149,7 @@ const assert = require('node:assert/strict')
           const sub = await until((s) => s.family !== launch.family, 16)
           console.log(sub.family, sub.pellets)
           assert.equal(sub.family, code === 'del1' ? 'pods' : 'solid')
-          if (code === 'del1') assert.equal(+sub.pellets, 3)
+          if (code === 'del1') assert.equal(+sub.pellets, 1)
           await tick(code === 'del1' ? 14 : 6)
           await shot(sub.family)
           await tick(40)

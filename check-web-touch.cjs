@@ -17,19 +17,29 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),ass
  if(await p.isVisible('#boot'))throw Error(await p.textContent('#bootLabel')+errors.join('/'))
  const roster=await p.locator('.pick span').allTextContents()
  console.log(roster,await p.locator('#stageSelect option').count())
- assert.deepEqual(roster,['FSZY1','FENGLING1','KEXI1'])
+ assert.equal(await p.getAttribute('#hangar','data-unit'),'FSZY1');assert.ok(await p.isHidden('#roster'))
  assert.equal(await p.locator('#stageSelect option').count(),19)
  assert.equal(await p.locator('#codes option').count(),473)
  console.log('initial',parts.size);assert.ok(parts.size<40)
  await p.screenshot({path:'test-visual/host-hangar.png'})
  await p.tap('#go')
  await p.tap('#cpuRoom')
+ await p.selectOption('[name=mode]','range')
  await p.tap('#roomAction')
  await p.waitForFunction(()=>document.querySelector('#roomAction').innerText==='开始对战')
  await p.tap('#roomAction')
  await p.waitForFunction(()=>document.querySelector('#field').dataset.form==='fszy1')
 
  const cdp=await p.context().newCDPSession(p)
+ const pad=await p.locator('#pad').boundingBox()
+ const push=(type,f)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:f==null?[]:[{id:4,x:pad.x+pad.width*(.5+f),y:pad.y+pad.height*.5}]})
+ await push('touchStart',0)
+ for(const [d,expect] of [[.6,false],[.77,true],[.6,true],[.47,false]]){
+    await push('touchMove',d)
+    await p.waitForFunction(want=>document.querySelector('#pad').classList.contains('sprint')===want,expect,{timeout:1200})
+ }
+ await push('touchEnd')
+ console.log('walking and boost thresholds OK')
  const keys=['#jump','#fire','#assist','#boost','#transform','#pause','#fullView','#ult','#weapons button:first-child','#weapons button:nth-child(2)','#weapons button:last-child','#pad','#boostGauge']
  for(const [width,height] of [[932,430],[844,390],[750,350],[667,375],[640,320],[568,320],[1024,768]]){
    await p.setViewportSize({width,height})

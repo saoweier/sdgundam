@@ -3,6 +3,7 @@ const { pathToFileURL } = require('node:url')
 test('按住升空并侧推，耗尽后落地恢复', async ({ page }) => {
   await page.goto(pathToFileURL(process.cwd() + '/index.html').href)
   await page.tap('#go')
+  await page.tap('#stageGo')
   const state = () => page.locator('#field').evaluate((el) => ({ ...el.dataset }))
   await page.keyboard.down('a')
   await page.keyboard.down('Shift')
@@ -26,6 +27,7 @@ test('按住升空并侧推，耗尽后落地恢复', async ({ page }) => {
 test('触屏推进上滑升空，下滑降落，取消触摸停止消耗', async ({ page }) => {
   await page.goto(pathToFileURL(process.cwd() + '/index.html').href)
   await page.tap('#go')
+  await page.tap('#stageGo')
   const c = await page.context().newCDPSession(page)
   const box = await page.locator('#boost').boundingBox()
   const pos = (y) => [{ id: 1, x: box.x + box.width / 2, y: box.y + box.height / 2 + y }]

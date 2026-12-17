@@ -41,6 +41,13 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
   const host = () => role === 'host',
     solo = () => role === 'cpu'
   const status = (s) => (log.textContent = s)
+  function rollMap() {
+    // Only the host (or solo player) samples. Peers preload the same resolved index.
+    if (!conf.random || role === 'guest') return
+    conf.map =
+      maps.length > 1 ? (conf.map + 1 + Math.floor(Math.random() * (maps.length - 1))) % maps.length : 0
+    rev++
+  }
   const eligible = (id) => valid(id) && (!conf.rank || conf.rank.includes(card(id).rank))
   const safeConfig = (c) =>
     c &&
@@ -100,7 +107,8 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
   function render(rebuild = false) {
     const guest = role === 'guest'
     if (rebuild) {
-      for (const k of ['map', 'rank', 'mode', 'seconds']) settings.elements[k].value = String(conf[k])
+      for (const k of ['map', 'rank', 'mode', 'seconds'])
+        settings.elements[k].value = k === 'map' && conf.random ? 'random' : String(conf[k])
       list($('#selfPick'), me)
       if (solo()) them = list($('#rivalPick'), them, me)
     }
@@ -137,13 +145,14 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
     $('#roomRule').textContent =
       conf.mode === 'range'
         ? matchMedia('(pointer: coarse)').matches
-          ? '移动靶 × 3 · 点按换锁，拖动开火键修正'
+          ? '移动靶 × 3 · 点按脱锁，长按换目标'
           : '移动靶 × 3 · 拖动准星切换目标'
         : conf.mode === 'points'
           ? '击破得分   S 5  /  A 4  /  B 3  /  C 2'
           : conf.mode === 'stock'
             ? '出击次数   S 2  /  A 2  /  B 3  /  C 4'
             : '先得 3 分获胜'
+    if (conf.random && ready) $('#roomRule').textContent = '随机地图 · ' + maps[conf.map].name
     if (!eligible(me)) status('请重新选择符合等级的出击机')
     else if (them && !eligible(them)) status('等待对方重选符合等级的机体')
   }
@@ -317,6 +326,7 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
     if (active) back()
     active = false
     cancel()
+    rollMap()
     sync()
     render()
     status(message)
@@ -325,7 +335,12 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
   function revise(e) {
     if (busy || ready) return
     if (role !== 'guest') {
-      for (const k of ['map', 'seconds']) conf[k] = +settings.elements[k].value
+      conf.seconds = +settings.elements.seconds.value
+      const random = settings.elements.map.value === 'random'
+      const draw = random && !conf.random
+      conf.random = random
+      if (draw) conf.map = Math.floor(Math.random() * maps.length)
+      if (!random) conf.map = +settings.elements.map.value
       for (const k of ['mode', 'rank']) conf[k] = settings.elements[k].value
       rev++
     }
@@ -338,7 +353,10 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
   }
   settings.onchange = $('#selfPick').onchange = $('#rivalPick').onchange = revise
   settings.onsubmit = (e) => e.preventDefault()
-  settings.elements.map.replaceChildren(...maps.map((m, i) => new Option(m.name, i)))
+  settings.elements.map.replaceChildren(
+    new Option('随机地图', 'random'),
+    ...maps.map((m, i) => new Option(m.name, i)),
+  )
   $('#unready').onclick = () => {
     if (!ready || busy) return
     ready = false

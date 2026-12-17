@@ -27,7 +27,10 @@ async function verify(p) {
     [1, 69],
     [0, 72],
   ]) {
-    await p.locator('.pick').nth(i).click()
+    await p
+      .locator('.pick')
+      .nth(i)
+      .evaluate((e) => e.click())
     await p.click('#review')
     assert.equal(await p.inputValue('#raw'), 'show')
     assert.equal(await p.locator('#raw option').count(), n + 2)
@@ -37,6 +40,7 @@ async function verify(p) {
     }
     await p.click('#return')
     await p.click('#go')
+    await p.click('#stageGo')
     await p.keyboard.down('j')
     await p.keyboard.press('Shift')
     await p.waitForTimeout(380)
@@ -72,7 +76,10 @@ async function run() {
   try {
     await start(p, dir)
     if (process.argv.includes('--preview') && process.argv.includes('--combat'))
-      await p.locator('.pick').nth(2).click()
+      await p
+        .locator('.pick')
+        .nth(2)
+        .evaluate((e) => e.click())
     if (!check) {
       await p.bringToFront()
       await p.locator('#go').waitFor({ state: 'visible' })

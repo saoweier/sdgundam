@@ -25,7 +25,8 @@ const { names, rows } = JSON.parse(
 const catalog = new Map(rows.map((c) => [c.code, c]))
 catalog.byId = new Map(rows.map((c) => [c.id, c]))
 applyReference(catalog)
-const data = require('./effect-data.json')
+const data = require('./effect-data.json'),
+  pods = require('./pod-types.json')
 const clean = (s) =>
   '"' +
   String(s)
@@ -49,7 +50,8 @@ async function audit() {
   const summary = {},
     output = [],
     special = new Set()
-  let guided = 0,
+  let deployed = 0,
+    guided = 0,
     effects = 0,
     total = 0,
     slots = 0
@@ -64,6 +66,8 @@ async function audit() {
         assert.ok(row, g.id + ' missing')
         assert.equal(row.effect, data.local[g.id] || 0, g.id + ' mapping')
         assert.equal(row.seeker, data.guidance[g.id] || 0, g.id + ' seeker')
+        if ([4, 5, 6].includes(row.behavior) || pods[g.id])
+          assert.equal(row.behavior, pods[g.id], g.id + ' pod class')
         if (row.effect) assert.ok(raw.effects.has(row.effect))
       }
       if (e) {
@@ -75,7 +79,8 @@ async function audit() {
         assert.ok(!w.melee && w.path.guided && w.path.speed > 0)
         guided++
       }
-      if (e || w.path.guided) {
+      if (w.pod) deployed++
+      if (e || w.path.guided || w.pod) {
         total++
         special.add(c.code)
       }
@@ -88,7 +93,15 @@ async function audit() {
         g.name,
         e?.id || '',
         e?.source || '',
-        w.path.guided ? (data.guidance[g.id] ? '客户端' : '武器名称') : '',
+        w.pod
+          ? pods[g.id]
+            ? '客户端 · ' + pods[g.id]
+            : '适配'
+          : w.path.guided
+            ? data.guidance[g.id]
+              ? '客户端'
+              : '武器名称'
+            : '',
         describe(g),
         w.stagger,
       ])
@@ -118,6 +131,7 @@ async function audit() {
     models: names.length,
     records: rows.length,
     slots,
+    deployed,
     guided,
     effects,
     total,

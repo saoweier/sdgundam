@@ -220,15 +220,16 @@ export function battle({
     trim = null
   const telemetry = $('#field').dataset
   telemetry.aimMode = touchLock ? 'persistent' : 'reticle'
+  assistant.removeAttribute('aria-pressed')
   assistant.classList.toggle('cycle', touchLock)
-  const label = touchLock ? '点按切换目标，长按切换自由瞄准' : '自动索敌 · F'
+  const label = touchLock ? '点按脱锁或重新索敌，长按换目标' : '自动索敌 · F'
   assistant.setAttribute('aria-label', label)
   assistant.title = label
   function switchLock() {
     if (!touchLock || !autoAim) return toggleAssist()
     if (casting || movie || state.paused) return
     if (assisting && Number(telemetry.candidates) < 2) {
-      say('仅一个目标 · 长按解锁', 0.8)
+      say('仅一个目标 · 点按脱锁', 0.8)
       return
     }
     tracker.next()
@@ -237,7 +238,7 @@ export function battle({
   function checkHold() {
     if (!lockPress || performance.now() - lockPress.start < 450) return
     lockPress = null
-    if (!movie && !state.paused && !state.waiting) toggleAssist()
+    if (!movie && !state.paused && !state.waiting) switchLock()
   }
   let autoAim = true,
     fPressed = null,
@@ -248,6 +249,7 @@ export function battle({
   const assistOn = () => autoAim || mouseAssist || keys.has('KeyF')
   function toggleAssist() {
     autoAim = !autoAim
+    lookDirty = true
     trim = null
     tracker.clear()
     assisting = false
@@ -310,8 +312,17 @@ export function battle({
         }
       })
   }
-  on(formButton, 'click', () => {
-    if (!state.paused && !movie) actions.add('transform')
+  function requestTransform() {
+    if (!state.paused && !state.waiting && !movie && !respawn && !formButton.disabled) {
+      formButton.classList.add('down')
+      actions.add('transform')
+    }
+  }
+  on(formButton, 'pointerdown', (e) => {
+    if (e.button === 0) requestTransform()
+  })
+  on(formButton, 'click', (e) => {
+    if (!e.detail) requestTransform()
   })
   const cut = $('#cut')
   const names = { melee: '近击', shell: '炮弹', rapid: '速射', beam: '光束', heavy: '重射' }
@@ -440,7 +451,7 @@ export function battle({
     const early = dest.model.asset.clips.has(key) || !me.model.asset.clips.has(key)
     if (early) swapForm(next)
     const clip = me.model.asset.clips.get(key)
-    const duration = clamp((clip?.end || 23) / 60, 0.32, 0.88)
+    const duration = clip ? clamp(clip.end / 115, 0.13, 0.27) : 0.09
     morph = { next, age: 0, key: clip ? key : null, duration }
     formCD = duration + 1.35
     me.action = { x: 0, z: 0 }
@@ -469,6 +480,7 @@ export function battle({
       }
     }
     if (actions.has('transform')) changeForm()
+    formButton.classList.remove('down')
     formButton.querySelector('span').textContent = morph
       ? '变形中'
       : formCD
@@ -720,12 +732,196 @@ export function battle({
   }
   const localFx = fxTrack()
   const projectiles = []
-  const blastNumber = $('#blastNumber')
-  let blastUntil = 0
-  const blastPoint = V()
-  function clearFx() {
-    blastNumber.hidden = true
-    blastUntil = 0
+  const drones = []
+  let podIndex = 0
+  function deployPod(a, target, spec, slot, profile, volley, power, source, serial) {
+    const enemy = a !== me
+    const rig = remotePod(scene, source, profile, spec.pod.blade, enemy)
+    const theta = 0.6 + 2.4 * (serial % 8)
+    drones.push({
+      rig,
+      serial,
+      a,
+      target,
+      slot,
+      profile,
+      volley,
+      spec,
+      theta,
+      age: 0,
+      tracking: 0,
+      shots: 0,
+      wait: 0.18,
+      phase: 'launch',
+      p: rig.group.position,
+      power: (power * (spec.pod.limit === 1 ? 1.9 : 1.45)) / spec.pod.rounds,
+    })
+    localFx.push(muzzleFlash(scene, profile, source))
+  }
+  function podShot(d, aim) {
+    const { a, target, spec, profile, volley, slot } = d
+    const enemy = a !== me,
+      source = d.p.clone(),
+      dir = aim.clone().sub(source).normalize()
+    const speed = spec.pod.blade ? 32 : 125
+    localFx.push(muzzleFlash(scene, profile, source))
+    sample(profile.sound, enemy ? 0.025 : 0.04)
+    projectiles.push({
+      source,
+      current: source.clone(),
+      dir,
+      points: [source.clone()],
+      aim,
+      profile,
+      trails: [bolt(scene, profile, enemy)],
+      target,
+      damage: d.power,
+      attacker: a,
+      stagger: spec.stagger,
+      effect: spec.effect,
+      slot,
+      speed,
+      length: spec.pod.blade ? 1.2 : 4.8,
+      big: false,
+      enemy,
+      guided: false,
+      arc: false,
+      travel: 0,
+      limit: 9,
+      fade: 0,
+      first: true,
+      volley,
+      pod: true,
+    })
+    if (!enemy) telemetry.podShots = String(Number(telemetry.podShots || 0) + 1)
+  }
+  function removeDrone(i, hit) {
+    const d = drones[i]
+    if (hit) hitFx(d.p, 0xffbb58, 6)
+    d.rig.dispose()
+    drones.splice(i, 1)
+  }
+  function updateDrones(dt) {
+    for (let i = drones.length - 1; i >= 0; i--) {
+      const d = drones[i],
+        { a, target, p, spec } = d,
+        rule = spec.pod
+      d.age += dt
+      if (!a.hp || !target.hp || respawn > 0 || d.age > rule.duration + 4) {
+        removeDrone(i, false)
+        continue
+      }
+      if (
+        !canTrack(a, target) ||
+        d.shots >= rule.rounds ||
+        d.tracking > rule.duration ||
+        (d.phase === 'launch' && d.age > 2.5)
+      )
+        d.phase = 'return'
+      const returning = d.phase === 'return'
+      const focus = center(returning ? a : target)
+      const theta = d.theta + d.age * (rule.blade ? 2.35 : 1.48)
+      const radius = Math.max(2.35, 3.6 * target.size)
+      const goal = returning
+        ? focus
+        : focus
+            .clone()
+            .add(V(Math.cos(theta) * radius, 1.05 + Math.sin(theta * 1.6) * 0.65, Math.sin(theta) * radius))
+      const delta = goal.clone().sub(p)
+      const velocity = d.phase === 'orbit' ? Math.max(17, rule.speed * 0.76) : rule.speed
+      const next = p.clone().add(delta.clampLength(0, velocity * dt))
+      if (blocked(p, next)) {
+        removeDrone(i, true)
+        continue
+      }
+      p.copy(next)
+      if (returning && p.distanceTo(focus) < 0.45) {
+        removeDrone(i, false)
+        continue
+      }
+      if (d.phase === 'launch' && p.distanceTo(focus) < radius + 1.1) d.phase = 'orbit'
+      let fired = false
+      if (d.phase === 'orbit') {
+        d.tracking += dt
+        d.wait -= dt
+        if (d.wait <= 0 && !target.protected && p.distanceTo(focus) < 6.8 && !blocked(p, focus)) {
+          podShot(d, focus)
+          d.shots++
+          d.wait = rule.cadence
+          fired = true
+        }
+      }
+      d.rig.draw(focus, fired)
+    }
+    const count = drones.filter((d) => d.a === me).length
+    telemetry.pods = String(count)
+    telemetry.enemyPods = String(drones.length - count)
+    const readout = $('#podsOut')
+    const msg = count ? '浮游单元 × ' + count : ''
+    if (readout.textContent !== msg) readout.textContent = msg
+  }
+  function canDeploy(a, w, target) {
+    if (!w.pod) return true
+    const range = (a.u.card.gear[a.rack.indexOf(w)].range / 100 || a.reach) * a.mods.range
+    return (
+      (a !== me || assisting) &&
+      canTrack(a, target) &&
+      center(a).distanceTo(center(target)) <= range &&
+      drones.filter((d) => d.a === a && d.spec === w).length < w.pod.limit
+    )
+  }
+  const numbers = []
+  let numberId = 0
+  function damagePop(unit, actual) {
+    const el = document.createElement('b')
+    const incoming = unit === me
+    el.className = 'damagePop' + (incoming ? ' incoming' : actual >= 1200 ? ' heavy' : '')
+    el.textContent = '−' + actual
+    const lane = numbers.some((n) => n.unit === unit) ? unit.nextDamageLane : 0
+    unit.nextDamageLane = (lane + 1) % 10
+    numbers.push({ el, unit, point: center(unit), time: t, lane, incoming })
+    $('#damageLayer').append(el)
+    if (numbers.length > 48) numbers.shift().el.remove()
+    telemetry.damageCount = String(++numberId)
+  }
+  function drawDamage() {
+    for (let i = numbers.length - 1; i >= 0; i--) {
+      const { point, el, time, lane, incoming } = numbers[i]
+      const age = t - time
+      if (age > 0.86) {
+        el.remove()
+        numbers.splice(i, 1)
+        continue
+      }
+      const screen = point.clone().project(camera)
+      const side = lane % 2 ? -1 : 1
+      const x = innerWidth * 0.5 * (1 + screen.x)
+      const y = innerHeight * 0.5 * (1 - screen.y)
+      const col = side * (Math.min(100, innerWidth * 0.1) + Math.sin(age * 3) * 16)
+      const row = Math.floor(lane / 2) * 21
+      el.hidden = screen.z > 1 || screen.z < -1 || Math.abs(screen.x) > 1.1 || Math.abs(screen.y) > 1.1
+      const left = clamp(x + col, 34, innerWidth - 34),
+        top = clamp(y - (incoming ? 35 : 12) - row - age * 61, 26, innerHeight - 42)
+      el.style.transform =
+        'translate3d(' +
+        left +
+        'px,' +
+        top +
+        'px,0) translate(-50%,-50%) scale(' +
+        (1 + 0.33 * Math.max(0, 1 - age * 7)) +
+        ')'
+      el.style.opacity = String(Math.min(1, (0.86 - age) * 4))
+    }
+  }
+  function clearFx(keepNumbers = false) {
+    for (const d of drones) d.rig.dispose()
+    drones.length = 0
+    $('#podsOut').textContent = ''
+    telemetry.pods = telemetry.enemyPods = telemetry.podShots = '0'
+    if (!keepNumbers) {
+      for (const n of numbers) n.el.remove()
+      numbers.length = 0
+    }
     localFx.clear()
     for (const s of projectiles) for (const trail of s.trails) trail.dispose()
     projectiles.length = 0
@@ -804,7 +1000,7 @@ export function battle({
       red = d.blue
       respawn = 2
       clean()
-      clearFx()
+      clearFx(true)
       say('重新出击', 1)
       return
     }
@@ -832,7 +1028,19 @@ export function battle({
       const p = bot.rack[d.slot].sequence[0]
       bot.recoil = { ...p, start: t, rate: bot.mods.rate }
       bot.striking = 0
-      launch(bot, me, 0, d.slot === 2, d.slot, V(...d.aim), !!d.guided)
+      launch(
+        bot,
+        me,
+        0,
+        d.slot === 2,
+        d.slot,
+        V(...d.aim),
+        !!d.guided,
+        Number.isSafeInteger(d.serial) ? d.serial : 0,
+      )
+    } else if (d.type === 'intercept' && Number.isSafeInteger(d.serial)) {
+      const i = drones.findIndex((p) => p.a === me && p.serial === d.serial)
+      if (i >= 0) removeDrone(i, true)
     } else if (d.type === 'swing' && [0, 1, 2].includes(d.slot) && bot.rack[d.slot].melee) {
       startSwing(bot, me, d.slot, Number.isInteger(d.combo) && d.combo >= 0 && d.combo < 9 ? d.combo : 0)
     } else if (d.type === 'cutSwing' && bot.striking) {
@@ -1034,8 +1242,8 @@ export function battle({
         ? !autoAim
           ? '自由瞄准  ·  点准星键恢复锁定'
           : rangeMode
-            ? '点按换锁  ·  拖动开火键修正'
-            : '拖动开火键修正  ·  长按锁定键解锁'
+            ? '点按脱锁  ·  长按换目标'
+            : '拖动开火键修正  ·  点按准星键脱锁'
         : rangeMode
           ? '拖动准星切换目标'
           : arena
@@ -1310,7 +1518,8 @@ export function battle({
     let radius = r.width * 0.31,
       d = Math.max(radius, Math.hypot(x, y))
     const old = outer
-    outer = d > radius * (outer ? 1.29 : 1.66)
+    // Leave a full-speed walking band outside the pad for peeking from cover.
+    outer = d > r.width * (outer ? 0.57 : 0.72)
     if (!old && outer) actions.add('boost')
     pad.classList.toggle('sprint', outer)
     sx = x / d
@@ -1359,7 +1568,7 @@ export function battle({
       if (key === 'assist' && lockPress?.id === e.pointerId) {
         if (e.type === 'pointerup') {
           checkHold()
-          if (lockPress && !movie && !state.paused && !state.waiting) switchLock()
+          if (lockPress && !movie && !state.paused && !state.waiting) toggleAssist()
         }
         lockPress = null
       }
@@ -1370,7 +1579,7 @@ export function battle({
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) on(el, event, release)
     on(el, 'click', (e) => {
       if (!e.detail && !movie && !state.paused) {
-        if (key === 'assist') switchLock()
+        if (key === 'assist') toggleAssist()
         else actions.add(key)
       }
     })
@@ -1658,6 +1867,7 @@ export function battle({
     let actual = Math.min(a.hp, n)
     a.action.hit = true
     a.hp -= actual
+    damagePop(a, actual)
     if (a === bot) transmit('hit', { n: actual, sp: grantAttacker })
     record[a !== me ? 'damage' : 'taken'] += actual
 
@@ -1877,6 +2087,7 @@ export function battle({
     slot = big ? 2 : 1,
     remoteAim = null,
     remoteGuided = false,
+    remoteSerial = 0,
   ) {
     const { profile: baseProfile, points } = a.model.discharge(big, slot, a.rack[slot].sequence[0].key)
     const spec = a.rack[slot]
@@ -1918,7 +2129,7 @@ export function battle({
       const arm = point.clone().sub(from)
       if (arm.length() > maxDistance) point.copy(from).add(arm.setLength(Math.max(0.1, maxDistance)))
     }
-    const offsets = clusterOffsets(profile.family)
+    const offsets = spec.pod ? [[0, 0]] : clusterOffsets(profile.family)
     const pod = profile.family === 'pods',
       scatter = profile.family === 'scatter'
     const volley = { counted: false, contacts: 0, affected: new Set() }
@@ -1939,71 +2150,63 @@ export function battle({
               ? 4.2
               : 11.5
     const speed = spec.path.speed || 45
-    const guided = spec.path.guided && canTrack(a, target) && (enemy ? !net || remoteGuided : assisting)
+    const serial = pod ? (enemy && net ? remoteSerial : ++podIndex) : undefined
+    const guided =
+      !!spec.pod || (spec.path.guided && canTrack(a, target) && (enemy ? !net || remoteGuided : assisting))
     if (!enemy) {
       telemetry.lastTrim = telemetry.trim
-      transmit('shot', { slot, aim: aim.toArray(), guided })
+      transmit('shot', { slot, aim: aim.toArray(), guided, serial })
       $('#field').dataset.velocity = String(speed)
       $('#field').dataset.path = spec.path.arc ? 'arc' : guided ? 'guided' : 'straight'
     }
     if (!sample(profile.sound, enemy ? 0.074 : big ? 0.21 : 0.155)) beep(enemy ? 414 : 722, 0.07, 135, 0.026)
-    for (const [j, [x, y]] of offsets.entries()) {
-      const source = points[0].clone()
-      if (pod) {
-        source
-          .copy(from)
-          .addScaledVector(right, x * 3.4 * a.size)
-          .addScaledVector(up, y * 3.2 * a.size)
-          .addScaledVector(axis, 1.25)
-        if (blocked(from, source)) source.copy(from).addScaledVector(up, a.size)
+    if (pod) deployPod(a, target, spec, slot, profile, volley, damage, from, serial)
+    else
+      for (const [j, [x, y]] of offsets.entries()) {
+        const source = points[0].clone()
+        if (blocked(from, source)) source.copy(from)
+        const origins =
+          offsets.length === 1 ? points.map((p) => (blocked(from, p) ? from.clone() : p)) : [source.clone()]
+        const dir = aim.clone().sub(source).normalize()
+        if (scatter)
+          dir
+            .addScaledVector(right, x * 0.086)
+            .addScaledVector(up, y * 0.086)
+            .normalize()
+        const trails = origins.map((p) => {
+          if (j === 0) localFx.push(muzzleFlash(scene, profile, p))
+          const trail = bolt(scene, profile, enemy)
+          return trail
+        })
+        projectiles.push({
+          source,
+          current: source.clone(),
+          dir,
+          points: origins,
+          aim,
+          profile,
+          trails,
+          target,
+          damage: damage / offsets.length,
+          attacker: a,
+          stagger: spec.stagger,
+          effect: spec.effect,
+          seeker: spec.path.seeker,
+          slot,
+          speed,
+          length,
+          big,
+          enemy,
+          guided,
+          curved: guided,
+          arc: spec.path.arc,
+          travel: 0,
+          limit: gun?.range ? (gun.range / 100) * a.mods.range : a.reach,
+          fade: 0,
+          first: true,
+          volley,
+        })
       }
-      if (blocked(from, source)) source.copy(from)
-      const origins =
-        offsets.length === 1 ? points.map((p) => (blocked(from, p) ? from.clone() : p)) : [source.clone()]
-      const dir = aim.clone().sub(source).normalize()
-      if (scatter)
-        dir
-          .addScaledVector(right, x * 0.086)
-          .addScaledVector(up, y * 0.086)
-          .normalize()
-      const delay = pod ? 0.18 + j * 0.13 : 0
-      if (pod) localFx.push(remotePod(scene, from, source, axis, delay, profile))
-      const trails = origins.map((p) => {
-        if (!pod && j === 0) localFx.push(muzzleFlash(scene, profile, p))
-        const trail = bolt(scene, profile, enemy)
-        if (pod) trail.group.visible = false
-        return trail
-      })
-      projectiles.push({
-        source,
-        current: source.clone(),
-        dir,
-        points: origins,
-        aim,
-        profile,
-        trails,
-        target,
-        damage: damage / offsets.length,
-        attacker: a,
-        stagger: spec.stagger,
-        effect: spec.effect,
-        seeker: spec.path.seeker,
-        slot,
-        speed,
-        length,
-        big,
-        enemy,
-        guided,
-        curved: guided,
-        arc: spec.path.arc,
-        travel: 0,
-        limit: gun?.range ? (gun.range / 100) * a.mods.range : a.reach,
-        fade: 0,
-        first: true,
-        volley,
-        delay,
-      })
-    }
     const field = $('#field')
     if (!enemy) {
       delete field.dataset.impact
@@ -2049,12 +2252,6 @@ export function battle({
           stagger(unit, s.stagger)
         }
         if (actual && s.big) shake = Math.max(shake, 0.17 * factor)
-        if (actual && radius && !s.enemy) {
-          blastPoint.copy(center(unit))
-          blastUntil = t + 0.72
-          blastNumber.querySelector('b').textContent = '−' + actual
-          blastNumber.classList.toggle('direct', unit === direct)
-        }
       }
     const intensity = radius
       ? clamp(radius * 0.28, 0.45, 1.5)
@@ -2087,15 +2284,10 @@ export function battle({
     s.volley.sound = true
   }
   function flight(dt) {
+    updateDrones(dt)
     localFx.update(dt)
     for (let i = projectiles.length - 1; i >= 0; i--) {
       const s = projectiles[i]
-      if (s.delay > 0) {
-        s.delay -= dt
-        if (s.delay > 0) continue
-        s.trails.forEach((o) => (o.group.visible = true))
-        localFx.push(muzzleFlash(scene, s.profile, s.source))
-      }
       if (s.fade > 0) {
         s.fade -= dt
         if (s.fade <= 0) {
@@ -2126,6 +2318,24 @@ export function battle({
             }
           }
         }
+        // A manual shot can intercept an enemy remote weapon before it hits
+        // the pilot. The same terrain sweep still gets the final say.
+        let intercepted = -1
+        if (drones.length && !s.pod && !s.profile.radius && !(net && s.enemy)) {
+          for (const [index, drone] of drones.entries()) {
+            if (drone.a === s.attacker || drone.phase === 'return') continue
+            const f = sweep(
+              s.current,
+              next,
+              { size: 0.195, p: drone.p.clone().add(V(0, -0.32, 0)) },
+              s.profile.shape,
+            )
+            if (f < fraction) {
+              fraction = f
+              intercepted = index
+            }
+          }
+        }
         const hit = Number.isFinite(fraction)
         if (hit) next.lerpVectors(s.current, next, fraction)
         let surface = obstruction(s.current, next)
@@ -2143,6 +2353,10 @@ export function battle({
           const outside = s.current.clone().lerp(next, lo).addScaledVector(s.dir, -0.006)
           if (surface === 'ground') outside.y = Math.max(outside.y, groundAt(outside.x, outside.z) + 0.012)
           resolve(s, outside, surface)
+        } else if (intercepted >= 0) {
+          if (!s.enemy) transmit('intercept', { serial: drones[intercepted].serial })
+          removeDrone(intercepted, true)
+          resolve(s, next, null)
         } else if (hit) {
           s.target = firstHit
           resolve(s, next, 'unit')
@@ -2338,7 +2552,8 @@ export function battle({
       [2, 0, 1].find((i) => {
         const w = bot.rack[i],
           g = bot.u.card?.gear[i]
-        if (!g || w.utility || !(w.effect || w.path.guided) || !ready(w)) return false
+        if (!g || w.utility || !(w.effect || w.path.guided || w.pod) || !canDeploy(bot, w, me) || !ready(w))
+          return false
         if (w.effect?.self && bot.statuses.has(w.effect.key)) return false
         if (w.melee) return dist < meleeShape(g, bot.size).reach
         return i !== 1 && dist <= (g.range ? (g.range / 100) * bot.mods.range : bot.reach)
@@ -2412,8 +2627,13 @@ export function battle({
       !me.action.punch &&
       !gun.melee &&
       !gun.utility &&
+      canDeploy(me, gun, bot) &&
       ready(gun) &&
       !me.cd
+    if (gun.pod && !canDeploy(me, gun, bot)) {
+      if (actions.has('fire') || quickShot) say(!assisting ? '先锁定目标' : '超出射程或浮游已放出', 0.75)
+      me.windup = me.queuedShot = null
+    }
     const sustained = me.heldFire && holding && me.lastSlot === gunSlot
     let fireNow = false
     if (firing) {
@@ -2465,6 +2685,7 @@ export function battle({
       !net &&
       (!me.stealth || canTrack(bot, me)) &&
       ready(botGun) &&
+      canDeploy(bot, botGun, me) &&
       !me.protected &&
       !botBlade &&
       !bot.striking &&
@@ -2593,6 +2814,8 @@ export function battle({
     }
     if (assistant.getAttribute('aria-pressed') !== String(autoAim)) {
       assistant.setAttribute('aria-pressed', String(autoAim))
+      assistant.querySelector('span').textContent = autoAim ? '脱锁' : '索敌'
+      assistant.setAttribute('aria-label', autoAim ? (touchLock ? '脱锁，长按切换目标' : '脱锁') : '重新索敌')
       assistant.title = touchLock
         ? autoAim
           ? label
@@ -2776,20 +2999,7 @@ export function battle({
       Math.floor(me.en) +
       ' / ' +
       me.cap
-    blastNumber.hidden = blastUntil <= t
-    if (!blastNumber.hidden) {
-      const projected = blastPoint.clone().project(camera)
-      const life = (blastUntil - t) / 0.72
-      blastNumber.hidden = projected.z > 1 || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1
-      blastNumber.style.left =
-        clamp(
-          50 + 50 * projected.x + (projected.x > 0.5 ? -1 : 1) * Math.max(11, 11500 / innerWidth),
-          8,
-          92,
-        ) + '%'
-      blastNumber.style.top = clamp(50 - 50 * projected.y - 5 - (1 - life) * 9, 10, 85) + '%'
-      blastNumber.style.opacity = clamp(life * 3, 0, 1)
-    }
+    drawDamage()
     notification.hidden = notifyTime <= 0
     if (notifyTime > 0 && skillAnimation) skillAnimation.currentTime = (2.1 - notifyTime) * 1000
     speedFX.hidden = !me.model.asset || (!me.powered && !me.lift)
@@ -2815,6 +3025,7 @@ export function battle({
     field.dataset.ultimate = $('#ult').dataset.mode
     field.dataset.cast = movie ? 'movie' : casting?.mode || castResult
     field.dataset.pulses = String(pulseHits)
+    field.dataset.map = String(mapIndex)
     field.dataset.form = me.model.asset?.id || ''
     field.dataset.changing = morph?.key || (morph ? 'switch' : '')
     field.dataset.exhaust = String(me.model.root.userData.exhaust || 0)

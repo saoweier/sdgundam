@@ -116,6 +116,7 @@ const { pathToFileURL } = require('node:url')
       }
       await click('.pick:nth-child(' + i + ')')
       await click('#go')
+      await click('#stageGo')
       await p.evaluate(() => {
         window.frozen = true
         window.testTime = performance.now()

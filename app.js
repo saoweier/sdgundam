@@ -1,4 +1,4 @@
-import { effectDetail, searchable } from './weapon-effects.js'
+import { effectDetail, searchable, describe } from './weapon-effects.js'
 import { fitted, paint, kitLabel } from './workshop.js'
 import { ultimateSpec, ultNames } from './ultimate.js'
 import { family, footprint, meleeShape, multiHits } from './collision.js'
@@ -158,7 +158,7 @@ $('#help').onclick = () =>
   popup(
     'FIELD MANUAL',
     '操作指南',
-    '<p>网页版默认 5 分钟常规战，按击破机体等级计分。死亡竞赛按出击次数决胜。离线版 90 秒内先得 3 分获胜。横屏更方便双手操作。</p><p>左侧摇杆移动。手机默认持续锁定，点准星键换目标，长按切到自由瞄准，再点恢复锁定。点开火键直接射击，按住连射，向任意方向轻拖可修正落点，松开回中。电脑端准星靠近敌机自动跟随，拖开换目标或自由观察。轻按 F 开关自动索敌，按住右键临时辅助。各弹种跟踪强度相同，不预测目标移动。选择近击后按住攻击进行连击。命中后切换武器或点推进可以收刀，武器槽亮青绿色时可立即取消。提前切换会放弃剩余打击。倒地值累计到 1000，目标倒地并暂时无敌。</p><p>点按推进短冲，长按持续推进。左摇杆可随时转向，推过外圈也能加速。按住跳跃爬升，空中按住推进平飞，沿推进键上滑爬升、下滑俯冲。共用蓝条，松开后落地恢复。拿到首分后，遇到红圈要及时移开或跳起。命中或受击积攒爆发，满槽后点击释放。</p><p>导入机体后，点武器栏或按 1 近击、2 主射、3 副射，Q 轮换。可变形机体按 R 切换形态。按住攻击键或 J 使用所选武器，K 快速近击，I 快速副射，L 释放满槽必杀。近战突进或远程弹命中后进入演出。范围必杀原地持续攻击，末段命中击倒。电脑用 WASD 移动，按住 Shift 推进，空格升空，C 下降，Esc 暂停。点击地图切换场地。</p>',
+    '<p>网页版默认 5 分钟常规战，按击破机体等级计分。死亡竞赛按出击次数决胜。离线版 90 秒内先得 3 分获胜。横屏更方便双手操作。</p><p>左侧摇杆移动。手机默认持续锁定，点准星键脱锁并自由转向，再点恢复索敌，长按换目标。点开火键直接射击，按住连射，向任意方向轻拖可修正落点，松开回中。电脑端准星靠近敌机自动跟随，拖开换目标或自由观察。轻按 F 开关自动索敌，按住右键临时辅助。各弹种跟踪强度相同，不预测目标移动。选择近击后按住攻击进行连击。命中后切换武器或点推进可以收刀，武器槽亮青绿色时可立即取消。提前切换会放弃剩余打击。倒地值累计到 1000，目标倒地并暂时无敌。</p><p>点按推进短冲，长按持续推进。左摇杆可随时转向，推过外圈也能加速。按住跳跃爬升，空中按住推进平飞，沿推进键上滑爬升、下滑俯冲。共用蓝条，松开后落地恢复。拿到首分后，遇到红圈要及时移开或跳起。命中或受击积攒爆发，满槽后点击释放。</p><p>导入机体后，点武器栏或按 1 近击、2 主射、3 副射，Q 轮换。可变形机体按 R 切换形态。按住攻击键或 J 使用所选武器，K 快速近击，I 快速副射，L 释放满槽必杀。近战突进或远程弹命中后进入演出。范围必杀原地持续攻击，末段命中击倒。电脑用 WASD 移动，按住 Shift 推进，空格升空，C 下降，Esc 暂停。在对战房间选择场地或随机地图。</p>',
     [['知道了']],
   )
 const columns = [
@@ -410,13 +410,10 @@ function resize() {
     const narrow = portrait()
     camera.fov = 25
     const local = !!mechs[selected].asset
-    const d = Math.max(
-      narrow ? 21.6 : 13.7,
-      (narrow ? (local ? 15 : 12.4) : local ? 27 : 24.48) / camera.aspect,
-    )
+    const d = Math.max(narrow ? 13 : 12.4, (local ? 18.8 : 14.8) / camera.aspect)
     camera.position.set(0, 1.744 + d * (local ? 0.065 : 0.169), d)
     camera.lookAt(0, 1.744, 0)
-    camera.setViewOffset(w, h, local && !narrow ? -w * 0.041 : 0, h * (narrow ? 0.079 : 0.054), w, h)
+    camera.setViewOffset(w, h, 0, h * 0.018, w, h)
   } else camera.fov = camera.aspect < 1 ? 65 : 53
   camera.updateProjectionMatrix()
 }
@@ -455,9 +452,61 @@ function select(i) {
   resize()
   hangar.add(mechs[i].root)
   $('.ghost').textContent = u.en
-  $('.serial b').textContent = 'OR–0' + (i + 1)
-  $('.serial span').textContent = u.en
-  $('h1').textContent = u.name
+  $('.serial b').textContent = u.card ? grade(u.card) + ' 级' : u.role
+  $('.serial span').textContent = u.card ? u.name : u.en
+  $('h1').textContent = u.card?.title?.replaceAll('\n', ' ') || u.name
+  $('#hangar').dataset.unit = u.name
+  $('#hangar').classList.toggle('hasCard', !!u.card)
+  $('#unitSheet').hidden = !u.card
+  if (u.card) {
+    const c = u.card
+    const row = (name, hint, icon, index) => {
+      const b = document.createElement('button')
+      const title = document.createElement('strong'),
+        meta = document.createElement('small'),
+        art = document.createElement('i')
+      title.textContent = name.replaceAll('\\n', ' ').replaceAll('\n', ' ')
+      meta.textContent = hint
+      b.title = title.textContent + ' · ' + hint
+      b.onclick = () => {
+        $('#details').click()
+        const item = icon
+          ? document.querySelectorAll('#spec .weaponRow')[index]
+          : Array.from(document.querySelectorAll('#spec b')).find((b) => b.textContent.startsWith(name))
+              ?.parentElement
+        if (item) {
+          item.classList.add('selectedLine')
+          item.scrollIntoView({ block: 'center' })
+        }
+      }
+      if (icon) {
+        art.className = 'weaponArt'
+        drawWeapon(art, icon)
+      } else art.textContent = '0' + (index + 1)
+      b.append(art, title, meta)
+      return b
+    }
+    $('#passList').replaceChildren(...c.passives.map((p, j) => row(p.name, skillRequirement(p, j), null, j)))
+    $('#gearList').replaceChildren(
+      ...c.gear.map((g, j) => {
+        const w = weaponSpec(g, j, mechs[i].asset)
+        const note =
+          j === 3
+            ? ultNames[ultimateSpec(g).mode]
+            : describe(g) ||
+              w.utility ||
+              (w.melee
+                ? '近战'
+                : { beam: '光束', cannon: '光炮', solid: '实弹', scatter: '散弹' }[family(g)] || '射击')
+        return row(
+          g?.name || ['近击', '射击', '未配备', '必杀'][j],
+          note + (j < 3 && g && !w.utility ? ' · ' + (w.cap ? w.cap + '发' : '∞') : ''),
+          weaponIcon(g, j),
+          j,
+        )
+      }),
+    )
+  }
   $('.loadout strong').textContent = u.role
   $('.loadout span').textContent = u.desc
   $('#details').hidden = !u.card
@@ -534,7 +583,7 @@ $('#details').onclick = () => {
       beam: '光束',
       solid: '实弹',
       scatter: '散弹 ×7',
-      pods: '浮游 ×3',
+      pods: w.pod?.blade ? '浮游刃' : '浮游炮',
       melee: '近战',
       utility: '辅助',
     }[cls]
@@ -557,14 +606,16 @@ $('#details').onclick = () => {
           '　距离 ' +
           g.range / 100 +
           ' m' +
-          (i !== 3 && !w.utility && w.path.speed
-            ? '　' +
-              (w.path.arc ? '抛物线' : w.path.guided ? '可追踪' : '直射') +
-              ' ' +
-              w.path.speed.toFixed(1) +
-              ' m/s' +
-              (w.path.explicit ? '（换算）' : '（估算）')
-            : '') +
+          (w.pod
+            ? '　追击间隔 ' + w.pod.cadence + ' 秒　最多同时 ' + w.pod.limit + ' 枚'
+            : i !== 3 && !w.utility && w.path.speed
+              ? '　' +
+                (w.path.arc ? '抛物线' : w.path.guided ? '可追踪' : '直射') +
+                ' ' +
+                w.path.speed.toFixed(1) +
+                ' m/s' +
+                (w.path.explicit ? '（换算）' : '（估算）')
+              : '') +
           (i === 3
             ? ''
             : (w.melee
@@ -821,7 +872,7 @@ async function assemble(ids, active) {
   }
   try {
     for (const [i, id] of ids.entries()) {
-      if (mechs[i].asset?.id !== id) pending.set(i, await load(id))
+      if ((!pack.online || i === active) && mechs[i].asset?.id !== id) pending.set(i, await load(id))
     }
     const enemyId = pack.pilots.find(
       (n) => !ids.includes(n) && pack.catalog?.has(n) && pack.catalog.get(n).gear[1],
@@ -966,11 +1017,20 @@ library.oncancel = (e) => {
   if (busy) e.preventDefault()
 }
 $('#import').onclick = () => {
-  $('#slot').textContent = '快捷位 0' + (selected + 1)
-  $('#restore').hidden = !mechs[selected].asset
+  $('#slot').textContent = '当前 · ' + units[selected].name
+  $('#basePick').hidden = !!pack?.online
+  $('#basePick').value = String(selected)
+  $('#restore').hidden = !!pack?.online || !mechs[selected].asset
   if (pack) list()
   library.showModal()
   if (pack) filter.select()
+}
+$('#basePick').replaceChildren(...defaults.map((u, i) => new Option('内置机体 · ' + u.name, i)))
+$('#basePick').onchange = () => {
+  const i = +$('#basePick').value
+  select(i)
+  equip(originals[i])
+  library.close()
 }
 $('#dismiss').onclick = () => library.close()
 $('#restore').onclick = () => equip(originals[selected])
@@ -1002,7 +1062,7 @@ $('#pack').onchange = async (e) => {
     })
     $('#roomOpen').hidden = $('#drawOpen').hidden = !room
     $('#catalog').hidden = false
-    $('#team').hidden = !presets.every((n) => pack.names.includes(n))
+    $('#team').hidden = pack.online || !presets.every((n) => pack.names.includes(n))
     $('#squads').hidden = true
     $('#squads').value = '0'
     $('#squads').onchange()
@@ -1257,7 +1317,7 @@ function leave(next = 'hangar') {
   releaseScreen()
   show(next)
 }
-function start(arena = null) {
+function start(arena = null, nextForm = null) {
   if (match) match.dispose()
   allowPortrait = false
   show('game')
@@ -1266,6 +1326,7 @@ function start(arena = null) {
     arena,
     models: mechs,
     async loadOther(card) {
+      if (nextForm) return nextForm
       const alt = pack.catalog.byId.get(card.nextId)
       await pack.preload?.(alt.code)
       const asset = await loadUnit(pack, alt.code, () => {}, alt)
@@ -1342,7 +1403,22 @@ function start(arena = null) {
   checkOrientation()
   preferLandscape()
 }
-$('#go').onclick = () => start()
+function openStages() {
+  stageSelect.hidden = false
+  stageSelect.replaceChildren(...maps.map((m, i) => new Option(m.name, i)))
+  stageSelect.value = String(mapIndex)
+  $('#stageDialog').showModal()
+}
+$('#stageBack').onclick = () => $('#stageDialog').close()
+$('#rollStage').onclick = () =>
+  switchStage((mapIndex + 1 + Math.floor(Math.random() * (maps.length - 1))) % maps.length)
+$('#stageGo').onclick = () => {
+  if (!stageSelect.disabled) {
+    $('#stageDialog').close()
+    start()
+  }
+}
+$('#go').onclick = openStages
 let last = performance.now(),
   still = matchMedia('(prefers-reduced-motion:reduce)').matches
 function frame(t) {

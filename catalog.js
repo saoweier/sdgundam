@@ -1,3 +1,4 @@
+import { podSpec } from './pod-rules.js'
 import { effectFor } from './weapon-effects.js'
 import { timing } from './timing.js'
 import { family } from './collision.js'
@@ -274,6 +275,7 @@ export function weaponSpec(g, i, asset) {
   const radius = i === 3 || ['scatter', 'pods'].includes(family(g)) ? 0 : blastRadius(g)
   return {
     radius,
+    pod: i < 3 ? podSpec(g) : null,
     path: trajectory(g, family(g)),
     shellSpeed: radius ? trajectory(g, family(g)).speed : 0,
     utility,
@@ -335,7 +337,7 @@ export async function readEffects(pack) {
     const seeker = !/Homin|ChainArm|FangInit|GadelazaMissile/i.test(tag)
       ? 0
       : Number(tag.match(/Class([1-4])/)?.[1]) || (/Boomerang/.test(tag) ? 5 : /ChainArm/.test(tag) ? 6 : 7)
-    return { effect: u(r, 132), seeker }
+    return { effect: u(r, 132), seeker, behavior: r[106] }
   })
   const effects = records(await pack.read('gdrs\\0265.gdt'), 1559, mask, (r) => ({
     name: text(r, 5),

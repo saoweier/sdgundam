@@ -27,6 +27,7 @@ const assert = require('node:assert/strict')
     await start(p, process.env.ORBIT_PACK || 'D:/CEM')
     const shot = async (name) => p.screenshot({ path: 'test-visual/local-fx-' + name + '.png' })
     await p.click('#go')
+    await p.click('#stageGo')
     await p.evaluate(() => {
       window.frozen = true
       window.testTime = performance.now()
@@ -41,7 +42,7 @@ const assert = require('node:assert/strict')
         return { ...document.querySelector('#field').dataset }
       }, n)
     const restart = async () => {
-      for (const sel of ['#pause', '#panel button:last-child', '#go'])
+      for (const sel of ['#pause', '#panel button:last-child', '#go', '#stageGo'])
         await p.locator(sel).evaluate((el) => el.click())
       await tick(2)
     }
