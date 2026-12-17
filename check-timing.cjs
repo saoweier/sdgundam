@@ -10,7 +10,7 @@ new Function(
     stdin: {
       resolveDir: process.cwd(),
       contents:
-        "export {model,animation} from './pack.js';export {openOnline} from './web-parts.js';export {applyReference} from './reference.js';export {createRack,spend,tickRack} from './catalog.js';export {swingTime,aimShot,canAim} from './timing.js'",
+        "export {weaponSockets} from './sockets.js';export {model,animation} from './pack.js';export {openOnline} from './web-parts.js';export {applyReference} from './reference.js';export {createRack,spend,tickRack} from './catalog.js';export {swingTime,aimShot,canAim} from './timing.js'",
     },
     platform: 'node',
     format: 'cjs',
@@ -49,6 +49,8 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
     ranged = 0,
     single = 0
   const rifles = []
+  const emitters = { event: 0, fallback: 0, estimated: 0 }
+  let chained = 0, paid = 0, contacts = 0, moving = 0, airborne = 0
   for (const code of all) {
     const c = pack.catalog.get(code)
     const raw = await pack.read('mdrs\\' + code + '.mod')
@@ -62,16 +64,34 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
         clips.set(key, { end })
       } catch {}
     }
-    const rack = createRack(c, { clips, fx: { events } })
+    const sockets = mod.exports.weaponSockets(new Set(nodes.map(n => n.name)))
+    const rack = createRack(c, { card: c, clips, fx: { events } })
     for (const [slot, w] of rack.entries()) {
       const g = c.gear[slot]
       if (!g || w.utility) continue
-      if (!w.melee) ranged++
+      if (!w.melee) {
+        ranged++
+        const key = w.sequence[0].key
+        const event = events.get(key)
+        const frame = event?.fire[0] ?? event?.lights[0]?.frame ?? 0
+        if (sockets.find(event, frame).length) emitters.event++
+        else if (sockets.fallback(g)) emitters.fallback++
+        else emitters.estimated++
+        if (key?.endsWith('_stay')) {
+          if (refs.has(key.replace(/_stay$/, '_run_forward'))) moving++
+          if (refs.has(key.replace(/_stay$/, '_jump'))) airborne++
+        }
+      } else if (w.sequence.length > 1) {
+        chained++
+        if (w.cap === 1) paid++
+        assert.equal(new Set(w.sequence.map(p => p.key)).size, w.sequence.length)
+      }
       for (const [n, p] of w.sequence.entries()) {
         const label = [code, slot + 1, n + 1]
         assert.ok(p.first > 0 && p.first < p.duration && p.cancel > 0 && p.interval > 0, label.toString())
         if (w.melee) {
           swings++
+          contacts += p.hits.length
           if (p.marker) markers++
           assert.ok(p.cancel >= p.first && p.cancel <= p.duration && p.duration <= p.interval)
           const fast = swingTime(w, n, 1.25)
@@ -113,7 +133,7 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
   rifles.sort((a,b) => a - b)
   const middle = Math.floor(rifles.length / 2)
   console.log({
-    models: all.length,
+    models: all.length, emitters, moving, airborne, chained, paid, contacts,
     swings,
     markers,
     ranged,

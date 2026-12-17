@@ -17,12 +17,15 @@ function sequences(g, i, asset, blade) {
   const valid = (k) => has(k) && asset.fx?.events?.get(k)?.fire.length
   if (blade) {
     const prefix = family + '_stay'
-    if (has(action) && !/_dash\d+$|_stay0?1$/.test(action)) return [action]
+    const numbered = action.match(/_stay(\d+)$/)
+    if (has(action) && !/_dash\d+$/.test(action) && !numbered) return [action]
     for (const zero of ['0', '']) {
       const group = []
-      for (let j = 1; j <= 9; j++) {
+      for (let j = Number(numbered?.[1]) || 1; j <= 9; j++) {
         const name = prefix + zero + j
         if (!has(name)) break
+        // Some rigs place another slot's opener in the same action family.
+        if (group.length && asset.card?.gear.some((gun, slot) => slot !== i && gun?.action === name)) break
         if (valid(name)) group.push(name)
       }
       if (group.length) return group
@@ -46,17 +49,14 @@ export function timing(g, i, asset) {
     const ratio = bound(cue / end, 0.06, 0.88)
     const marker = (blade ? event?.follow : event?.recovery)?.find((n) => n > cue && n <= end)
     const close = marker ? marker / end : ratio + (1 - ratio) * 0.4
-    const parts = blade ? multiHits(g) : 1
     if (blade) {
-      const duration = bound(end / (30 * factor), 0.18 + (parts - 1) * 0.076, parts > 1 ? 1.15 : 0.68)
-      const first = duration * Math.min(ratio, parts === 1 ? 0.82 : 0.26)
+      // A clip is one input. Multiple contact events within it are not extra inputs.
+      const parts = cues.length || multiHits(g)
+      const duration = bound(end / (30 * factor), 0.18 + (parts - 1) * 0.033, parts > 1 ? 2.1 : 0.68)
       const hits = Array.from({ length: parts }, (_, n) =>
-        n === 0
-          ? first
-          : cues.length === parts
-            ? (duration * cues[n]) / end
-            : first + ((duration * 0.81 - first) * n) / (parts - 1),
+        duration * (cues.length ? bound(cues[n] / end, 0.025, 0.96) : ratio + (0.88 - ratio) * n / parts),
       )
+      const first = hits[0]
       const cancel = Math.min(duration, Math.max(first + 0.026, close * duration))
       return {
         key,
@@ -122,13 +122,14 @@ export function aimShot(a, slot, now) {
   const age = now - q.start
   if (w.cd > 0 || age + 1e-7 < q.wait) {
     const remaining = Math.max(w.cd, q.wait - age)
-    a.action.pose = { key: p.key, phase: Math.max(0, p.first - remaining * q.rate) / p.duration }
+    a.action.pose = { key: p.key, cue: p.first / p.duration, phase: Math.max(0, p.first - remaining * q.rate) / p.duration }
     return false
   }
   a.windup = null
   a.action.shot = true
-  a.action.pose = { key: p.key, phase: p.first / p.duration }
-  a.recoil = { key: p.key, slot, first: p.first, duration: p.duration, start: now, rate: q.rate }
+  w.burstIndex = q.chained ? (w.burstIndex || 0) + 1 : 0
+  a.action.pose = { key: p.key, burstIndex: w.burstIndex, cue: p.first / p.duration, phase: p.first / p.duration }
+  a.recoil = { key: p.key, slot, burstIndex: w.burstIndex, first: p.first, duration: p.duration, start: now, rate: q.rate }
   a.lastShot = now
   a.lastSlot = slot
   a.cd = p.cancel / q.rate

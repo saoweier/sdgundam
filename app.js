@@ -4,7 +4,7 @@ import { drawSkill } from './skill-ui.js'
 import { effectDetail, searchable, describe } from './weapon-effects.js'
 import { fitted, paint, kitLabel } from './workshop.js'
 import { ultimateSpec, ultNames } from './ultimate.js'
-import { family, footprint, meleeShape, multiHits } from './collision.js'
+import { family, footprint, meleeShape } from './collision.js'
 import { weaponIcon, drawWeapon } from './weapon-icons.js'
 import { applyReference, grade } from './reference.js'
 import { collection } from './collection.js'
@@ -503,7 +503,9 @@ function select(i) {
                 : { beam: '光束', cannon: '光炮', solid: '实弹', scatter: '散弹' }[family(g)] || '射击')
         return row(
           g?.name || ['近击', '射击', '未配备', '必杀'][j],
-          note + (j < 3 && g && !w.utility ? ' · ' + (w.cap ? w.cap + '发' : '∞') : ''),
+          note + (w.melee && w.sequence.length > 1 && j < 3
+            ? ' · ' + (w.cap ? '1发' : '') + w.sequence.length + '段'
+            : j < 3 && g && !w.utility ? ' · ' + (w.cap ? w.cap + '发' : '∞') : ''),
           weaponIcon(g, j),
           j,
         )
@@ -594,7 +596,9 @@ $('#details').onclick = () => {
     const shape = meleeShape(g, mechs[selected].combatScale)
     const detail =
       cls === 'melee'
-        ? '　触及 ' + shape.reach.toFixed(2) + ' m　' + multiHits(g) + ' 段'
+        ? '　触及 ' + shape.reach.toFixed(2) + ' m　' +
+          (w.sequence.length > 1 ? (w.cap ? '每套耗 1 发，' : '') + '连按 ' + w.sequence.length + ' 段　' : '') +
+          w.sequence.map(p => p.hits.length).join(' + ') + ' 次判定'
         : cls === 'utility'
           ? ''
           : '　判定宽 ' + footprint(g, kind).width.toFixed(2) + ' m'

@@ -1,3 +1,4 @@
+import { arenaMotion } from './cover.js'
 import { drawSkill, skillInfo } from './skill-ui.js'
 import { effectFor, applyModifiers, drainRack, canTrack, statusLine, steer } from './weapon-effects.js'
 import { swingTime, aimShot, canAim } from './timing.js'
@@ -116,12 +117,13 @@ export function battle({
       }
     return best
   }
+  const motion = arenaMotion(blocks, bounds, world.groundAt && groundAt)
   const [spawnX, spawnZ] = spawnLane()
   blocks.forEach((b) => (b.g.visible = true))
   // Include the endpoint, even on flat stages and sub-step movements.
   function obstruction(p, q) {
     if (blocks.some((b) => intersect(p, q, b))) return 'wall'
-    const steps = world.groundAt ? Math.max(1, Math.ceil(p.distanceTo(q) / 0.45)) : 1
+    const steps = world.groundAt ? Math.max(1, Math.ceil(p.distanceTo(q) / 0.16)) : 1
     for (let i = 1; i <= steps; i++) {
       const t = i / steps
       if (groundAt(p.x + (q.x - p.x) * t, p.z + (q.z - p.z) * t) >= p.y + (q.y - p.y) * t) return 'ground'
@@ -396,6 +398,7 @@ export function battle({
   function equip(i) {
     if (!kinds?.[i] || movie || casting || me.stun > 0 || morph) return
     if (weapon !== i) {
+      if (me.swing) me.swing.closed = true
       me.queuedMelee = me.queuedShot = null
       me.recoil = null
       if (me.striking > 0) requestCancel(me)
@@ -919,8 +922,13 @@ export function battle({
     const incoming = unit === me
     el.className = 'damagePop' + (incoming ? ' incoming' : actual >= 1200 ? ' heavy' : '')
     el.textContent = '−' + actual
-    const lane = numbers.some((n) => n.unit === unit) ? unit.nextDamageLane : 0
-    unit.nextDamageLane = (lane + 1) % 10
+    const previous = numbers.filter(n => n.unit === unit)
+    if (previous.length >= 8) {
+      previous[0].el.remove()
+      numbers.splice(numbers.indexOf(previous[0]), 1)
+    }
+    const lane = previous.length ? unit.nextDamageLane : 0
+    unit.nextDamageLane = (lane + 1) % 8
     numbers.push({ el, unit, point: center(unit), time: t, lane, incoming })
     $('#damageLayer').append(el)
     if (numbers.length > 48) numbers.shift().el.remove()
@@ -940,10 +948,10 @@ export function battle({
       const x = innerWidth * 0.5 * (1 + screen.x)
       const y = innerHeight * 0.5 * (1 - screen.y)
       const col = side * (Math.min(100, innerWidth * 0.1) + Math.sin(age * 3) * 16)
-      const row = Math.floor(lane / 2) * 21
+      const row = Math.floor(lane / 2) * 27
       el.hidden = screen.z > 1 || screen.z < -1 || Math.abs(screen.x) > 1.1 || Math.abs(screen.y) > 1.1
       const left = clamp(x + col, 34, innerWidth - 34),
-        top = clamp(y - (incoming ? 35 : 12) - row - age * 61, 26, innerHeight - 42)
+        top = clamp(y - (incoming ? 35 : 4) - row - age * 35, 26, innerHeight - 42)
       el.style.transform =
         'translate3d(' +
         left +
@@ -1068,8 +1076,12 @@ export function battle({
     ) {
       bot.action.shot = true
       const p = bot.rack[d.slot].sequence[0]
-      bot.recoil = { ...p, start: t, rate: bot.mods.rate }
+      bot.recoil = {
+        ...p, slot: d.slot, start: t, rate: bot.mods.rate,
+        burstIndex: Number.isSafeInteger(d.index) && d.index >= 0 ? d.index : 0,
+      }
       bot.striking = 0
+      animateUnit(bot, me, 0)
       launch(
         bot,
         me,
@@ -1117,6 +1129,7 @@ export function battle({
     const floor = groundAt(position.x, position.z)
     position.y = clamp(position.y, floor, Math.max(14, floor + 4, groundAt(spawnX, spawnZ) + 14))
     bot.p.lerp(position, 1 - Math.exp(-32 * dt))
+    motion.recover(bot)
     bot.speed.set(...d.vel)
     bot.powered = bot.action.boosting = !!d.boost
     bot.lift = bot.action.lift = !!d.lift
@@ -1174,6 +1187,7 @@ export function battle({
       'meleeSlot',
       'meleeDamage',
       'meleePart',
+      'meleeCombo',
       'family',
       'diameter',
       'pellets',
@@ -1186,6 +1200,8 @@ export function battle({
       'blastPoint',
       'fx',
       'emitters',
+      'muzzles',
+      'obstructed',
       'tracer',
       'sfx',
       'kind',
@@ -1269,6 +1285,9 @@ export function battle({
         }
         a.homeX = a.p.x
       }
+      a.p.y = groundAt(a.p.x, a.p.z)
+      a.safe = null
+      motion.recover(a)
       a.p.y = groundAt(a.p.x, a.p.z)
       a.model.reset()
       a.model.root.visible = a.shade.visible = true
@@ -1750,6 +1769,14 @@ export function battle({
       if (!sample(a.model.asset?.fx.sound(s.key || 'atk01_stay01'), 0.15)) beep(660, 0.14, 117)
     }
   }
+  // The cartridge buys a finite sequence, never another opener. Keep the
+  // reload ticking in the background, even while the next cut is available.
+  function nextCut(a, slot) {
+    const last = a.swing
+    if (!last || last.cut || last.closed || a.strikeSlot !== slot || t > last.start + last.duration + 0.36)
+      return 0
+    return (last.combo + 1) % a.rack[slot].sequence.length
+  }
   function startSwing(a, target, slot, remoteIndex) {
     const g = a.u.card?.gear[slot]
     const shape = meleeShape(g, a.size)
@@ -1774,12 +1801,10 @@ export function battle({
       a.dir.set(Math.sin(shape.heading), 0, Math.cos(shape.heading))
       if (a === me && !a.powered) sample(a.model.asset?.fx.sound('boost_forward_01'), 0.12)
     }
-    const w = a.rack[slot],
-      last = a.swing
-    onUse(a, w)
+    const w = a.rack[slot]
+    shape.combo = (remoteIndex ?? nextCut(a, slot)) % w.sequence.length
+    if (!shape.combo || !w.cap) onUse(a, w)
     shape.effect = w.effect
-    const chain = last && !last.cut && a.strikeSlot === slot && t - last.start <= last.interval + 0.36
-    shape.combo = (remoteIndex ?? (chain ? last.combo + 1 : 0)) % w.sequence.length
     Object.assign(shape, swingTime(w, shape.combo, a.mods.rate))
     shape.start = t
     shape.parts = shape.hits.length
@@ -1815,6 +1840,16 @@ export function battle({
       !meleeContact(a, target, shape, shape.heading)
     )
       return
+    // Catch up closely spaced cues on slow frames, without banking missed
+    // hits while the target was out of reach or behind cover.
+    while (shape.nextPart + 1 < shape.parts && shape.hits[shape.nextPart] < t - shape.start - 0.08)
+      shape.nextPart++
+    while (shape.nextPart < shape.parts && shape.hits[shape.nextPart] <= t - shape.start + 1e-7) {
+      if (target.protected || target.hp <= 0) break
+      landCut(a, target, shape)
+    }
+  }
+  function landCut(a, target, shape) {
     shape.nextPart++
     const power = a.strikePower || a.u.melee
     const dealt = damage(a, target, power, 'melee')
@@ -1838,6 +1873,7 @@ export function battle({
     if (a === me) {
       const hud = $('#field').dataset
       hud.meleeSlot = String(a.strikeSlot + 1)
+      hud.meleeCombo = String(shape.combo + 1)
       hud.meleePart = String(shape.nextPart)
       hud.meleeDamage = String(dealt)
     }
@@ -1870,6 +1906,7 @@ export function battle({
     if (e.key === 'stun') a.controlWait = 1.05
     if (from === me) transmit('proc', { weapon: e.weapon })
     if (e.key === 'empty') {
+      if (a.swing) a.swing.closed = true
       drainRack(a.rack)
       if (a === me && other) {
         const parked = alt ? original : other
@@ -1912,6 +1949,8 @@ export function battle({
     if (!w.utility || a.cd || a.striking || a.windup || a.stun || !ready(w)) return
     spend(w, a.mods.rate)
     a.cd = 0.45
+    const pose = w.sequence[0]
+    if (pose.key) a.recoil = { ...pose, first: 0, slot: 2, start: t, rate: a.mods.rate }
     if (w.effect) onUse(a, w)
     else if (w.utility === '突进') dash(a, move)
     if (a === me) say(w.utility + '已启动')
@@ -1942,6 +1981,7 @@ export function battle({
       attacker.queuedMelee = attacker.queuedShot = null
       attacker.windup = null
       // A knockdown ends damage, but the attacker still has to recover.
+      if (attacker.swing) attacker.swing.closed = true
       if (attacker.striking) attacker.swing.nextPart = attacker.swing.parts
       attacker.heldFire = false
     }
@@ -2028,7 +2068,6 @@ export function battle({
       v.multiplyScalar(0.22)
       boost = false
     }
-    const prev = a.p.clone()
     // A tap buys a short impulse. Holding either control uses one reservoir.
     if (a.depleted && a.en >= 12 && !boost && vertical <= 0) a.depleted = false
     const active = a.en > 0 && !a.depleted
@@ -2092,24 +2131,7 @@ export function battle({
         const allowed = Math.max(0, range - 1.35 * (me.size + enemy.size)) / Math.max(dt, 0.001)
         if (toward > allowed) a.speed.addScaledVector(delta, allowed - toward)
       }
-    const count = Math.max(1, Math.ceil((a.speed.length() * dt) / 0.48))
-    for (let i = 0; i < count; i++) {
-      for (const axis of ['x', 'z']) {
-        const old = a.p[axis],
-          edge = bounds[axis === 'x' ? 0 : 1]
-        a.p[axis] = clamp(old + (a.speed[axis] * dt) / count, -edge, edge)
-        if (
-          groundAt(a.p.x, a.p.z) > Math.max(prev.y, groundAt(prev.x, prev.z)) + 0.96 * a.size ||
-          blocks.some((b) => inside(a.p, b, 0.74 * a.size) && prev.y < b.h - 0.001)
-        ) {
-          a.p[axis] = old
-          a.speed[axis] = 0
-        }
-      }
-    }
-    let floor = groundAt(a.p.x, a.p.z)
-    for (const b of blocks)
-      if (inside(a.p, b, 0.74 * a.size) && prev.y >= b.h - 0.001) floor = Math.max(floor, b.h)
+    const floor = motion.move(a, dt)
     if (cast) a.vy = 0
     else if (vertical < 0 && !a.ground) a.vy = -14
     else if (a.lift) a.vy = T.MathUtils.lerp(a.vy, vertical * 8.8, 1 - Math.exp(-dt * 17))
@@ -2165,12 +2187,18 @@ export function battle({
       return
     }
     const input = a.action
+    if (input.shot && a.recoil) {
+      const g = a.u.card?.gear[a.recoil.slot]
+      input.kick = family(g) === 'cannon' ? 0.082 : g?.power < 400 ? 0.018 : 0.046
+    }
     if (a.striking && a.swing && !a.swing.closing) {
       input.pose = { key: a.swing.key, phase: 1 - a.striking / a.swing.duration, blade: true }
     } else if (a.recoil && !input.pose) {
       const r = a.recoil,
         elapsed = (t - r.start) * r.rate + r.first
-      if (elapsed < r.duration) input.pose = { key: r.key, phase: elapsed / r.duration, blade: false }
+      if (elapsed < r.duration) input.pose = {
+        key: r.key, burstIndex: r.burstIndex, cue: r.first / r.duration, phase: elapsed / r.duration, blade: false,
+      }
       else a.recoil = null
     }
     if (input.punch && a.model.asset) localFx.push(slashArc(scene, a, !!(a.reverse = !a.reverse)))
@@ -2194,8 +2222,21 @@ export function battle({
     })
     a.action = { x: 0, z: 0 }
   }
-  // One gameplay projectile can have several visual sources. Multiple emitters
-  // share a single damage event, and never multiply the recorded hit count.
+  function barrelBase(a, tip, facing) {
+    // Some launch sockets are animated below the soles. Correct only
+    // relative to the pilot's feet, never to the top of intervening cover.
+    tip.y = Math.max(tip.y, a.p.y + a.size * 0.14)
+    const depth = Math.max(0, tip.clone().sub(center(a)).dot(facing))
+    return tip.clone().addScaledVector(facing, -depth)
+  }
+  function covered(a, slot, aim) {
+    const gun = a.rack[slot]
+    const tips = !gun.melee && !gun.pod && !gun.utility && a.model.sightOrigins?.(slot)
+    if (!tips?.length) return blocked(center(a), aim)
+    const facing = V(Math.sin(a.model.root.rotation.y), 0, Math.cos(a.model.root.rotation.y))
+    return tips.every(tip => blocked(barrelBase(a, tip, facing), tip) || blocked(tip, aim))
+  }
+  // Each barrel has its own flight path but shares the volley damage budget.
   function launch(
     a,
     target,
@@ -2206,8 +2247,9 @@ export function battle({
     remoteGuided = false,
     remoteSerial = 0,
   ) {
-    const { profile: baseProfile, points } = a.model.discharge(big, slot, a.rack[slot].sequence[0].key)
     const spec = a.rack[slot]
+    const index = a.recoil?.burstIndex || 0
+    const { profile: baseProfile, points } = a.model.discharge(big, slot, spec.sequence[0].key, index)
     onUse(a, spec)
     const profile = { ...baseProfile, size: a.size, radius: spec.radius }
     if (spec.radius) profile.kind = 'shell'
@@ -2240,12 +2282,24 @@ export function battle({
       // NPCs react to the previous position. Neither side predicts future movement.
       aim.addScaledVector(target.speed, -0.045)
     }
-    // Keep a long attachment from starting a shot beyond a close target.
-    const maxDistance = from.distanceTo(aim) - 0.4
-    for (const point of points) {
-      const arm = point.clone().sub(from)
-      if (arm.length() > maxDistance) point.copy(from).add(arm.setLength(Math.max(0.1, maxDistance)))
-    }
+    // A projecting gun can clear the side of cover while the torso is
+    // hidden. Test the barrel along its own axis, not a diagonal from the
+    // pilot's chest. A barrel poking through a thin wall strikes that wall.
+    const facing = V(Math.sin(a.model.root.rotation.y), 0, Math.cos(a.model.root.rotation.y))
+    const sockets = points.map((tip) => {
+      const breech = barrelBase(a, tip, facing)
+      const surface = obstruction(breech, tip)
+      if (surface) {
+        let lo = 0, hi = 1
+        for (let i = 0; i < 10; i++) {
+          const mid = (lo + hi) / 2
+          if (blocked(breech, breech.clone().lerp(tip, mid))) hi = mid
+          else lo = mid
+        }
+        return { point: breech.lerp(tip, lo), surface }
+      }
+      return { point: tip }
+    })
     const offsets = spec.pod ? [[0, 0]] : clusterOffsets(profile.family)
     const pod = profile.family === 'pods',
       scatter = profile.family === 'scatter'
@@ -2272,37 +2326,41 @@ export function battle({
       !!spec.pod || (spec.path.guided && canTrack(a, target) && (enemy ? !net || remoteGuided : assisting))
     if (!enemy) {
       telemetry.lastTrim = telemetry.trim
-      transmit('shot', { slot, aim: aim.toArray(), guided, serial })
+      transmit('shot', { slot, index, aim: aim.toArray(), guided, serial })
       $('#field').dataset.velocity = String(speed)
       $('#field').dataset.path = spec.path.arc ? 'arc' : guided ? 'guided' : 'straight'
     }
     if (!sample(profile.sound, enemy ? 0.074 : big ? 0.21 : 0.155)) beep(enemy ? 414 : 722, 0.07, 135, 0.026)
-    if (pod) deployPod(a, target, spec, slot, profile, volley, damage, from, serial)
-    else
-      for (const [j, [x, y]] of offsets.entries()) {
-        const source = points[0].clone()
-        if (blocked(from, source)) source.copy(from)
-        const origins =
-          offsets.length === 1 ? points.map((p) => (blocked(from, p) ? from.clone() : p)) : [source.clone()]
-        const dir = aim.clone().sub(source).normalize()
+    if (pod) {
+      const bay = sockets[(serial - 1) % sockets.length] || sockets[0]
+      if (!bay.surface) deployPod(a, target, spec, slot, profile, volley, damage, bay.point, serial)
+      else localFx.push(impact(scene, profile, bay.point, a.size))
+    } else {
+      // Resolve each barrel separately. A blocked left gun must not
+      // cancel the right gun, and two clear guns still cost one volley.
+      if (!scatter && sockets.length > 1) volley.barrels = new Map()
+      const count = scatter ? offsets.length : sockets.length
+      for (let j = 0; j < count; j++) {
+        const [x, y] = offsets[j] || [0, 0]
+        const { point: source, surface } = sockets[j % sockets.length]
+        const dir = aim.clone().sub(source)
+        if (dir.dot(facing) <= 0) dir.copy(facing)
+        dir.normalize()
         if (scatter)
           dir
             .addScaledVector(right, x * 0.086)
             .addScaledVector(up, y * 0.086)
             .normalize()
-        const trails = origins.map((p) => {
-          if (j === 0) localFx.push(muzzleFlash(scene, profile, p))
-          const trail = bolt(scene, profile, enemy)
-          return trail
-        })
-        projectiles.push({
+        if (j < sockets.length) localFx.push(muzzleFlash(scene, profile, source))
+        const projectile = {
           source,
+          surface,
           current: source.clone(),
           dir,
-          points: origins,
+          points: [source],
           aim,
           profile,
-          trails,
+          trails: [bolt(scene, profile, enemy)],
           target,
           damage: damage / offsets.length,
           attacker: a,
@@ -2322,11 +2380,14 @@ export function battle({
           fade: 0,
           first: true,
           volley,
-        })
+        }
+        projectiles.push(projectile)
       }
+    }
     const field = $('#field')
     if (!enemy) {
       delete field.dataset.impact
+      delete field.dataset.blastContact
       field.dataset.family = profile.family
       field.dataset.pellets = String(offsets.length)
       field.dataset.contacts = '0'
@@ -2335,6 +2396,8 @@ export function battle({
       field.dataset.body = profile.body?.tex || ''
       field.dataset.fx = profile.path
       field.dataset.emitters = String(points.length)
+      field.dataset.muzzles = points.map(p => p.toArray().map(n => n.toFixed(3)).join(',')).join('|')
+      field.dataset.obstructed = String(sockets.filter(s => s.surface).length)
       field.dataset.tracer = profile.trace?.tex || ''
       field.dataset.sfx = profile.sound ? 'zsd' : 'tone'
     }
@@ -2353,12 +2416,18 @@ export function battle({
         if (unit === s.attacker) continue
         const factor = damageScale(pos, radius, unit, unit === direct, blocked, s.profile.edge)
         if (!factor) continue
+        let dealt = damage(s.attacker, unit, s.damage * factor, s.profile.kind)
+        if (s.volley.barrels) {
+          const previous = s.volley.barrels.get(unit) || 0
+          if (dealt <= previous) continue
+          s.volley.barrels.set(unit, dealt)
+          dealt -= previous
+        }
         if (!s.enemy && !s.volley.counted) record.hits++
         s.volley.counted = true
         s.volley.contacts++
         if (!s.enemy) $('#field').dataset.contacts = String(s.volley.contacts)
         const before = unit.hp
-        const dealt = damage(s.attacker, unit, s.damage * factor, s.profile.kind)
         hurt(unit, dealt)
         const actual = before - unit.hp
         total += actual
@@ -2385,16 +2454,17 @@ export function battle({
     }
     if (!s.enemy) {
       const log = $('#field').dataset
-      log.impact = contact
+      if (!s.volley.contacts || contact === 'unit') log.impact = contact
       if (radius) {
-        log.blastContact = contact
+        s.volley.damage = (s.volley.damage || 0) + total
+        log.blastDamage = String(s.volley.damage)
         log.blastRadius = String(radius)
-        log.blastPoint = pos
-          .toArray()
-          .map((v) => v.toFixed(2))
-          .join(',')
-        log.blastDamage = String(total)
-        log.blastScale = scale.toFixed(3)
+        if (s.volley.scale == null || scale > s.volley.scale) {
+          s.volley.scale = scale
+          log.blastPoint = pos.toArray().map((v) => v.toFixed(2)).join(',')
+          log.blastContact = contact
+          log.blastScale = scale.toFixed(3)
+        }
       }
     }
     if (!s.volley.sound) sample(s.profile.impact, s.enemy ? 0.065 : s.big ? 0.14 : 0.068)
@@ -2412,6 +2482,8 @@ export function battle({
           projectiles.splice(i, 1)
           continue
         }
+      } else if (s.surface) {
+        resolve(s, s.source, s.surface)
       } else {
         // Sweep the complete step, including frames that cross a whole target.
         const to = Math.min(s.limit, s.travel + (s.first ? Math.min(dt, 0.012) : dt) * s.speed)
@@ -2570,9 +2642,13 @@ export function battle({
       (quickBlade || actions.has('strike') || (actions.has('fire') && bladeSlot)) &&
       me.rack[requested].melee
     ) {
-      me.queuedMelee = { slot: requested, expires: t + 0.36 }
+      const remaining = me.striking && requested === me.strikeSlot ? me.striking : 0
+      const queued = me.queuedMelee?.slot === requested ? me.queuedMelee.count : 0
+      const available = nextCut(me, requested)
+      const limit = available ? me.rack[requested].sequence.length - available : 1
+      me.queuedMelee = { slot: requested, count: Math.min(queued + 1, limit), expires: t + remaining + 0.36 }
     }
-    if (me.queuedMelee?.expires < t) me.queuedMelee = null
+    if (me.queuedMelee?.expires < t && !me.striking) me.queuedMelee = null
     const slot = me.queuedMelee?.slot ?? weapon
     if (
       (me.queuedMelee || (trigger && bladeSlot)) &&
@@ -2582,12 +2658,13 @@ export function battle({
       me.striking <= 0 &&
       me.rack[slot].melee &&
       !me.rack[slot].utility &&
-      ready(me.rack[slot]) &&
+      (ready(me.rack[slot]) || (me.queuedMelee && nextCut(me, slot))) &&
       !me.windup
     ) {
-      me.queuedMelee = null
       const swing = startSwing(me, bot, slot)
-      spend(me.rack[slot], me.mods.rate, swing.lock)
+      if (me.queuedMelee && --me.queuedMelee.count > 0) me.queuedMelee.expires = t + swing.duration + 0.36
+      else me.queuedMelee = null
+      if (!swing.combo || !me.rack[slot].cap) spend(me.rack[slot], me.mods.rate, swing.lock)
       me.strikePower = [me.u.melee, me.u.damage, me.u.aux][slot]
       me.windup = null
     }
@@ -2664,7 +2741,9 @@ export function battle({
         return i !== 1 && dist <= (g.range ? (g.range / 100) * bot.mods.range : bot.reach)
       })
     const useSpecial = Number.isInteger(specialSlot)
-    const cpuBlade = useSpecial && bot.rack[specialSlot].melee ? specialSlot : 0
+    const cpuBlade = nextCut(bot, bot.strikeSlot)
+      ? bot.strikeSlot
+      : useSpecial && bot.rack[specialSlot].melee ? specialSlot : 0
     const cpuShot = bot.windup?.slot ?? (useSpecial && !bot.rack[specialSlot].melee ? specialSlot : 1)
     const botGun = bot.rack[cpuShot]
     const botBlade = botGun.melee
@@ -2677,7 +2756,7 @@ export function battle({
       (!me.stealth || canTrack(bot, me)) &&
       !bot.stun &&
       !me.protected &&
-      ready(bot.rack[cpuBlade]) &&
+      (ready(bot.rack[cpuBlade]) || nextCut(bot, cpuBlade)) &&
       !wall &&
       bot.cd <= 0 &&
       !bot.striking &&
@@ -2686,7 +2765,7 @@ export function battle({
     ) {
       const swing = startSwing(bot, me, cpuBlade)
       bot.strikePower = cpuPower(cpuBlade)
-      spend(bot.rack[cpuBlade], bot.mods.rate, swing.lock)
+      if (!swing.combo || !bot.rack[cpuBlade].cap) spend(bot.rack[cpuBlade], bot.mods.rate, swing.lock)
       if (cpuBlade !== 0) bot.specialWait = 3.6
     }
     strike(me, bot, wall)
@@ -2788,6 +2867,7 @@ export function battle({
       actions.clear()
       return
     }
+    const gunBlocked = !net && !rangeMode && covered(bot, cpuShot, p)
     const botCanFire =
       !net &&
       (!me.stealth || canTrack(bot, me)) &&
@@ -2798,7 +2878,7 @@ export function battle({
       !bot.striking &&
       !botGun.utility &&
       bot.cd <= 0 &&
-      !wall &&
+      !gunBlocked &&
       bot.stun <= 0 &&
       bot.hp > 0 &&
       dist <=
@@ -2806,7 +2886,7 @@ export function battle({
     const botFires = botCanFire && (!bot.model.asset || aimShot(bot, cpuShot, t))
     if (!net) {
       bot.action.shot = botFires
-      bot.heldFire = !me.protected && !botBlade && !bot.stun && !wall && !bot.striking
+      bot.heldFire = !me.protected && !botBlade && !bot.stun && !gunBlocked && !bot.striking
       if (!botCanFire) bot.windup = null
     }
     animateUnit(bot, me, dt)
@@ -3224,7 +3304,7 @@ export function battle({
         ? '锁定干扰'
         : bot.stun
           ? '硬直 ' + bot.stun.toFixed(1) + ' s'
-          : blocked(p, q)
+          : covered(me, weapon, q)
             ? '掩体遮挡'
             : dist > (me.u.card?.gear[weapon]?.range / 100 || me.u.reach) * me.mods.range
               ? '超出射程'
@@ -3237,13 +3317,14 @@ export function battle({
         const remain = swing
           ? Math.max(0, (swing.cut ? swing.cancel : swing.duration) - (t - swing.start))
           : 0
-        const left = Math.max(refilling ? w.timer / me.mods.reload[i] : 0, w.cd, remain)
+        const followUp = w.melee && nextCut(me, i)
+        const left = followUp ? remain : Math.max(refilling ? w.timer / me.mods.reload[i] : 0, w.cd, remain)
         const fraction = Math.max(
-          refilling ? w.timer / w.refill : 0,
-          w.cd / (w.cycle || 1),
+          refilling && !followUp ? w.timer / w.refill : 0,
+          followUp ? 0 : w.cd / (w.cycle || 1),
           swing ? remain / swing.duration : 0,
         )
-        b.classList.toggle('canCancel', !!swing && !swing.cut && t - swing.start >= swing.cancel)
+        b.classList.toggle('canCancel', !!followUp || (!!swing && !swing.cut && t - swing.start >= swing.cancel))
         const stock = w.cap ? w.ammo + '/' + w.cap : '∞'
         if (b.dataset.stock !== stock) {
           b.dataset.stock = stock
@@ -3254,9 +3335,10 @@ export function battle({
         b.classList.toggle('waiting', !!left)
         if (i === weapon) triggerButton.style.setProperty('--wait', clamp(fraction, 0, 1) * 360 + 'deg')
         const counter = b.querySelector('small')
-        const next =
-          (w.cap ? w.ammo + '/' + w.cap : '') +
-          (left ? (w.cap ? ' ' : '') + Math.max(0.1, left).toFixed(1) + 's' : !w.cap ? '∞' : '')
+        const next = followUp
+          ? '连击 ' + (followUp + 1) + '/' + w.sequence.length
+          : (w.cap ? w.ammo + '/' + w.cap : '') +
+            (left ? (w.cap ? ' ' : '') + Math.max(0.1, left).toFixed(1) + 's' : !w.cap ? '∞' : '')
         if (counter.textContent !== next) {
           counter.textContent = next
           counter.dataset.infinite = String(next === '∞')

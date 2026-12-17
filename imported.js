@@ -1,3 +1,5 @@
+import { timing } from './timing.js'
+import { weaponSockets } from './sockets.js'
 import { sequence } from './special.js'
 import { gallery, studioMat } from './effects.js'
 import * as T from 'three'
@@ -93,8 +95,8 @@ export function imported(asset) {
     .filter(([key]) => key.startsWith('booster'))
     .slice(0, 24)
     .map(([, bone]) => [bone, glow()])
-  const muzzle =
-      named.get('beam_rifle') || named.get('beamrifle01') || named.get('rifle01') || named.get('bipr03'),
+  const sockets = weaponSockets(new Set(named.keys()))
+  const muzzle = named.get(sockets.fallback(asset.card?.gear[1])),
     flash = glow()
   root.add(flash, ...jets.map((pair) => pair[1]))
   const jetMat = flash.material.clone()
@@ -181,26 +183,20 @@ export function imported(asset) {
   }
   const finisher = sequence(asset, root, named, point)
   const definitions = new Map()
-  function eventFor(key) {
-    if (definitions.has(key)) return definitions.get(key)
-    const big = /^atk0[345]/.test(key)
+  function eventFor(key, burstIndex = 0) {
     const e = asset.fx.events.get(key)
+    const index = e?.fire.length ? burstIndex % e.fire.length : 0
+    const cacheKey = index ? key + ':' + index : key
+    if (definitions.has(cacheKey)) return definitions.get(cacheKey)
+    const big = /^atk0[345]/.test(key)
     const last = clips.get(key)?.end || 30
     const frame = Math.min(
       last,
-      e?.fire[0] ?? e?.lights[0]?.frame ?? e?.audio[0]?.frame ?? Math.round(last * 0.31),
+      e?.fire[index] ?? e?.lights[0]?.frame ?? e?.audio[0]?.frame ?? Math.round(last * 0.31),
     )
-    const anchors = [
-      ...new Set(
-        (e?.lights || [])
-          .filter((l) => l.frame === frame && !/^(null|sceneroot|bipcore)$/.test(l.bone))
-          .map((l) => named.get(l.bone))
-          .filter(Boolean),
-      ),
-    ].slice(0, 4)
-    if (!anchors.length && muzzle) anchors.push(muzzle)
+    const anchors = sockets.find(e, frame).map((name) => named.get(name))
     const def = { frame, anchors, ratio: frame / last, profile: asset.fx.profile(key, frame, big) }
-    definitions.set(key, def)
+    definitions.set(cacheKey, def)
     return def
   }
   let previewAge = null,
@@ -208,21 +204,25 @@ export function imported(asset) {
     currentJet = 0,
     previousPreviewFrame = -1,
     previousPreviewKey = ''
-  const originPoints = (def) => {
+  const originPoints = (def, gun) => {
     const ps = def.anchors.map((b) => point(b, new T.Vector3()))
+    if (!ps.length) {
+      const socket = gun ? named.get(sockets.fallback(gun)) : muzzle
+      if (socket) ps.push(point(socket, new T.Vector3()))
+    }
     return ps.length ? ps : [new T.Vector3(-0.6, 1.9, 1.3)]
   }
   const firstGun = asset.card?.gear[0]
   const firstKey = clipFor(firstGun?.action, 'atk01_stay', 'atk02_stay')
   const firstRanged = firstGun && firstGun.type !== 1
-  function discharge(big = false, slot = big ? 2 : 1, timedKey) {
+  function discharge(big = false, slot = big ? 2 : 1, timedKey, index = 0) {
     if (timedKey && clips.has(timedKey)) {
       const key = current.startsWith(timedKey.split('_')[0] + '_') ? current : timedKey
-      const def = eventFor(key)
+      const def = eventFor(key, index)
       const profile = asset.fx.profile(key, def.frame, big, '', asset.card?.gear[slot])
-      return { profile, points: originPoints(def).map((p) => root.localToWorld(p)), ready: true }
-    }
-    if (slot === 0 && firstRanged) {
+      const emitter = def.anchors.length ? def : eventFor(timedKey, index)
+      return { profile, points: originPoints(emitter, asset.card?.gear[slot]).map((p) => root.localToWorld(p)), ready: true }
+    } else if (slot === 0 && firstRanged) {
       const def = eventFor(firstKey)
       const profile = asset.fx.profile(firstKey, def.frame, false, '', firstGun)
       return { profile, points: originPoints(def).map((p) => root.localToWorld(p)), ready: true }
@@ -272,14 +272,15 @@ export function imported(asset) {
     showFX.render(current, def.profile, def.origins, age, eye, originPoints(def))
     root.userData.fx = age >= 0 && age < 0.29 ? def.profile.path : ''
   }
-  function pose(key, f, dt = 0, thrust = 0, flare = 0, bladePose) {
+  function pose(key, f, dt = 0, thrust = 0, flare = 0, bladePose, kick = 0) {
+    rig.rotation.x = kick
     currentFrame = f
     currentJet = thrust
     const data = clips.get(key)
     if (current !== key && dt) {
       bones.forEach((b, i) => copyPose(from[i], b))
       blend = 1
-      delay = key.startsWith('atk') ? 0.049 : 0.095
+      delay = /^[a-z]tk/.test(key) ? 0.048 : 0.078
     }
     if (!dt) blend = 0
     current = key
@@ -458,7 +459,7 @@ export function imported(asset) {
     }
     pose(key, last(key) * phase, 0, jet, light)
   }
-  let cruise = 0
+  let cruise = 0, recoil = 0
   function advance(t, dt, a) {
     if (a.stun > 0) {
       shot = swap = dash = 10
@@ -502,7 +503,10 @@ export function imported(asset) {
     if (!a.ground && ground) air = 0
     if (a.ground && !ground) land = 0
     ground = a.ground
-    if (a.shot) shot = 0
+    if (a.shot) {
+      shot = 0
+      recoil = a.kick || 0.043
+    }
     if (a.hit) hit = 0
     let key = 'wait_01',
       phase = ((t * 60) / last(key)) % 1,
@@ -535,25 +539,39 @@ export function imported(asset) {
     } else if (a.pose?.key) {
       key = a.pose.key
       phase = clamp(a.pose.phase, 0, 1)
-      if (!a.pose.blade && suffix !== 'stay') {
-        const moveKey = key.replace(/_stay$/, '_' + suffix)
-        if (moveKey !== key && clips.has(moveKey)) {
-          const base = clamp(eventFor(key).ratio, 0.01, 0.99)
-          const marker = eventFor(moveKey).ratio
-          phase =
-            phase <= base ? (marker * phase) / base : marker + ((1 - marker) * (phase - base)) / (1 - base)
-          key = moveKey
-        }
+      if (!a.pose.blade) {
+        // Align the fire cue in each ground, strafe, flight and boost variant.
+        const moving = key.replace(/_stay$/, '_' + suffix)
+        if (suffix !== 'stay' && clips.has(moving)) key = moving
+        const base = clamp(a.pose.cue ?? eventFor(a.pose.key).ratio, 0.01, 0.99)
+        const marker = eventFor(key, a.pose.burstIndex).ratio
+        phase = phase <= base
+          ? (marker * phase) / base
+          : marker + ((1 - marker) * (phase - base)) / (1 - base)
       }
     } else if (hit < 0.16) {
       key = clipFor('hurt_melee', key)
       phase = hit / 0.16
     }
-    pose(key, last(key) * phase, a.shot ? 0 : dt, jet, Math.max(0, 1 - shot / 0.086), a.pose?.blade)
+    // The projectile samples the un-kicked firing pose. The rig then recoils
+    // and settles without moving the collision body or the aim reticle.
+    const kick = shot < 0.19 ? recoil * Math.sin(Math.PI * (shot / 0.19) ** 0.6) : 0
+    pose(key, last(key) * phase, a.shot ? 0 : dt, jet, Math.max(0, 1 - shot / 0.086), a.pose?.blade, kick)
   }
+  // Only use these cached local offsets for the pre-shot cover indicator.
+  // Damage and flashes always sample the playing animation on the fire frame.
+  const sights = asset.card?.gear.slice(0, 3).map((gun, slot) => {
+    if (!gun || gun.type === 1 || !gun.power) return
+    const key = timing(gun, slot, asset)[0].key
+    if (!clips.has(key)) return
+    const def = eventFor(key)
+    pose(key, def.frame, 0, 0, 0, false)
+    return originPoints(def, gun)
+  })
   reset()
   return {
     root,
+    sightOrigins: (slot) => sights?.[slot]?.map(p => root.localToWorld(p.clone())),
     emitters,
     combatScale,
     rawHeight: height,

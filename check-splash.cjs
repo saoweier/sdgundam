@@ -114,7 +114,9 @@ verifyRules()
       await p.mouse.up({ button: 'right' })
       await tick(2)
       await p.keyboard.press('j')
-      const state = await until((s) => s.blastContact, 35)
+      await until((s) => s.blastContact, 35)
+      // Allow both independently swept railgun rounds to settle.
+      const state = await tick(3)
       console.log(
         dx,
         dy,
@@ -129,12 +131,12 @@ verifyRules()
       assert.equal(state.blastRadius, '2.5')
       return state
     }
-    const direct = await fireAt(-27, 0)
-    const near = await fireAt(-28, 20)
+    const direct = await fireAt(-64, 20)
+    const near = await fireAt(-64, 30)
     await tick(7)
     await shot('blast-near')
-    const edge = await fireAt(-64, 20)
-    const out = await fireAt(-110, 30)
+    const edge = await fireAt(-64, 28)
+    const out = await fireAt(-130, 30)
     const air = await fireAt(0, 0)
     assert.equal(direct.blastContact, 'unit')
     assert.equal(+direct.blastDamage, 1508)

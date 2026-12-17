@@ -6,7 +6,7 @@ new Function(
   es.buildSync({
     stdin: {
       contents:
-        "export {applyReference} from './reference.js';export {ultimateSpec,ultNames} from './ultimate.js';export {family,footprint,multiHits} from './collision.js';export {model,openPack,animation} from './pack.js';export {readCatalog,tune,weaponSpec,skillRequirement} from './catalog.js';export {compatible} from './roster.js'",
+        "export {applyReference} from './reference.js';export {ultimateSpec,ultNames} from './ultimate.js';export {family,footprint} from './collision.js';export {model,openPack,animation} from './pack.js';export {readCatalog,tune,weaponSpec,skillRequirement} from './catalog.js';export {compatible} from './roster.js'",
       resolveDir: process.cwd(),
     },
     bundle: true,
@@ -26,7 +26,6 @@ const {
   compatible,
   family,
   footprint,
-  multiHits,
   ultimateSpec,
   ultNames,
 } = mod.exports
@@ -160,7 +159,7 @@ async function run() {
         flags.push(name + '无关联记录')
         return Array(fields.length).fill('')
       }
-      const w = weaponSpec(g, i, { clips, fx: { events } })
+      const w = weaponSpec(g, i, { card: c, clips, fx: { events } })
       if (i !== 3) {
         if (!i && !w.melee) first++
         if (!g.intervalFrames && !w.melee && !w.utility) {
@@ -197,7 +196,7 @@ async function run() {
         g.axisY,
         show ? +shape.width.toFixed(3) : '',
         show ? +shape.height.toFixed(3) : '',
-        i === 3 ? ult.count : w.melee ? multiHits(g) : cls === 'scatter' ? 7 : cls === 'pods' ? 3 : 1,
+        i === 3 ? ult.count : w.melee ? w.sequence.reduce((n, p) => n + p.hits.length, 0) : cls === 'scatter' ? 7 : cls === 'pods' ? 3 : 1,
         g.power,
         g.range,
         Number(g.factor.toFixed(4)),

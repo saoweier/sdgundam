@@ -18,7 +18,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           build.onLoad({ filter: /battle\.js$/ }, (x) => ({
             contents: read(x.path).replace(
               '  return state\n}',
-              '  window.testBattle={me,bot,record,keys,actions,clean,reset,equip,follow,refresh,stagger,step:update};state.update=()=>{};return state\n}',
+              '  window.testBattle={me,bot,record,blocks,projectiles,blocked,center,keys,actions,clean,reset,equip,follow,refresh,stagger,step:update};state.update=()=>{};return state\n}',
             ),
           }))
         },
@@ -79,6 +79,46 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           follow(0.02)
         }
         const times = {}
+        const { blocks, projectiles, blocked, center } = testBattle
+        if (code === 'fszy1') {
+          const shoot = (slot, cover) => {
+            place(slot, 12)
+            tick(15)
+            const start = bot.hp
+            if (cover) blocks.push(cover)
+            const first = me.rack[slot].sequence[0].first
+            actions.add('fire')
+            tick(1 + Math.round(first * 60))
+            const shots = projectiles.filter(s => !s.enemy)
+            const muzzles = me.model.discharge(slot === 2, slot, me.rack[slot].sequence[0].key).points
+            const hidden = blocked(center(me), center(bot))
+            const obstructed = shots.filter(s => s.surface).length
+            const from = center(me).toArray()
+            const pts = muzzles.map(v => v.toArray())
+            tick(26)
+            if (cover) blocks.pop()
+            return { pts, from, hidden, obstructed, damage: start - bot.hp, count: shots.length }
+          }
+          const clear = shoot(1)
+          const [cx, cy, cz] = clear.from
+          const [mx] = clear.pts[0]
+          const side = Math.sign(mx - cx)
+          const z = cz - 1.5
+          const wall = { x: cx, z, w: 4, d: 0.15, h: cy + 2 }
+          const peek = shoot(1, { ...wall, x: cx - side * (2 - Math.abs(mx - cx) * 0.42) })
+          const covered = shoot(1, wall)
+          const pair = shoot(2)
+          const partial = shoot(2, { ...wall, x: cx + 2 })
+          const opposite = shoot(2, { ...wall, x: cx - 2 })
+          times.cover = [clear, peek, covered, pair, partial, opposite].map(s => s.damage)
+          ok(clear.damage > 0 && Math.abs(mx - cx) > 0.15, 'missing rifle socket ' + JSON.stringify(clear))
+          ok(peek.hidden && peek.damage === clear.damage, 'side peek ' + JSON.stringify(peek))
+          ok(!covered.damage, 'through wall ' + JSON.stringify(covered))
+          ok(
+            pair.count === 2 && pair.damage > 0 && partial.damage === pair.damage && opposite.damage === pair.damage,
+            'barrels ' + JSON.stringify([pair, partial, opposite]),
+          )
+        }
         for (const slot of [0, 1, 2]) {
           const w = me.rack[slot]
           if (!me.u.card.gear[slot] || w.utility) continue
@@ -111,8 +151,37 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
             if (slot === 0 && code === 'mina1') {
               equip(2)
               actions.add('fire')
-              tick(34)
-              ok(me.strikeSlot === 2 && me.swing.nextPart === 5 && bot.stagger === 400, '1+3 five hits')
+              tick(36)
+              ok(me.strikeSlot === 2 && me.swing.nextPart === 7 && bot.stagger === 480, '1+3 seven hits')
+              place(2)
+              const chain = []
+              for (let i = 0; i < 125; i++) {
+                if ([0, 22, 49].includes(i)) actions.add('fire')
+                tick()
+                const key = me.model.root.userData.motion
+                if (key.startsWith('atk02_stay0') && chain.at(-1) !== key) chain.push(key)
+                ok(me.rack[2].ammo === 0, 'extra cartridge')
+              }
+              ok(chain.join() === 'atk02_stay01,atk02_stay02,atk02_stay03', 'combo ' + chain)
+              ok(bot.stagger === 640, 'contact markers ' + bot.stagger)
+              times.combo = chain
+              actions.add('fire')
+              tick(8)
+              ok(!me.striking, 'free opener')
+              place(2)
+              actions.add('fire')
+              tick(64)
+              actions.add('fire')
+              tick(5)
+              ok(!me.striking, 'expired follow-up')
+              place(2)
+              actions.add('fire')
+              tick(25)
+              equip(1)
+              equip(2)
+              actions.add('fire')
+              tick(40)
+              ok(!me.striking && me.swing.combo === 0, 'swap reopened chain')
             }
             if (slot === 0 && code === 'kexi1') {
               equip(2)
