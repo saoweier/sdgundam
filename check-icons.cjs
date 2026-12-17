@@ -11,7 +11,9 @@ const assert = require('node:assert/strict')
     await start(p, process.env.ORBIT_PACK || 'D:/CEM')
     const shot = (name) => p.screenshot({ path: 'test-visual/local-ui-' + name + '.png' })
     await p.tap('#details')
-    assert.equal(await p.locator('#spec .weaponRow svg').count(), 4)
+    const textures = selector => p.locator(selector + ' canvas').evaluateAll(nodes => nodes.map(c => c.dataset.texture))
+    await p.waitForFunction(() => document.querySelectorAll('#spec .weaponRow canvas').length === 4)
+    assert.deepEqual(await textures('#spec .weaponRow'), ['0956','0958','0957','2088'])
     await p.locator('#spec').evaluate((el) => {
       el.scrollTop = el.scrollHeight
     })
@@ -28,6 +30,9 @@ const assert = require('node:assert/strict')
     ]) {
       await slots.nth(index).tap()
       assert.equal(await p.getAttribute('#fire i', 'data-icon'), key)
+      await p.waitForSelector('#fire canvas[data-texture="' + ['0956','0958','0957'][index] + '"]')
+      assert.deepEqual(await textures('#weapons'), ['0956','0958','0957'])
+      assert.deepEqual(await textures('#ult'), ['2088'])
       assert.equal(await slots.nth(index).getAttribute('aria-pressed'), 'true')
       assert.equal(await p.getAttribute('#field', 'data-weapon'), String(index + 1))
       assert.ok(await slots.nth(index).getAttribute('aria-label'))
@@ -48,7 +53,7 @@ const assert = require('node:assert/strict')
         await slots.evaluateAll((buttons) =>
           buttons.every((button) => {
             const r = button.getBoundingClientRect(),
-              icon = button.querySelector('svg').getBoundingClientRect(),
+              icon = button.querySelector('canvas').getBoundingClientRect(),
               ammo = button.querySelector('small').getBoundingClientRect()
             return (
               icon.width > 20 && icon.bottom <= ammo.top + 0.5 && r.left <= ammo.left && ammo.right <= r.right

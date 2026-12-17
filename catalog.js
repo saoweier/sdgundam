@@ -66,6 +66,7 @@ function weapon(r) {
     intervalFrames: u(r, 130),
     stagger: u(r, 137),
     lastStagger: u(r, 139),
+    iconPath: file(1233),
     trace: file(164),
     hit: file(224),
     sound: file(288),
@@ -101,6 +102,10 @@ function passive(r) {
     flags: u(r, 302),
   }
 }
+export async function readWeapons(pack, mask) {
+  mask ??= padding(await pack.read('gdrs\\0237.gdt'))
+  return records(await pack.read('gdrs\\0238.gdt'), 1871, mask, weapon)
+}
 export async function readSkills(pack, mask) {
   mask ??= padding(await pack.read('gdrs\\0237.gdt'))
   return records(await pack.read('gdrs\\0253.gdt'), 882, mask, passive)
@@ -108,7 +113,7 @@ export async function readSkills(pack, mask) {
 export async function readCatalog(pack) {
   const raw = await pack.read('gdrs\\0237.gdt'),
     mask = padding(raw)
-  const guns = records(await pack.read('gdrs\\0238.gdt'), 1871, mask, weapon)
+  const guns = await readWeapons(pack, mask)
   const skills = await readSkills(pack, mask)
   const models = new Set(pack.names)
   const units = records(raw, 4976, mask, (r) => {

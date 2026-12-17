@@ -1,3 +1,4 @@
+import { bindWeaponImages } from './weapon-images.js'
 import { bindSkillImages } from './skill-images.js'
 import { drawSkill } from './skill-ui.js'
 import { effectDetail, searchable, describe } from './weapon-effects.js'
@@ -483,7 +484,7 @@ function select(i) {
       }
       if (icon) {
         art.className = 'weaponArt'
-        drawWeapon(art, icon)
+        drawWeapon(art, icon, c.gear[index])
       } else drawSkill(art, c.passives[index])
       b.append(art, title, meta)
       return b
@@ -538,16 +539,16 @@ $('#details').onclick = () => {
     c = u.card
   if (!c) return
   popup('UNIT  /  ' + c.id, '技能与武装', '<div id="spec"></div>', [['返回机库']])
-  const add = (name, body, graphic, skill) => {
+  const add = (name, body, graphic, source) => {
     const p = document.createElement('p'),
       b = document.createElement('b')
     b.textContent = name
     p.append(b, document.createElement('br'), document.createTextNode(body))
-    if (graphic || skill) {
+    if (graphic || source) {
       const badge = document.createElement('i')
-      if (skill) drawSkill(badge, skill)
-      else drawWeapon(badge, graphic)
-      p.classList.add(skill ? 'skillRow' : 'weaponRow')
+      if (graphic) drawWeapon(badge, graphic, source)
+      else drawSkill(badge, source)
+      p.classList.add(graphic ? 'weaponRow' : 'skillRow')
       p.prepend(badge)
     }
     $('#spec').append(p)
@@ -645,6 +646,7 @@ $('#details').onclick = () => {
               (w.radius ? '　爆风半径 ' + Number(w.radius.toFixed(2)) + ' m' : '') +
               (w.stagger ? '　' + (w.stagger >= 1000 ? '强制倒地' : '倒地值 +' + w.stagger) : '')),
         weaponIcon(g, i, mechs[selected].weapons?.[i]),
+        g,
       )
   })
   add(
@@ -1053,6 +1055,7 @@ $('#pack').onchange = async (e) => {
     if (pack.catalog) {
       applyReference(pack.catalog)
       bindSkillImages(pack)
+      bindWeaponImages(pack)
     }
     configureSquads()
     room?.dispose()

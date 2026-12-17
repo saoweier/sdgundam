@@ -259,6 +259,7 @@ export function battle({
       say('仅一个目标 · 点按脱锁', 0.8)
       return
     }
+    if (!assisting) tracker.clear()
     tracker.next()
     lookDirty = true
   }
@@ -361,6 +362,8 @@ export function battle({
     pulseHits = 0
   rack.hidden = !kinds
   $('#strike').hidden = !!kinds
+  const ultArt = $('#ult i')
+  const defaultUlt = ultArt.innerHTML
   describeUltimate()
   $('#fire span').textContent = '射击'
   const triggerButton = $('#fire')
@@ -374,7 +377,11 @@ export function battle({
     b.title = title
     b.querySelector('span').textContent = short
     b.setAttribute('aria-label', i + 1 + '号 ' + title)
-    if (!b.hidden) drawWeapon(b.querySelector('i'), weaponIcon(g, i, kinds[i]))
+    const art = b.querySelector('i')
+    if (b.hidden) {
+      art.replaceChildren()
+      delete art.dataset.icon
+    } else drawWeapon(art, weaponIcon(g, i, kinds[i]), g)
   }
   function showWeapon(i) {
     $('#field').dataset.weapon = String(i + 1)
@@ -382,7 +389,7 @@ export function battle({
     const title = slots[i].title
     triggerButton.title = title
     triggerButton.setAttribute('aria-label', '使用 ' + title)
-    drawWeapon(triggerArt, slots[i].querySelector('i').dataset.icon)
+    drawWeapon(triggerArt, slots[i].querySelector('i').dataset.icon, me.u.card?.gear[i])
     for (const [j, b] of slots.entries()) b.setAttribute('aria-pressed', j === i)
   }
   function equip(i) {
@@ -521,6 +528,7 @@ export function battle({
   function describeUltimate() {
     const kind = me.model.asset ? ultimateSpec(me.u.card?.gear[3]).mode : ''
     const label = ultNames[kind] || '爆发'
+    if (kind) drawWeapon(ultArt, 'special', me.u.card?.gear[3])
     $('#ult').dataset.mode = kind
     $('#ult strong').textContent = label
     $('#ult').title = label
@@ -898,6 +906,7 @@ export function battle({
     return (
       (a !== me || assisting) &&
       canTrack(a, target) &&
+      !blocked(center(a), center(target)) &&
       center(a).distanceTo(center(target)) <= range &&
       drones.filter((d) => d.a === a && d.spec === w).length < w.pod.limit
     )
@@ -1298,7 +1307,6 @@ export function battle({
     lookPointers.clear()
     trim = lockPress = null
     fPressed = null
-    tracker.clear()
     manualFire = mouseAssist = assisting = false
     actions.clear()
     stick = null
@@ -1338,6 +1346,8 @@ export function battle({
       camera.far = far
       camera.updateProjectionMatrix()
       if (alt) swapForm(false)
+      ultArt.innerHTML = defaultUlt
+      delete ultArt.dataset.icon
       triggerArt.innerHTML = defaultArt
       delete triggerArt.dataset.icon
       triggerButton.removeAttribute('aria-label')
@@ -2666,7 +2676,7 @@ export function battle({
       ready(gun) &&
       !me.cd
     if (gun.pod && !canDeploy(me, gun, bot)) {
-      if (actions.has('fire') || quickShot) say(!assisting ? '先锁定目标' : '超出射程或浮游已放出', 0.75)
+      if (actions.has('fire') || quickShot) say(!assisting ? '先锁定目标' : wall ? '掩体遮挡' : '超出射程或浮游已放出', 0.75)
       me.windup = me.queuedShot = null
     }
     const sustained = me.heldFire && holding && me.lastSlot === gunSlot
@@ -2789,7 +2799,9 @@ export function battle({
     const from = center(me)
     const maxDistance = (me.u.lockRange || 38) * me.mods.range
     const candidates = []
+    const previous = tracker.current()
     for (const unit of rivals) {
+      const retained = previous === unit
       const to = center(unit),
         delta = to.clone().sub(from)
       // Use the actual shoulder camera, including wall retraction. This keeps
@@ -2811,20 +2823,26 @@ export function battle({
       cross.y += Math.tan(pitch) * 20
       const error = cross.sub(eye).angleTo(to.clone().sub(eye))
       if (
-        (touchLock || error < Math.PI / 2) &&
+        (retained || touchLock || error < Math.PI / 2) &&
         detectable(
           unit,
           me.mods.radar,
           delta.length(),
           maxDistance,
           () => blocked(from, to) || blocked(eye, to),
+          retained,
         )
       )
         candidates.push({ unit, error })
     }
     telemetry.candidates = String(candidates.length)
-    const enabled = assistOn() && (touchLock || !me.stun) && respawn <= 0 && !casting
-    const result = tracker.update(candidates, dt, enabled)
+    const enabled = assistOn() && respawn <= 0
+    // Keep the selection through a cast or temporary immunity. A downed
+    // opponent is still untargetable, even when the sight remembers it.
+    const suspended = enabled && previous?.hp > 0 && previous.protected && canTrack(me, previous)
+    const result = suspended
+      ? { locked: null, nearest: previous }
+      : tracker.update(candidates, dt, enabled && (!!previous || (!casting && (touchLock || !me.stun))))
     if (!casting && !me.striking && !movie) {
       const choice =
         result.locked ||

@@ -1,3 +1,4 @@
+import { showWeaponImage } from './weapon-images.js'
 import { effectFor } from './weapon-effects.js'
 import { family } from './collision.js'
 // Original HUD silhouettes. Keep the markup independent of names read from the pack.
@@ -109,8 +110,7 @@ export function weaponIcon(g, i, kind) {
     ? 'heavy'
     : 'beam'
 }
-export function drawWeapon(el, key) {
-  if (el.dataset.icon === key) return
+export function drawWeapon(el, key, gun) {
   const [color, body, lit, core] = art[key]
   el.dataset.icon = key
   el.style.setProperty('--accent', color)
@@ -122,4 +122,5 @@ export function drawWeapon(el, key) {
     '"/>' +
     (core ? '<path fill="var(--core,#fff)" d="' + core + '"/>' : '') +
     '</svg>'
+  showWeaponImage(el, gun)
 }

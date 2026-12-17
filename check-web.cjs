@@ -37,6 +37,8 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),ass
    const r=c.getBoundingClientRect(),b=c.closest('button').getBoundingClientRect()
    return r.top>=b.top&&r.bottom<=b.bottom&&r.right<c.closest('button').querySelector('strong').getBoundingClientRect().left&&r.width===r.height
  })))
+ await p.waitForSelector('#gearList canvas[data-texture="2088"]')
+ assert.deepEqual(await p.locator('#gearList canvas').evaluateAll(nodes=>nodes.map(c=>c.dataset.texture)),['0956','0958','0957','2088'])
  await p.screenshot({path:'test-visual/host-hangar.png'})
  await p.tap('#gearList button:nth-child(3)')
  assert.match(await p.innerText('#spec .selectedLine'),/磁轨炮/)
@@ -57,6 +59,7 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),ass
  assert.equal(await p.getAttribute('#field','data-weapon'),'1')
  assert.equal(await p.evaluate(()=>window.visualViewport.scale),1)
  await p.locator('#weapons button').nth(1).tap()
+ await p.waitForSelector('#fire canvas[data-texture="0958"]')
  await p.screenshot({path:'test-visual/new-mobile.png'})
  await p.keyboard.down('f')
  await p.keyboard.press('j')
@@ -65,6 +68,8 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),ass
  await p.waitForFunction(()=>!document.querySelector('#transform').disabled)
  await p.tap('#transform')
  await p.waitForFunction(()=>document.querySelector('#field').dataset.form==='fszy2')
+ await p.waitForSelector('#fire canvas[data-texture="2028"]')
+ assert.deepEqual(await p.locator('#weapons canvas, #ult canvas').evaluateAll(nodes=>nodes.map(c=>c.dataset.texture)),['2028','2092'])
  await p.screenshot({path:'test-visual/host-battle.png'})
  await p.tap('#pause');await p.tap('#panel button:last-child');await p.tap('#exitHall');await p.tap('#exitHall')
  for(const i of Array.from({length:19},(_,n)=>String((n+1)%19))){

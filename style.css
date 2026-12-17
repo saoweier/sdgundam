@@ -3908,3 +3908,21 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
 #perkAlert {min-width:calc(var(--tip) + 14px)}
 #perkAlert div {display:flex;flex-wrap:wrap;column-gap:.8em}
 #perkAlert div span {display:inline-block;overflow-wrap:anywhere}
+
+/* Original HUD masks keep their aspect ratio and the slot's ammo tint. */
+canvas[data-texture] {
+  display:block;
+  object-fit:contain;
+  min-width:0;
+  min-height:0;
+  pointer-events:none;
+  filter:drop-shadow(0 1px 1px #00183b88);
+}
+#unitSheet .weaponArt {grid-template: minmax(0,1fr) / minmax(0,1fr)}
+#unitSheet .weaponArt canvas {width:84%;height:76%}
+#spec .weaponRow canvas {height:88%}
+#weapons .weaponArt:has(canvas) {margin-left:14%;width:66%}
+#weapons .weaponArt canvas {height:84%}
+#hud.localHUD #actions :is(#fire,#ult) i {grid-template:minmax(0,1fr) / minmax(0,1fr)}
+#hud.localHUD #actions #fire i:has(canvas) {width:70%;height:51%;transform:rotate(-12deg)}
+#hud.localHUD #actions #ult i:has(canvas) {width:76%;height:40%}

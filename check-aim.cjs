@@ -19,6 +19,27 @@ assert.equal(visible({ stealth: 1 }), false)
 assert.equal(visible({ mods: { jam: true } }), false)
 assert.equal(visible({}, false, 19), false)
 assert.equal(visible({ mods: { jam: true } }, false, 38, true), true)
+assert.equal(mod.exports.detectable(target, false, 91, 38, () => true, true), true)
+assert.equal(mod.exports.detectable({ ...target, stealth: 1 }, false, 91, 38, () => true, true), false)
+for (const build of [mod.exports.targeting, mod.exports.persistentTargeting]) {
+  const lock = build()
+  const other = { ...target }
+  const tick = (distance, wall, competitor = false) => {
+    const visible = mod.exports.detectable(target, false, distance, 38, () => wall, lock.current() === target)
+    const candidates = visible ? [{ unit: target, error: distance > 38 ? 2 : 0.07 }] : []
+    if (competitor) candidates.push({ unit: other, error: 0 })
+    return lock.update(candidates, 0.016, true).locked
+  }
+  assert.equal(tick(60, false), null)
+  assert.equal(tick(12, true), null)
+  assert.equal(tick(12, false), target)
+  assert.equal(tick(60, false, true), target)
+  assert.equal(tick(12, true, true), target)
+  assert.equal(tick(80, true), target)
+  lock.clear()
+  assert.equal(tick(80, true), null)
+  assert.equal(tick(12, true, true), other)
+}
 const tracker = mod.exports.targeting()
 const pick = (a, b, dt = 0.016, on = true) =>
   tracker.update(

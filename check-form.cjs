@@ -91,6 +91,14 @@ const assert = require('node:assert/strict')
       console.log('active', active.form, active.motion, active.ammo, active.size)
       assert.equal(active.form, form)
       assert.equal(active.changing, '')
+      await p.waitForFunction(() => document.querySelector('#ult canvas') &&
+        document.querySelector('#fire canvas') && [...document.querySelectorAll('#weapons button')]
+          .every(b => b.hidden || b.querySelector('canvas')), null, {polling: 40, timeout: 5000})
+      const images = await p.locator('#weapons canvas, #ult canvas').evaluateAll(nodes => nodes.map(c => c.dataset.texture))
+      const expected = [['2028','2092'], ['0956','0958','3615'], ['2032','8692','2028','2088']][i]
+      assert.deepEqual(images, expected)
+      assert.equal(await p.getAttribute('#fire canvas', 'data-texture'),
+        await p.getAttribute('#weapons [aria-pressed="true"] canvas', 'data-texture'))
       await shot('form' + i)
       if (!i) {
         assert.equal(active.weapon, '1')
@@ -136,6 +144,9 @@ const assert = require('node:assert/strict')
       const after = await tick(52)
       assert.equal(after.form, base)
       assert.equal(after.weapon, '2')
+      await p.waitForFunction(() => document.querySelector('#fire canvas')?.dataset.texture === '0958',
+        null, {polling: 40, timeout: 5000})
+      assert.equal(await p.getAttribute('#ult canvas', 'data-texture'), ['2088','2092','1510'][i])
     }
     assert.deepEqual(errors, [])
   } finally {

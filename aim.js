@@ -1,18 +1,16 @@
-// A target must be visible both from the pilot and from the shoulder camera.
-export function detectable(unit, radar, distance, reach, obstructed) {
+// A clear sight line and range gate acquisition only. Retention never
+// bypasses stealth, jamming, protection or the projectile collision tests.
+export function detectable(unit, radar, distance, reach, obstructed, retained = false) {
   return (
     unit.hp > 0 &&
     !unit.protected &&
     (radar || unit.marked || (!unit.stealth && !unit.mods.jam)) &&
-    distance <= reach &&
-    !obstructed()
+    (retained || (distance <= reach && !obstructed()))
   )
 }
-// Angular distances from the reticle, in radians. A larger tracking cone avoids
-// cycling targets on small movements. Dragging always releases that extra margin.
+// Reticle angles gate acquisition and reentry after an explicit mouse drag.
 const degree = Math.PI / 180
 const acquire = 7 * degree,
-  retain = 15 * degree,
   reenter = 2.4 * degree
 export function targeting() {
   let locked = null,
@@ -34,12 +32,12 @@ export function targeting() {
     if (!prior || prior.error > acquire || (!wait && prior.error <= reenter)) released = null
     const current = candidates.find((c) => c.unit === locked)
     if (!enabled || wait > 0) locked = null
-    else if (current && current.error <= retain) locked = current.unit
+    else if (current) locked = current.unit
     else locked = nearest && nearest.unit !== released && nearest.error <= acquire ? nearest.unit : null
     if (locked) released = null
     return { locked, nearest: nearest?.unit, dragging: wait > 0 }
   }
-  return { clear, drag, update }
+  return { clear, drag, update, current: () => locked }
 }
 
 // Touch: initial selection is nearest the sight. Cycle in stable roster order,
@@ -63,7 +61,7 @@ export function persistentTargeting() {
     taps = 0
     return { locked, nearest }
   }
-  return { clear, next, update }
+  return { clear, next, update, current: () => locked }
 }
 
 // Travel is relative to the contact point, so tapping the edge still fires
