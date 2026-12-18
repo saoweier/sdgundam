@@ -55,6 +55,7 @@ assert.deepEqual(Array.from('CBAS', r => storePrice(r, true)), [3200,4800,6400,9
     await shot('pool')
     await p.tap('#drawFive')
     assert.deepEqual(await p.locator('.costLine b').allTextContents(),['20,000 G币','−8,000 G币','12,000 G币'])
+    assert.doesNotMatch(await p.innerText('#costPanel'), /扭蛋券/)
     await shot('confirm')
     await p.tap('#noDraw')
     assert.equal(await p.textContent('#gold'),'20,000')
