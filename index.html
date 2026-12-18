@@ -4080,6 +4080,50 @@ canvas[data-texture] {
  #panel .resultControls button{padding:0 1.2em}
 }
 @media(prefers-reduced-motion:reduce){.battleResult *{animation:none!important}}
+
+/* Balances are also the payment selector on the shop and the dispenser. */
+#collection .wallet{display:flex;gap:5px;align-items:center;margin-left:auto}
+#collection .roomHead .wallet button{display:flex;align-items:center;justify-content:center;gap:4px;min-height:30px;width:auto;height:auto;white-space:nowrap;font-size:12px;line-height:1.2;padding:5px 9px;border:1px solid #aac1de;background:#e1ebfa;border-radius:4px;color:#3a5477}
+#collection .wallet button b{color:inherit;font-size:14px;font-variant-numeric:tabular-nums}
+#collection .wallet button[aria-pressed=true]{background:#125ad1;color:white;border-color:#338adc}
+#collection .wallet #payGold[aria-pressed=true]{background:#ffcf59;color:#482906;border-color:#f79713}
+#collection.drawingPool .wallet button:not([aria-pressed=true]){background:#061e38;color:#d1e6fe;border-color:#386686}
+#collection.drawingPool .wallet #payGold:not([aria-pressed=true]){color:#ffda73}
+#collection.drawingPool .wallet button[aria-pressed=true]{box-shadow:0 0 0 1px #d6fffa}
+#collection.drawingPool .roomTabs{left:18%;width:46%}
+#collection.drawingPool:has(#payGold[aria-pressed=true]) .drawActions button{font-size:1em;padding-inline:.55em}
+#pilotProgress{font-size:12px;color:#92f5ff;font-weight:700;font-variant-numeric:tabular-nums}
+#unitSheet button.levelLocked small{color:#935112;font-weight:bold}
+#unitSheet .levelLocked i,#hud #skillKeys .levelLocked canvas,#ult.levelLocked i{filter:grayscale(1);opacity:.52}
+#hud #skillKeys .levelLocked:after{background:#26354c;color:#ffdc99;min-width:90%;text-align:center}
+#hud #spMeter .levelLocked{color:#afb8c5;background:repeating-linear-gradient(125deg,#17263c 0 4px,#354354 4px 6px)}
+#hud #actions #ult.levelLocked span{color:#ffdb8a;font-weight:bold}
+.resultControls .newAbility,.resultControls .nextAbility{margin-right:auto;color:#ffed92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.resultControls .nextAbility{color:#98cbda}
+.resultControls button{white-space:nowrap}
+@media (max-width:810px){
+ #collection .roomHead .wallet button{font-size:11px;padding:4px 6px}
+ #collection .wallet button b{font-size:12px}
+ #collection.drawingPool .roomHead{gap:6px}
+ #collection.drawingPool .roomTabs{left:17%;width:44%}
+ #collection.drawingPool .drawActions button span{font-size:.95em}
+ #pilotProgress{font-size:11px}
+}
+@media (orientation:portrait){
+ #collection.drawingPool .roomTabs{width:100%}
+}
+@media (max-width:650px) and (orientation:landscape){
+ #collection.drawingPool .roomTabs{width:41%}
+ #collection.drawingPool .roomTabs button{font-size:11px}
+ #collection.drawingPool .roomHead h2{font-size:1.12em}
+ #collection.drawingPool .roomHead .wallet button{padding:4px}
+}
+#hangar #stats .serial {letter-spacing:0;white-space:nowrap;gap:6px}
+@media (max-width:800px) {
+  #hangar #stats .serial b:before {display:none}
+  #hangar #stats .serial span:before {margin-right:4px}
+  #hangar #stats .serial {font-size:11px;gap:4px}
+}
 #boot{position:fixed;inset:0;z-index:10000;background:radial-gradient(ellipse at 50% 20%,#164574,transparent 64%),#07172f;display:flex;justify-content:center;align-items:center;flex-direction:column;color:#e5f6ff;font-size:16px}#boot h2{font:bold italic clamp(42px,7vw,74px)/1 Arial;letter-spacing:-.05em;margin:0 0 24px}#boot h2 em{color:#ff8239}#bootLine{width:min(78vw,350px);height:6px;background:#2b5174;transform:skew(-20deg);margin-bottom:16px}#bootMeter{display:block;width:2%;height:100%;background:#4ae3ff;transition:width .18s;box-shadow:0 0 12px #49d6ff}#boot button{background:#0b62cf;color:white;margin:12px 5px;padding:12px;border-radius:6px}#bootLabel{font-weight:600;letter-spacing:.07em}</style>
 </head>
 <body><section id="boot" role="status"><h2>ORBIT <em>RUSH</em></h2><div id="bootLine"><i id="bootMeter"></i></div><div id="bootLabel">正在连接机库</div><div><button id="bootRetry" hidden>重新加载</button><button id="bootSkip" hidden>基础版试玩</button></div></section>
@@ -4231,13 +4275,13 @@ canvas[data-texture] {
 <div class="fitFoot"><small>仅当前机体 · 关闭放弃修改</small><button id="fitDefault">恢复原厂</button><button id="fitSave">保存整备</button></div>
 </dialog>
 <dialog id="collection" aria-label="机体收藏">
-<div class="roomHead"><div><small>ORBIT RUSH　/　PILOT</small><h2 id="roomTitle">我的房间</h2></div><div class="wallet"><b id="tickets"></b> 张扭蛋券</div><button id="roomClose" aria-label="关闭">×</button></div>
+<div class="roomHead"><div><small>ORBIT RUSH　/　PILOT</small><h2 id="roomTitle">我的房间</h2></div><div class="wallet" role="group" aria-label="选择支付方式"><button id="payTickets" aria-label="使用扭蛋券"><b id="tickets"></b> 券</button><button id="payGold" aria-label="使用G币"><b id="gold"></b> G币</button></div><button id="roomClose" aria-label="关闭">×</button></div>
 <div class="roomTabs"><button id="myTab">我的房间</button><button id="drawTab">扭蛋机</button><button id="storeTab">机体商城</button><span id="owned"></span></div>
 <section id="roomView">
 <div class="fleet">
  <div id="pilotCard">
   <div class="pilotHero"><small id="pilotState"></small><img id="pilotArt" alt=""><canvas id="pilotModel" hidden aria-label="左右拖动旋转预览"></canvas><span id="pilotScale"></span><button id="favUnit" aria-pressed="false">☆ 收藏</button></div>
-  <div class="pilotText"><b id="pilotName"></b><small id="pilotCode"></small><div id="pilotStats"></div><div id="pilotBody"></div><span id="pilotBuild"></span></div>
+  <div class="pilotText"><b id="pilotName"></b><small id="pilotCode"></small><div id="pilotProgress"></div><div id="pilotStats"></div><div id="pilotBody"></div><span id="pilotBuild"></span></div>
   <div class="pilotButtons"><button id="editFit">整备</button><button id="saveTeam">设为出击</button></div>
  </div>
  <div class="depot">
@@ -4270,7 +4314,7 @@ canvas[data-texture] {
 </dialog>
 <dialog id="capsuleShow" aria-label="扭蛋">
   <section id="costPanel"><h2>确认抽取</h2><h3></h3>
-    <div class="costLine">现有扭蛋券 <b></b></div><div class="costLine">本次消耗 <b></b></div><div class="costLine">剩余扭蛋券 <b></b></div>
+    <div class="costLine"><span>现有扭蛋券</span> <b></b></div><div class="costLine">本次消耗 <b></b></div><div class="costLine">剩余扭蛋券 <b></b></div>
     <footer><button id="noDraw">取消</button><button id="yesDraw">确认抽取</button></footer>
   </section>
   <section id="rollFilm">
@@ -4295,5 +4339,5 @@ canvas[data-texture] {
   </section>
 </dialog>
 <dialog id="modal"><div id="panel"></div></dialog>
-<script src="./game.js?v=1a8bf9d6d74f"></script></body></html>
+<script src="./game.js?v=d74e9f6474a9"></script></body></html>
 
