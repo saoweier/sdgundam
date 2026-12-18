@@ -18,7 +18,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           build.onLoad({ filter: /battle\.js$/ }, (x) => ({
             contents: read(x.path).replace(
               '  return state\n}',
-              '  window.testBattle={me,bot,step:update};state.update=()=>{};return state\n}',
+              '  window.testBattle={me,bot,stagger,reset,step:update};state.update=()=>{};return state\n}',
             ),
           }))
         },
@@ -59,6 +59,59 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
         return testBattle.me.u.card.code
       }, n)
       await step(2)
+      if (code === 'fszy1') {
+        for (const side of ['bot','me']) {
+          await p.evaluate(() => {
+            const {me, bot, reset} = testBattle
+            reset()
+            me.p.z = 5
+            bot.p.z = -5
+            bot.cd = bot.specialWait = bot.evade = 15
+            bot.u.speed = 0
+          })
+          await step(45)
+          await p.waitForTimeout(170)
+          const frame = async tag => {
+            await p.screenshot({path:'test-visual/hud-' + side + '-' + tag + '.png'})
+          }
+          await frame('lock')
+          await p.evaluate(side => testBattle.stagger(testBattle[side],1000,true),side)
+          const inspect = async () => p.evaluate(side => {
+            const unit = testBattle[side]
+            const mesh = unit.model.root.children.find(c=>c.isSkinnedMesh && Array.isArray(c.material))
+            const target = document.querySelector('#target')
+            return {
+              motion:unit.model.root.userData.motion,
+              alpha:mesh.material[0].opacity,
+              original:mesh.material[0]===unit.model.asset.surfaces[0],
+              hidden:target.hidden, down:unit.down, safe:unit.protected,
+              lockout:document.querySelector('#lockout').hidden,
+              notice:document.querySelector('#notice').innerText,
+            }
+          },side)
+          await step(24)
+          const bright = await inspect()
+          assert.ok(bright.down && bright.safe && bright.lockout && bright.alpha>0.9)
+          assert.doesNotMatch(bright.notice,/倒地|击倒|无敌/)
+          assert.match(bright.motion,/knockdown/)
+          if (side==='bot') assert.ok(bright.hidden)
+          await frame('down')
+          await step(12)
+          const dim = await inspect()
+          assert.ok(dim.alpha < 0.2 && !dim.original)
+          await frame('flash')
+          await step(72)
+          const rising = await inspect()
+          assert.ok(!rising.down && rising.safe && rising.alpha<0.2 && rising.lockout)
+          await step(26)
+          const recovered = await inspect()
+          console.log(side,bright.motion,'blink',bright.alpha,dim.alpha,rising.alpha,recovered.alpha)
+          assert.ok(!recovered.safe && recovered.original && !recovered.hidden)
+          await frame('up')
+        }
+        await p.evaluate(()=>testBattle.reset())
+        await step(2)
+      }
       const target = await p.evaluate(() => testBattle.me.u.card.other)
       await p.tap('#transform')
       assert.equal(await step(19), target)

@@ -1,3 +1,4 @@
+import reticles from './reticles.json'
 import { arenaMotion, edgeSpawn } from './cover.js'
 import { drawSkill, skillInfo } from './skill-ui.js'
 import { effectFor, applyModifiers, drainRack, canTrack, statusLine, steer } from './weapon-effects.js'
@@ -175,6 +176,7 @@ export function battle({
       i,
       model,
       size,
+      fade: pilotFade(),
       p: model.root.position,
       base: custom?.unit || units[i],
       u: { ...(custom?.unit || units[i]) },
@@ -260,6 +262,8 @@ export function battle({
   telemetry.aimMode = touchLock ? 'persistent' : 'reticle'
   assistant.removeAttribute('aria-pressed')
   assistant.classList.toggle('cycle', touchLock)
+  for (const [key, url] of Object.entries(reticles))
+    aimPad.style.setProperty('--reticle-' + key, 'url("' + url + '")')
   const label = touchLock ? '点按脱锁或重新索敌，长按换目标' : '自动索敌 · F'
   assistant.setAttribute('aria-label', label)
   assistant.title = label
@@ -295,11 +299,23 @@ export function battle({
     try {
       localStorage.setItem(preference, autoAim ? 'on' : 'off')
     } catch {}
-    say(autoAim ? (touchLock ? '持续锁定' : '自动索敌 · 开') : '自由瞄准', 0.7)
   }
-  const boom = chaseCamera(blocks, world.groundAt && groundAt),
-    fade = pilotFade(),
-    rivalFade = pilotFade()
+  const boom = chaseCamera(blocks, world.groundAt && groundAt)
+  const quietMotion = matchMedia('(prefers-reduced-motion: reduce)')
+  function restoreModels() {
+    for (const unit of combatants) unit.fade.restore()
+  }
+  function showProtection(unit, opacity) {
+    // Only knockdown protection pulses. The cinematic and channel use the
+    // same damage guard, but have their own visuals. Keep one material set
+    // until recovery so a pulse never allocates or disposes materials.
+    if (!unit.protected) unit.gettingUp = false
+    if (unit.gettingUp) {
+      const pulse = Math.sin(Math.PI * 2.5 * (t - unit.knockedAt)) ** 2
+      opacity *= quietMotion.matches ? 0.55 : 0.985 - 0.88 * pulse
+    }
+    unit.fade.set(unit.model.root, opacity, unit.gettingUp)
+  }
   const spanAngle = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle))
   const labelsFor = () =>
     me.u.card?.gear.map((g, i) =>
@@ -439,8 +455,7 @@ export function battle({
     me.recoil = me.swing = me.queuedShot = null
     source.rack = me.rack
     source.slot = weapon
-    fade.restore()
-    rivalFade.restore()
+    restoreModels()
     const old = source.model.root
     const { model, unit } = dest
     old.removeFromParent()
@@ -570,6 +585,7 @@ export function battle({
     }
     if (me.striking) transmit('cutSwing')
     me.swing = null
+    me.gettingUp = false
     me.stun = me.lockTime = me.down = me.protected = 0
     // Reserve just the third cell. The lower cells stay active until first contact.
     castDamage = damage(me, bot, me.u.skill, 'special')
@@ -652,8 +668,7 @@ export function battle({
     refresh(me, true)
   }
   function beginMovie(hit) {
-    fade.restore()
-    rivalFade.restore()
+    restoreModels()
     me.protected = bot.protected = Infinity
     me.cd = 0.24
     me.windup = null
@@ -1018,6 +1033,7 @@ export function battle({
   function mirrorForm(next) {
     if (!net || remoteAlt === next || !opponent?.alt) return
     const rig = next ? opponent.alt : remoteBase
+    bot.fade.restore()
     const old = bot.model.root
     old.removeFromParent()
     bot.model = rig.model
@@ -1193,8 +1209,7 @@ export function battle({
     stopCast('reset')
     castResult = ''
     pulseHits = 0
-    fade.restore()
-    rivalFade.restore()
+    restoreModels()
     boom.reset()
     morph = null
     formCD = 0
@@ -1250,6 +1265,7 @@ export function battle({
         lastShot: -10,
         rack: createRack(a.u.card, a.model.asset),
         down: 0,
+        gettingUp: false,
         protected: 0,
         stagger: 0,
         statuses: new Map(),
@@ -1325,24 +1341,7 @@ export function battle({
     me.model.root.rotation.y = Math.atan2(forward.x, forward.z)
     bot.model.root.rotation.y = Math.atan2(-forward.x, -forward.z)
     zoom = 0
-    say(
-      touchLock && kinds
-        ? !autoAim
-          ? '自由瞄准  ·  点准星键恢复锁定'
-          : rangeMode
-            ? '点按脱锁  ·  长按换目标'
-            : '拖动开火键修正  ·  点按准星键脱锁'
-        : rangeMode
-          ? '拖动准星切换目标'
-          : arena
-            ? modeRules.label
-            : blue
-              ? '避开红圈  ·  伺机反击'
-              : me.u.card
-                ? ''
-                : '长按推进加速  ·  按住跳跃升空',
-      1.65,
-    )
+    say(kinds ? '' : '长按推进加速  ·  按住跳跃升空', 1.65)
   }
   reset()
   function clean() {
@@ -1376,8 +1375,7 @@ export function battle({
     dispose() {
       stopCast('exit')
       endMovie()
-      fade.restore()
-      rivalFade.restore()
+      restoreModels()
       if (net) net.receive = null
       mirrorForm(false)
       disposed = true
@@ -1902,7 +1900,6 @@ export function battle({
       hud.meleePart = String(shape.nextPart)
       hud.meleeDamage = String(dealt)
     }
-    if (target.down) burst(target)
     shake = shape.nextPart === shape.parts ? 0.09 : 0.035
   }
   function refreshEffects(a) {
@@ -1993,11 +1990,12 @@ export function battle({
     if (!a.hp || a.protected || (a === me && casting)) return
     if (a === bot) transmit('stop', { points, blade: melee })
     if (applyStagger(a, points)) {
+      a.gettingUp = true
+      a.knockedAt = t
       a.down = 1.6
       a.protected = 2.2
       a.stun = a.down
       sample(a.model.asset?.fx.sound('knockdown'), 0.16)
-      say(a !== me ? '击倒  ·  解除锁定' : '被击倒  ·  暂时无敌', 1.35)
     } else if (melee || points >= 300) a.stun = Math.max(a.stun, hitStop(a, points, melee))
     else return
     interrupt(a)
@@ -3104,8 +3102,9 @@ export function battle({
     pivot.y += 0.54 * me.size
     const arm = boom.move(camera, pivot, dt)
     const opacity = 0.045 + 0.955 * T.MathUtils.smoothstep(arm, 0.13, 0.72)
-    fade.set(me.model.root, opacity * (me.stealth ? 0.36 : 1))
-    rivalFade.set(bot.model.root, bot.stealth ? (canTrack(me, bot) ? 0.48 : 0.065) : 1)
+    showProtection(me, opacity * (me.stealth ? 0.36 : 1))
+    for (const enemy of rivals)
+      showProtection(enemy, enemy.stealth ? (canTrack(me, enemy) ? 0.48 : 0.065) : 1)
     telemetry.boom = arm.toFixed(3)
     telemetry.opacity = opacity.toFixed(3)
     telemetry.cameraY = (camera.position.y - me.p.y).toFixed(3)
@@ -3144,15 +3143,8 @@ export function battle({
       sight.style.top = 50 - cross.y * 50 + '%'
       sight.style.left = 50 + cross.x * 50 + '%'
       sight.classList.toggle('guided', assisting)
-      sight.querySelector('span').textContent = shifted
-        ? '修正'
-        : assisting
-          ? '锁定'
-          : telemetry.tracking === 'drag'
-            ? '自由'
-            : assistOn()
-              ? '索敌'
-              : '手动'
+      sight.querySelector('span').textContent = shifted ? '修正' : ''
+      sight.setAttribute('aria-label', shifted ? '修正' : assisting ? '锁定' : assistOn() ? '索敌' : '手动')
       assistant.classList.toggle('active', assisting)
       $('#field').dataset.aim = assisting ? 'assist' : 'manual'
       $('#field').dataset.aimError = muzzleTarget.distanceTo(center(bot)).toFixed(3)
@@ -3164,7 +3156,7 @@ export function battle({
 
     if (rangeMode) {
       rivals.forEach((unit, i) => {
-        const projected = center(unit).project(camera)
+        const projected = unit.p.clone().add(V(0, 3.8 * unit.size, 0)).project(camera)
         const tag = markers[i]
         tag.hidden =
           unit === bot ||
@@ -3186,7 +3178,8 @@ export function battle({
       const depth = center(bot).applyMatrix4(camera.matrixWorldInverse).z
       const size =
         (3.77 * bot.size * camera.projectionMatrix.elements[5] * window.innerHeight) / Math.max(2, -2 * depth)
-      ui.target.style.setProperty('--bracket', clamp(size + 9, 34, 88).toFixed(1) + 'px')
+      ui.target.style.setProperty('--bracket', clamp(size + 12, 40, 112).toFixed(1) + 'px')
+      ui.target.style.setProperty('--mark', clamp(size / 2 + 6, 12, 58).toFixed(1) + 'px')
     }
     const outside = screen.z > 1 || Math.abs(screen.x) > 1 || Math.abs(screen.y) > 1
     const guide = $('#bearing')
@@ -3197,6 +3190,7 @@ export function battle({
     ui.target.hidden =
       !bot.hp || !!bot.protected || (!!bot.stealth && !canTrack(me, bot)) || respawn > 0 || outside
     ui.target.classList.toggle('unlocked', freeAim && !assisting)
+    ui.target.dataset.number = rangeMode ? String(rivals.indexOf(bot) + 1).padStart(2,'0') : ''
     ui.target.style.left = clamp(50 + screen.x * 50, 12, 88) + '%'
     ui.target.style.top = clamp(50 - screen.y * 50, 16, 82) + '%'
   }
@@ -3301,22 +3295,16 @@ export function battle({
     field.dataset.enemyProtection = bot.protected.toFixed(3)
     field.dataset.stagger = bot.stagger
     field.dataset.ammo = me.rack.map((w) => w.ammo).join(',')
-    $('#lockout').classList.toggle('channeling', casting?.mode === 'area')
+    const channeling = casting?.mode === 'area'
+    $('#lockout').classList.toggle('channeling', channeling)
     $('#lockout').style.setProperty(
       '--remaining',
-      casting?.mode === 'area' ? Math.max(0, 100 * (1 - casting.time / casting.duration)) + '%' : '0%',
+      channeling ? Math.max(0, 100 * (1 - casting.time / casting.duration)) + '%' : '0%',
     )
-    $('#lockout').hidden = !(me.stun || me.protected || bot.protected)
-    $('#lockout').textContent =
-      casting?.mode === 'area'
-        ? '范围必杀 · ' + Math.max(0, casting.duration - casting.time).toFixed(1) + ' s'
-        : me.down
-          ? '倒地  ' + me.down.toFixed(1) + ' s'
-          : me.protected
-            ? '起身无敌  ' + me.protected.toFixed(1) + ' s'
-            : me.stun
-              ? '硬直  ' + me.stun.toFixed(1) + ' s'
-              : (bot.down ? '敌方倒地' : '敌方起身无敌') + '  ' + bot.protected.toFixed(1) + ' s'
+    $('#lockout').hidden = !channeling
+    $('#lockout').textContent = channeling
+      ? '范围必杀 · ' + Math.max(0, casting.duration - casting.time).toFixed(1) + ' s'
+      : ''
     $('#radar').hidden = !me.mods.radar
     $('#radar i').style.transform =
       'translate(' + clamp((q.x - p.x) * 0.96, -27, 27) + 'px,' + clamp((q.z - p.z) * 0.96, -27, 27) + 'px)'
@@ -3330,16 +3318,9 @@ export function battle({
     ui.bar.style.width = (100 * bot.hp) / bot.u.hp + '%'
     const distant = dist > shotRange(me, weapon)
     ui.target.classList.toggle('distant', distant)
-    ui.dist.textContent =
-      bot.mods.jam && !canTrack(me, bot)
-        ? '锁定干扰'
-        : bot.stun
-          ? '硬直 ' + bot.stun.toFixed(1) + ' s'
-          : covered(me, weapon, q)
-            ? '掩体遮挡'
-            : distant
-              ? Math.round(dist) + ' m · 超出射程'
-              : Math.round(dist) + ' m'
+    ui.dist.textContent = bot.mods.jam && !canTrack(me, bot)
+      ? '锁定干扰'
+      : Math.round(dist) + ' m' + (covered(me, weapon, q) ? ' · 掩体' : '')
     if (kinds) {
       slots.forEach((b, i) => {
         const w = me.rack[i],

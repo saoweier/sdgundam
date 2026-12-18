@@ -75,7 +75,7 @@ export function pilotFade() {
     }
     return copies.get(m)
   }
-  function set(root, opacity) {
+  function set(root, opacity, occlude = false) {
     if (active && (root !== active || opacity >= 1)) restore()
     if (opacity >= 1) return
     if (!active) {
@@ -88,6 +88,7 @@ export function pilotFade() {
       })
     }
     for (const [source, clone] of copies) {
+      clone.depthWrite = occlude && source.depthWrite
       clone.opacity = source.opacity * opacity
       clone.alphaTest = source.alphaTest * opacity
     }

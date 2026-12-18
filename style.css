@@ -1904,51 +1904,99 @@ h1.code {
   }
 }
 
-/* Open center keeps the silhouette visible at long range. */
-#target.compact i {
+/* The frame follows the enemy while the sight stays on the actual shot axis. */
+#target.compact {
   width: var(--bracket);
   height: var(--bracket);
-  background:
-    linear-gradient(currentColor, currentColor) left top,
-    linear-gradient(currentColor, currentColor) right top,
-    linear-gradient(currentColor, currentColor) left bottom,
-    linear-gradient(currentColor, currentColor) right bottom,
-    linear-gradient(currentColor, currentColor) left top,
-    linear-gradient(currentColor, currentColor) right top,
-    linear-gradient(currentColor, currentColor) left bottom,
-    linear-gradient(currentColor, currentColor) right bottom;
-  background-repeat: no-repeat;
-  background-size:
-    23% 2px,
-    23% 2px,
-    23% 2px,
-    23% 2px,
-    2px 23%,
-    2px 23%,
-    2px 23%,
-    2px 23%;
+  min-width: 0;
+  --flag-y: calc(var(--mark) + 2px);
+  --plate: clamp(124px, 28vh, 154px);
+  font: 800 clamp(11px, 2.45vh, 14px)/1.1 Arial, sans-serif;
+  text-shadow: 0 1px 2px #1b0613, 0 0 3px #1b0613, 1px 0 1px #1b0613;
 }
-#target.compact svg {
-  display: none;
+#target.compact svg { display:none }
+#target.compact i {
+  position:absolute;
+  left:50%;
+  top:50%;
+  translate:-50% -50%;
+  width:max(var(--bracket), clamp(84px, 22vh, 148px));
+  height:auto;
+  aspect-ratio:1;
+  display:block;
+  background:var(--reticle-aiming) center / contain no-repeat;
+  filter:drop-shadow(0 1px 1px #001328);
 }
+#target.compact.unlocked i { display:none }
+#target.compact.unlocked::after {
+  content:attr(data-number);
+  bottom:calc(50% + var(--flag-y) + 13px);
+  position:absolute;
+  left:50%;
+  transform:translateX(-50%);
+  font:italic 800 11px/1 Arial;
+}
+#target.compact:not(.unlocked) i { animation: acquire .14s ease-out }
+@keyframes acquire { from {transform:scale(1.35);opacity:.5} to {transform:scale(1);opacity:1} }
+@media (prefers-reduced-motion: reduce) {
+  #target.compact:not(.unlocked) i { animation:none }
+}
+#target.compact::before, .rangeMark::after {
+  content:'';
+  position:absolute;
+  left:50%;
+  transform:translateX(-50%);
+  width:18px;
+  height:11px;
+  background:var(--reticle-flag) center/contain no-repeat;
+  filter:brightness(1.6) drop-shadow(0 1px 1px #440407);
+}
+#target.compact::before {bottom:calc(50% + var(--flag-y))}
 #target.compact > div {
-  bottom: calc(100% + 1px);
+  bottom:calc(50% + max(calc(var(--bracket) * 0.5 + 12px), clamp(56px, 14vh, 94px)));
+  width:var(--plate);
+  left:50%;
+  transform:translateX(-50%);
+  display:grid;
+  grid-template-columns:100%;
+  justify-items:center;
 }
-#target.compact.distant small {
-  top: calc(100% + 34px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: max-content;
-  background: #102346ba;
-  border-radius: 4px;
-  padding: 2px 6px;
+#target.compact > div > b {z-index:1; letter-spacing:-.15px}
+#target.compact > div > div {
+  position:relative;
+  width:100%;
+  height:calc(var(--plate) * .17);
+  margin:-4px 0 -4px;
+  border:0;
+  transform:none;
+  background:var(--reticle-health) center/100% 100% no-repeat;
+  filter:drop-shadow(0 1px 1px #130413);
+}
+#target.compact > div > div span {
+  position:absolute;
+  top:34%;
+  left:24%;
+  height:25%;
+  max-width:100%;
+  transform-origin:left;
+  transform:scaleX(.73);
+  background:linear-gradient(#ffbac0, #ff3933 52%, #f21919);
 }
 #target.compact small {
-  position: absolute;
-  width: 100%;
-  top: calc(100% + 4px);
+  position:absolute;
+  left:50%;
+  transform:translateX(-50%);
+  width:max-content;
+  top:calc(50% + max(calc(var(--bracket) * .5 + 5px), clamp(43px, 11.5vh, 78px)));
+  margin-left:22px;
+  font:italic 800 11px/1.1 Arial,sans-serif;
 }
-
+#target.compact.unlocked > div, #target.compact.unlocked small {visibility:hidden}
+#target.compact.distant small {color:#ffd286}
+#target.compact.hasStagger > div::after {
+  inset:auto 3% 1px 24%;
+  height:2px;
+}
 #actions #strike[hidden] {
   display: none;
 }
@@ -2506,55 +2554,38 @@ nav:has(#roomOpen:not([hidden])) {
   display: none;
 }
 #sight {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  color: #fff;
-  filter: drop-shadow(0 1px 2px #001433);
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
+  position:absolute;
+  transform:translate(-50%,-50%);
+  pointer-events:none;
+  filter:drop-shadow(0 1px 1px #001433) drop-shadow(0 0 1px #001433);
+  z-index:2;
 }
 #sight i {
-  width: 19px;
-  height: 19px;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-}
-#sight:before,
-#sight:after {
-  content: '';
-  position: absolute;
-  width: 100%;
-  height: 2px;
-  background: linear-gradient(
-    90deg,
-    currentColor 24%,
-    transparent 24% 46%,
-    currentColor 46% 54%,
-    transparent 54% 76%,
-    currentColor 76%
-  );
-}
-#sight:after {
-  transform: rotate(90deg);
-}
-#sight span {
-  position: absolute;
-  left: 39px;
-  white-space: nowrap;
-  font-size: 11px;
-  font-weight: 700;
-  opacity: 0.9;
-}
-#sight.guided {
-  color: #6bffff;
-}
-#target.compact.unlocked i {
-  opacity: 0.28;
+  display:block;
+  width:clamp(105px, 27.5vh, 185px);
+  aspect-ratio:1;
+  background:var(--reticle-sight) center/contain no-repeat;
+  filter:brightness(1.22);
 }
 
+#sight span {display:none}
+#sight.adjusted::after {
+  content:'';
+  position:absolute;
+  inset:calc(50% - 3px);
+  border:1px solid #ffe38a;
+  border-radius:50%;
+}
+#sight.adjusted span {
+  display:block;
+  position:absolute;
+  left:50%;
+  top:calc(50% + 8px);
+  transform:translateX(-50%);
+  color:#ffe38a;
+  white-space:nowrap;
+  font-size:11px;
+}
 #bearing {
   position: absolute;
   top: 46%;
@@ -3462,37 +3493,23 @@ html,body {overscroll-behavior:none; -webkit-text-size-adjust:100%}
   background:#85faff;color:#003756;box-shadow:0 1px 3px #01193399;
 }
 #actions #assist.active {background:#007b99}
-#sight.guided i{box-shadow:0 0 7px #00dffa70,inset 0 0 6px #00dffa62}
-#sight span{font-size:11px;text-shadow:0 1px 2px #001f43,0 0 2px #001f43}
 .rangeMark {
-  position:absolute;pointer-events:none;transform:translate(-50%,-50%);width:34px;height:34px;
-  border:1px solid #ffc99abc;border-radius:50%;text-align:center;line-height:1;
-  color:#fff;font:italic 800 11px/1 Arial;padding-top:0;text-shadow:0 1px 3px #061127;
-  box-shadow:0 0 3px #37000060;
+  position:absolute;
+  pointer-events:none;
+  transform:translate(-50%, -100%);
+  padding-bottom:14px;
+  text-align:center;
+  color:#fff;
+  font:italic 800 11px/1 Arial;
+  text-shadow:0 1px 3px #061127;
 }
-.rangeMark::before {content:'';display:block;margin-top:-16px}
-
-
+.rangeMark::after {bottom:2px}
 #actions #assist.cycle[aria-pressed="true"]::after {
   content:'↻';
   font: bold 15px/18px Arial;
   width:18px;
 }
-#sight.adjusted {
-  color:#ffdb72;
-  z-index:2;
-}
-#sight.adjusted i {
-  box-shadow:0 0 7px #ffbe4370,inset 0 0 6px #ffa63e62;
-}
-#sight.adjusted span {
-  left:50%;
-  top:34px;
-  transform:translateX(-50%);
-  background:#211900b8;
-  padding:2px 5px;
-  border-radius:4px;
-}
+
 
 /* Single-pilot hangar and workshop */
 #collection:has(#roomView:not([hidden])){width:min(970px,97vw);max-height:97dvh;padding-inline:2vw}
