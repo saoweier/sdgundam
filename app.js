@@ -824,9 +824,9 @@ async function workshopModel(id) {
   cam.position.set(0, 3, 11.1)
   cam.lookAt(0, 1.72, 0)
   return {
-    draw(pic, code, angle) {
+    draw(pic, code, angle, time = 0.15) {
       paint(asset, code)
-      model.preview(0, 0.15)
+      model.preview(0, time)
       model.root.rotation.y = angle
       mechs[selected].root.removeFromParent()
       hangar.add(model.root)

@@ -178,17 +178,45 @@
 <div id="offers"></div>
 </section>
 <section id="drawView" hidden>
-<div class="pools" role="group" aria-label="扭蛋机选择"><button>01　常规</button><button>02　可变形</button><button>03　强制倒地</button></div>
-<div class="capsuleStage">
-<div class="machine"><div class="globe"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="base"><b>ORBIT</b><i></i></div></div>
-<div class="drawInfo"><small>UNIT COLLECTION</small><h3>机体补给站</h3><p id="poolInfo"></p><p>每张券获得一台未收藏机体。完成对战可获得 1 张券，胜利额外获得 1 张。</p>
-<div class="drawActions"><button id="drawOne">扭一次　×1</button><button id="drawFive">五连扭　×5</button></div></div>
-</div>
-<div class="teamHead lotteryHead"><button id="prevBox" aria-label="上一台扭蛋机">‹</button><b id="boxName"></b><button id="nextBox" aria-label="下一台扭蛋机">›</button><span>A ×1　B ×1　C ×4 · 不重复</span></div>
-<div id="boxPreview"></div>
-<div class="teamHead"><b id="newLabel">最近获得</b><span>点击查看机体</span></div>
-<div id="drawResults"></div>
+  <div class="pools" role="group" aria-label="扭蛋机选择"><button>常规机台</button><button>可变形</button><button>强制倒地</button></div>
+  <div class="drawDeck">
+    <div class="cabinet"><canvas id="dispenser" aria-label="三维扭蛋机"></canvas><div class="turnplate"></div></div>
+    <div id="boxPreview"></div>
+    <div class="drawInfo">
+      <div class="lotteryHead"><button id="prevBox" aria-label="上一台扭蛋机">‹</button><b id="boxName"></b><button id="nextBox" aria-label="下一台扭蛋机">›</button></div>
+      <h3>常规补给</h3><p id="poolInfo"></p>
+      <div class="drawActions"><button id="drawOne">抽取扭蛋 <span>× 1</span></button><button id="drawFive">五连抽取 <span>× 5</span></button></div>
+      <p id="drawHint"></p>
+    </div>
+  </div>
+  <div class="lastPool"><b id="newLabel"></b><div id="drawResults"></div><span></span></div>
 </section>
+</dialog>
+<dialog id="capsuleShow" aria-label="扭蛋">
+  <section id="costPanel"><h2>确认抽取</h2><h3></h3>
+    <div class="costLine">现有扭蛋券 <b></b></div><div class="costLine">本次消耗 <b></b></div><div class="costLine">剩余扭蛋券 <b></b></div>
+    <footer><button id="noDraw">取消</button><button id="yesDraw">确认抽取</button></footer>
+  </section>
+  <section id="rollFilm">
+    <div class="rollLight"></div><canvas id="rollScreen" aria-hidden="true"></canvas>
+    <button id="skipDraw">跳过 ▸▸</button>
+    <div id="rollStatus" role="status"></div>
+    <button id="openEgg"><span>点击打开</span></button>
+  </section>
+  <section id="prizePanel">
+    <div class="prizeDock">
+      <div class="rays"></div><div class="turnplate"></div>
+      <div class="prizeFigure"><img alt=""><canvas id="prizeCanvas" aria-label="获得的机体"></canvas></div>
+    </div>
+    <div class="prizeText">
+      <div class="getTitle">获得机体 <small>UNIT GET</small></div>
+      <div class="prizeName"><strong></strong><h2></h2></div>
+      <p id="prizeSpecs"></p>
+      <div id="prizeList"></div>
+      <p id="prizeNote" role="status"></p>
+      <footer><button id="viewPrize">查看机体</button><button id="finishDraw">确定</button></footer>
+    </div>
+  </section>
 </dialog>
 <dialog id="modal"><div id="panel"></div></dialog>
 <script>/*APP*/</script></body></html>

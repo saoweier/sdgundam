@@ -1,3 +1,4 @@
+import { capsule } from './capsule.js'
 import { machinesFor, shopOnly } from './lottery.js'
 import { displayBays } from './bays.js'
 import { bodyFor, bodyLabel } from './body.js'
@@ -452,6 +453,12 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     confirming = false
     render('shop')
   }
+  const show = capsule({
+    pack, renderer, restore, beep, preview, inspect, draw,
+    refreshPool: () => render(true),
+    saved: () => !volatile,
+    portrait: async id => art.get(id) || portrait(id),
+  })
   const machines = [...document.querySelectorAll('.pools button')]
   machines.forEach(
     (el, i) =>
@@ -467,6 +474,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
       bays.clear()
       releasePreview()
     }
+    dialog.classList.toggle('drawingPool', draw === true)
     drawing = draw
     if (!store) confirming = false
     watch.disconnect()
@@ -487,13 +495,13 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
         el.setAttribute('aria-pressed', i === machine)
       })
       $('#prevBox').disabled = $('#nextBox').disabled = boxes[machine].length <= 1
-      $('.drawInfo h3').textContent = ['常规补给', '变形精选 · A / B', '强制倒地武装'][machine]
+      $('.drawInfo h3').textContent = ['常规补给', '变形精选', '强制倒地武装'][machine]
       const pool = content(),
         available = pool.filter((id) => !owned.has(id)),
         left = available.length
       const sum = total(available)
       $('#boxName').textContent =
-        String(box + 1).padStart(2, '0') + ' 号机 · ' + (pool.length - left) + ' / ' + pool.length
+        String(box + 1).padStart(2, '0') + ' 号机'
       $('#boxPreview').replaceChildren(
         ...pool.map((id) => {
           const el = tile(id),
@@ -504,15 +512,16 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
         }),
       )
       $('#poolInfo').textContent = left
-        ? '第 ' + (box + 1) + ' / ' + boxes[machine].length + ' 台扭蛋机　剩 ' + left + ' 件'
-        : pool.length ? '本机已集齐，可切换下一台。' : '暂无符合条件的机台'
+        ? '共 ' + boxes[machine].length + ' 台　·　剩余 ' + left + ' / ' + pool.length
+        : pool.length ? '本机已集齐，请切换机台' : '暂无可抽机体'
       $('#drawOne').disabled = !tickets || !left
       $('#drawFive').disabled = tickets < 5 || left < 5
+      $('#drawHint').textContent = !tickets ? '对战可获得扭蛋券' : left && left < 5 ? '不足五台，可单抽' : '每台 1 张券 · 不重复'
       $('#drawResults').replaceChildren(...lastDraw.map(id => tile(id)))
       $('#drawResults').hidden = !lastDraw.length
-      $('#newLabel').textContent = lastDraw.length ? '上次扭蛋' : '商城限定'
-      $('#newLabel').nextElementSibling.textContent = lastDraw.length
-        ? '点击查看机体' : 'S 级与 AS、BS、CS 可在商城兑换'
+      $('#newLabel').textContent = lastDraw.length ? '上次获得' : '扭蛋券'
+      $('.lastPool span').textContent = lastDraw.length ? '点击机体查看详情' : '完成对战 +1　胜利额外 +1'
+      show.refresh()
     } else {
       album()
     }
@@ -532,13 +541,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     lastDraw = recent.slice()
     tickets -= n
     persist()
-    render(true)
-    beep(310, 0.27, 980)
-    const stage = $('.machine')
-    stage.classList.remove('drawing')
-    void stage.offsetWidth
-    stage.classList.add('drawing')
-    $('#drawResults').scrollIntoView({ block: 'nearest' })
+    return lastDraw.slice()
   }
   function open(draw, callback = null) {
     if ($('#go').disabled || loading) return
@@ -557,8 +560,8 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
   $('#drawOpen').onclick = () => open(true)
   $('#myTab').onclick = () => render(false)
   $('#drawTab').onclick = () => render(true)
-  $('#drawOne').onclick = () => draw(1)
-  $('#drawFive').onclick = () => draw(5)
+  $('#drawOne').onclick = () => show.confirm(1, tickets, $('#boxName').textContent)
+  $('#drawFive').onclick = () => show.confirm(5, tickets, $('#boxName').textContent)
   $('#findUnit').oninput = $('#rankFilter').onchange = resetList
   $('#roomClose').onclick = () => dialog.close()
   dialog.oncancel = (e) => {
@@ -626,6 +629,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
       return n
     },
     dispose() {
+      show.dispose()
       bays.dispose()
       releasePreview()
       alive = false

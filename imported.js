@@ -7,7 +7,7 @@ import * as T from 'three'
 const clamp = T.MathUtils.clamp,
   vec = new T.Vector3(),
   quat = new T.Quaternion()
-function sample(channel, target, f) {
+export function sample(channel, target, f) {
   if (!channel) return
   const { time, data, k } = channel
   let a = 0,
