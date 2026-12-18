@@ -41,6 +41,9 @@ async function run() {
     assert.equal(card.passives.length, 2, code)
     for (const p of card.passives) perks.set(p.id, p)
     assert.equal(modifiers(card, 1, 0).active.length, 0, code)
+    assert.equal(modifiers(card, 1, 100, true, 2).active.length, 0, code)
+    assert.deepEqual(modifiers(card, 1, 100, true, 3).active, card.passives.slice(0, 1), code)
+    assert.deepEqual(modifiers(card, 1, 100, true, 4).active, card.passives, code)
     for (const [i, p] of card.passives.entries()) {
       if (p.id === 70020) {
         assert.ok(modifiers(card, 1, 0, true).active.includes(p))

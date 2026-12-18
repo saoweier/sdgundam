@@ -1,3 +1,4 @@
+import { maxLevel } from './progression.js'
 import { bodyFor } from './body.js'
 import { standard, kitOK, kitLabel, fitted } from './workshop.js'
 import { connectDuel, newCode } from './duel-link.js'
@@ -23,7 +24,7 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
     card = (id) => pack.catalog.get(id)
   const valid = (id) => ids.includes(id) && !!card(id)
   let conf = { map: mapIndex, mode: 'points', seconds: 300, rank: '' }
-  let enemyKit = standard
+  let enemyKit = standard, enemyLevel = maxLevel
   let me = own,
     them = '',
     role = '',
@@ -85,7 +86,7 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
       img.src = './portraits/' + id + '.webp'
       children.push(
         img,
-        node('b', 'sideRank', grade(c)),
+        node('b', 'sideRank', grade(c) + (side === 'self' || !solo() ? ' · Lv.' + (side === 'self' ? room.training(id).level : enemyLevel) : '')),
         node('h3', 'sideName', c.title),
         node(
           'span',
@@ -163,8 +164,8 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
     if (!paired) return
     send(
       host()
-        ? { t: 'config', rev, conf, id: me, kit: room.kit(me), ready }
-        : { t: 'member', rev, id: me, kit: room.kit(me), ready },
+        ? { t: 'config', rev, conf, id: me, kit: room.kit(me), level: room.training(me).level, ready }
+        : { t: 'member', rev, id: me, kit: room.kit(me), level: room.training(me).level, ready },
     )
   }
   function cancel() {
@@ -219,6 +220,7 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
     stop()
     role = type
     enemyKit = standard
+    enemyLevel = maxLevel
     settings.elements.mode.querySelector('[value="range"]')?.remove()
     if (solo()) settings.elements.mode.add(new Option('多目标训练', 'range'))
     rev = 0
@@ -255,7 +257,8 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
   }
   function receive(d) {
     if (!d || typeof d !== 'object') return
-    if ((d.t === 'config' || d.t === 'member') && !kitOK(d.kit)) return
+    if ((d.t === 'config' || d.t === 'member') &&
+        (!kitOK(d.kit) || !Number.isInteger(d.level) || d.level < 1 || d.level > maxLevel)) return
     if (d.t === 'endMatch' && d.match === matchId) {
       return returnToRoom('对方返回了房间')
     }
@@ -271,8 +274,9 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
       safeConfig(d.conf) &&
       valid(d.id)
     ) {
-      const changed = rev !== d.rev || them !== d.id || enemyKit !== d.kit
+      const changed = rev !== d.rev || them !== d.id || enemyKit !== d.kit || enemyLevel !== d.level
       enemyKit = d.kit
+      enemyLevel = d.level
       if (changed) cancel()
       conf = d.conf
       rev = d.rev
@@ -282,8 +286,9 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
       render(changed)
       if (changed) sync()
     } else if (d.t === 'member' && host() && d.rev === rev && valid(d.id)) {
-      if (them !== d.id || enemyKit !== d.kit) {
+      if (them !== d.id || enemyKit !== d.kit || enemyLevel !== d.level) {
         enemyKit = d.kit
+        enemyLevel = d.level
         cancel()
         them = d.id
         status('出击机已更新 · 请重新准备')
@@ -317,6 +322,7 @@ export function lounge({ pack, maps, mapIndex, own, room, prepare, play, back })
     session = solo() ? null : { host: host(), send: (event) => send({ t: 'game', event, match: matchId }) }
     play(rig, {
       ...conf,
+      rivalLevel: enemyLevel,
       net: session,
       returnToRoom: () => {
         send({ t: 'endMatch', match: matchId })

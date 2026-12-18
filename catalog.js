@@ -1,3 +1,4 @@
+import { maxLevel, passiveLevel } from './progression.js'
 import { podSpec } from './pod-rules.js'
 import { effectFor } from './weapon-effects.js'
 import { timing } from './timing.js'
@@ -198,14 +199,15 @@ export function tune(card, defaults) {
   }
 }
 // Slot thresholds are an approximation. The passive table provides HP and last-life conditions.
-export function skillRequirement(s, index, hpPercent = 101, sp = 0, lastLife = false) {
+export function skillRequirement(s, index, hpPercent = 101, sp = 0, lastLife = false, level = maxLevel) {
+  if (level < passiveLevel(index)) return 'Lv.' + passiveLevel(index) + ' 解锁'
   const missing = []
   if (s.id !== 70020 && sp < ((index + 1) * 100) / 3) missing.push('SP ' + (index + 1) + '格')
   if ((s.id === 70020 || s.id === 70324) && !lastLife) missing.push('最后出击')
   if (s.hp < 100 && hpPercent > s.hp) missing.push('HP≤' + s.hp + '%')
   return missing.join(' · ')
 }
-export function modifiers(card, hp, sp = 0, lastLife = false) {
+export function modifiers(card, hp, sp = 0, lastLife = false, level = maxLevel) {
   const m = {
     speed: 1,
     boost: 1,
@@ -230,7 +232,7 @@ export function modifiers(card, hp, sp = 0, lastLife = false) {
   if (!card) return m
   m.armor = clip(130 / card.defense, 0.84, 1.17)
   for (const [index, s] of card.passives.entries()) {
-    if (hp <= 0 || hp > card.hp || skillRequirement(s, index, (hp * 100) / card.hp, sp, lastLife)) continue
+    if (hp <= 0 || hp > card.hp || skillRequirement(s, index, (hp * 100) / card.hp, sp, lastLife, level)) continue
     m.active.push(s)
     const d = s.desc
     if (/SP/i.test(d) && /积蓄|蓄积|储蓄|积累|蓄能/.test(d)) m.spGain *= s.spRate || 1.3

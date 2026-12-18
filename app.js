@@ -1,3 +1,4 @@
+import { progressText, passiveLevel, ultimateLevel } from './progression.js'
 import { capturePilot, showResult } from './result.js'
 import { bodyFor, bodyLabel } from './body.js'
 import { bindWeaponImages } from './weapon-images.js'
@@ -465,6 +466,13 @@ function select(i) {
   $('#unitSheet').hidden = !u.card
   if (u.card) {
     const c = u.card
+    const progress = room?.training(mechs[i].asset.id)
+    if (progress) {
+      const label = $('.serial span')
+      label.title = progressText(progress)
+      label.textContent = 'Lv.' + progress.level + ' ' + progress.title + '  ' +
+        (progress.goal ? progress.value + '/' + progress.goal + ' EXP' : 'MAX')
+    }
     const row = (name, hint, icon, index) => {
       const b = document.createElement('button')
       const title = document.createElement('strong'),
@@ -472,7 +480,12 @@ function select(i) {
         art = document.createElement('i')
       title.textContent = name.replaceAll('\\n', ' ').replaceAll('\n', ' ')
       meta.textContent = hint
-      b.title = title.textContent + ' · ' + hint
+      const need = icon ? (index === 3 ? ultimateLevel : 0) : passiveLevel(index)
+      if (progress && progress.level < need) {
+        b.classList.add('levelLocked')
+        meta.textContent = 'Lv.' + need + ' 解锁'
+      }
+      b.title = title.textContent + ' · ' + meta.textContent
       b.onclick = () => {
         $('#details').click()
         const item = icon
@@ -557,6 +570,9 @@ $('#details').onclick = () => {
     }
     $('#spec').append(p)
   }
+  const progress = room?.training(mechs[selected].asset.id)
+  if (progress) add(progressText(progress), 'Lv.2 必杀技　Lv.3 技能一　Lv.4 技能二' +
+    (progress.next ? '　下一级解锁 ' + progress.next : ''))
   add(grade(c) + ' · ' + c.title, '耐久 ' + u.hp + '　攻击 ' + c.attack + '　防御 ' + c.defense)
   const body = bodyFor(c)
   add('机体尺寸 · 客户端参数 ' + body.size,
@@ -577,7 +593,7 @@ $('#details').onclick = () => {
   if (u.kit && u.kit !== '0000') add('整备方案', kitLabel(u.kit))
   if (c.other)
     add('形态切换　·　R', c.other.toUpperCase() + '　' + (c.reversible ? '双向变形' : '本次出击仅可切换一次'))
-  for (const [index, p] of c.passives.entries()) add(p.name + '　·　' + skillRequirement(p, index), p.desc, null, p)
+  for (const [index, p] of c.passives.entries()) add(p.name + '　·　' + skillRequirement(p, index, 101, 0, false, progress?.level), p.desc, null, p)
   add(
     '武器时序 · 试算',
     '近战从出手开始计时。命中后切武器或点推进可收刀。射击间隔从上一发算起，空仓还要等装填。',
@@ -1335,14 +1351,17 @@ function leave(next = 'hangar') {
   checkOrientation()
   releaseScreen()
   show(next)
+  if (next === 'hangar' && room) select(selected)
 }
 function start(arena = null, nextForm = null) {
   if (match) match.dispose()
   allowPortrait = false
   show('game')
   beep(225, 0.34, 890)
+  const pilot = mechs[selected].asset?.id
   match = battle({
     arena,
+    level: room && pack.catalog.has(pilot) ? room.training(pilot).level : undefined,
     models: mechs,
     async loadOther(card) {
       if (nextForm) return nextForm
@@ -1370,7 +1389,7 @@ function start(arena = null, nextForm = null) {
     popup,
     exit: arena?.returnToRoom || (() => leave()),
     finish(r) {
-      const reward = room?.reward(r.result === '胜利', mechs[selected].asset?.id)
+      const reward = room?.reward(r.result === '胜利', pilot)
       r.name = units[r.u].name
       r.mapName = maps[r.m].name
       history.unshift(r)

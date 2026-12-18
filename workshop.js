@@ -74,7 +74,7 @@ export function paint(asset, code = standard) {
     }
 }
 const $ = (s) => document.querySelector(s)
-export function workshop({ card, kit, commit, preview, beep }) {
+export function workshop({ card, training, kit, commit, preview, beep }) {
   const dialog = $('#factory')
   let id,
     code,
@@ -203,7 +203,7 @@ export function workshop({ card, kit, commit, preview, beep }) {
     const c = card(id)
     $('#fitName').textContent = grade(c) + ' · ' + c.title
     $('#fitInnate').textContent =
-      c.passives.map((s, i) => s.name + ' ' + skillRequirement(s, i)).join('　/　') || '无固有技能'
+      c.passives.map((s, i) => s.name + ' ' + skillRequirement(s, i, 101, 0, false, training(id).level)).join('　/　') || '无固有技能'
     $('#fitGear').textContent = c.gear
       .map((g, i) =>
         g ? i + 1 + ' ' + g.name + (i < 3 && describe(g) ? '（' + describe(g) + '）' : '') : '',

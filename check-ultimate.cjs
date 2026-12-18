@@ -71,6 +71,8 @@ const { pathToFileURL } = require('node:url')
       if (e.type() === 'error') errors.push(e.text().slice(0, 120))
     })
     await p.addInitScript(() => {
+      // Combat fixtures exercise both unlocked passives and the ultimate.
+      localStorage.setItem('orbitRush.collection.v1', JSON.stringify({ xp: {fszy1:1600, fengling1:1600, kexi1:1600} }))
       const raf = window.requestAnimationFrame.bind(window)
       window.next = []
       window.requestAnimationFrame = (cb) => (window.frozen ? window.next.push(cb) : raf(cb))

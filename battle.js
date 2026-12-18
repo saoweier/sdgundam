@@ -1,3 +1,4 @@
+import { maxLevel, passiveLevel, ultimateLevel } from './progression.js'
 import reticles from './reticles.json'
 import { arenaMotion, edgeSpawn } from './cover.js'
 import { drawSkill, skillInfo } from './skill-ui.js'
@@ -49,6 +50,7 @@ function inside(p, b, r = 0) {
 }
 export function battle({
   arena,
+  level = maxLevel,
   models,
   loadOther,
   opponent,
@@ -187,6 +189,9 @@ export function battle({
     bot = make((selected + 1 + (mapIndex % 2)) % 3, opponent)
   const rangeMode = arena?.mode === 'range' && !net
   const rivals = [bot, ...(rangeMode ? opponent.targets.map((rig) => make(bot.i, rig)) : [])]
+  me.level = level
+  for (const enemy of rivals) enemy.level = net ? arena.rivalLevel : maxLevel
+  const ultimateUnlocked = level >= ultimateLevel
   const combatants = [me, ...rivals]
   const activeFX = combatants.map((a) => particles(scene, a))
   const markers = rivals.map((a, index) => {
@@ -526,7 +531,7 @@ export function battle({
     const parked = alt ? original : other
     if (parked.rack) {
       const c = parked.unit.card
-      const mods = modifiers(c, (me.hp * c.hp) / me.u.hp, me.sp, me.lastLife)
+      const mods = modifiers(c, (me.hp * c.hp) / me.u.hp, me.sp, me.lastLife, me.level)
       applyModifiers(me, mods)
       tickRack({ rack: parked.rack, mods }, dt)
     }
@@ -561,7 +566,9 @@ export function battle({
     if (kind) drawWeapon(ultArt, 'special', me.u.card?.gear[3])
     $('#ult').dataset.mode = kind
     $('#ult strong').textContent = label
-    $('#ult').title = label
+    $('#ult').title = ultimateUnlocked ? label : 'Lv.2 解锁必杀技'
+    $('#ult').classList.toggle('levelLocked', !ultimateUnlocked)
+    $('#field').dataset.unitLevel = level
   }
   function stopCast(result) {
     if (!casting) return
@@ -1215,7 +1222,7 @@ export function battle({
     formCD = 0
     if (alt) swapForm(false)
     notifyTime = readyTime = 0
-    charged = me.sp >= 100
+    charged = ultimateUnlocked && me.sp >= 100
     notification.hidden = readyBanner.hidden = true
     original.rack = null
     if (other) other.rack = null
@@ -1251,7 +1258,7 @@ export function battle({
       const lives = a === me ? modeRules.mine : modeRules.theirs
       const lastLife = !!lives && losses === lives.length - 1
       const previous = modeRules.survival && a.hp > 0 ? a.hp : 0
-      a.u.hp = Math.round(base.hp * (lastLife && base.card?.passives.some((s) => s.id === 70020) ? 1.18 : 1))
+      a.u.hp = Math.round(base.hp * (lastLife && base.card?.passives.some((s, i) => s.id === 70020 && a.level >= passiveLevel(i)) ? 1.18 : 1))
       Object.assign(a, {
         phaseLock: 0,
         specialWait: 2.6,
@@ -1694,7 +1701,7 @@ export function battle({
     a.lastSP = a.sp
     a.lastHP = a.hp
     const old = a.cap || a.u.boost
-    a.mods = modifiers(a.u.card, a.u.card ? (a.hp * a.u.card.hp) / a.u.hp : a.hp, a.sp, a.lastLife)
+    a.mods = modifiers(a.u.card, a.u.card ? (a.hp * a.u.card.hp) / a.u.hp : a.hp, a.sp, a.lastLife, a.level)
     const chip = fitSkill(a.u, a.mods, a.sp)
     applyModifiers(a, a.mods)
     a.cap = Math.round(a.u.boost * a.mods.fuel)
@@ -1727,12 +1734,14 @@ export function battle({
         const active = a.litSkills.includes(s)
         const key = skillKeys.children[index]
         const status = active ? '已发动' : s.chip ? 'SP 1格'
-          : skillRequirement(s, index, (100 * a.hp) / a.u.hp, a.sp, a.lastLife)
+          : skillRequirement(s, index, (100 * a.hp) / a.u.hp, a.sp, a.lastLife, a.level)
         if (key.dataset.state !== status) notifyTime = 0
         key.style.setProperty('--skill', '#' + skillTint(s, a.model.asset?.fx).getHexString())
         key.classList.toggle('on', active)
         key.dataset.state = status
-        key.dataset.slot = s.chip ? '卡' : index + 1
+        const locked = !s.chip && a.level < passiveLevel(index)
+        key.classList.toggle('levelLocked', locked)
+        key.dataset.slot = s.chip ? '卡' : locked ? 'Lv.' + passiveLevel(index) : index + 1
         key.setAttribute('aria-label', [s.name, status, key.dataset.effect].join('，'))
         if (lit.includes(s)) activated.push(key)
       }
@@ -2628,7 +2637,8 @@ export function battle({
     let locked = me.stun > 0 || !!morph || !!casting
     if (actions.has('ult') && me.model.asset && !casting && !movie) {
       actions.delete('ult')
-      if (me.sp < 100) say('必杀能量不足')
+      if (!ultimateUnlocked) say('机体 Lv.2 解锁必杀技')
+      else if (me.sp < 100) say('必杀能量不足')
       else if (!me.hp || !bot.hp) say('暂时无法施放')
       else {
         startCast()
@@ -2798,7 +2808,8 @@ export function battle({
     if (!net && !rangeMode) strike(bot, me, wall)
     if (me.stun) actions.clear()
     if (actions.has('ult') && !bot.protected && bot.hp > 0) {
-      if (me.sp < 100) say(finisher?.duration ? '必杀能量不足' : '爆发能量不足')
+      if (!ultimateUnlocked) say('机体 Lv.2 解锁必杀技')
+      else if (me.sp < 100) say(finisher?.duration ? '必杀能量不足' : '爆发能量不足')
       else if (wall) say('掩体遮挡')
       else {
         me.action.special = true
@@ -3222,11 +3233,11 @@ export function battle({
       me.cap
     drawDamage()
     notification.hidden = notifyTime <= 0
-    if (!charged && me.sp >= 100 && me.hp > 0 && !casting && !movie) {
+    if (ultimateUnlocked && !charged && me.sp >= 100 && me.hp > 0 && !casting && !movie) {
       readyTime = 1.65
       beep(880, 0.34, 1760, 0.048)
     }
-    charged = me.sp >= 100 && !casting
+    charged = ultimateUnlocked && me.sp >= 100 && !casting
     readyBanner.hidden = !charged || readyTime <= 0 || me.hp <= 0
     speedFX.hidden = !me.model.asset || (!me.powered && !me.lift)
     ui.fuel.style.width = (me.en / me.cap) * 100 + '%'
@@ -3361,18 +3372,21 @@ export function battle({
       })
     }
     const waiting = respawn > 0 || casting || !me.hp || !bot.hp || !!movie
-    ui.sp.textContent = waiting && me.sp >= 100 ? '—' : Math.floor(me.sp) + '%'
+    ui.sp.textContent = !ultimateUnlocked ? 'Lv.2' : waiting && me.sp >= 100 ? '—' : Math.floor(me.sp) + '%'
     const meter = $('#spMeter')
-    if (meter.dataset.value !== String(me.sp)) {
+    if (meter.dataset.level !== String(level) || meter.dataset.value !== String(me.sp)) {
+      meter.dataset.level = level
       meter.dataset.value = String(me.sp)
       meter.querySelector('strong').textContent = 'SP ' + Math.floor(me.sp) + '%'
       meter.querySelectorAll('i').forEach((cell, i) => {
         const pct = clamp(me.sp * 3 - i * 100, 0, 100)
         cell.style.setProperty('--fill', pct + '%')
-        cell.classList.toggle('full', pct >= 100)
+        const available = i === 2 ? ultimateUnlocked : level >= passiveLevel(i)
+        cell.classList.toggle('full', available && pct >= 100)
+        cell.classList.toggle('levelLocked', !available)
       })
     }
-    $('#ult').classList.toggle('ready', !waiting && me.sp >= 100)
+    $('#ult').classList.toggle('ready', ultimateUnlocked && !waiting && me.sp >= 100)
     ui.flash.style.opacity = flash
     if (noticeTime <= 0) ui.notice.textContent = ''
   }

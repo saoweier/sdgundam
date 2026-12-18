@@ -12,6 +12,8 @@ const assert = require('node:assert/strict')
       if (e.type() === 'error') console.log('ERR', e.text().slice(0, 400))
     })
     await p.addInitScript(() => {
+      // Combat fixtures exercise both unlocked passives and the ultimate.
+      localStorage.setItem('orbitRush.collection.v1', JSON.stringify({ xp: {fszy1:1600, fengling1:1600, kexi1:1600} }))
       const raf = window.requestAnimationFrame.bind(window)
       window.next = []
       window.requestAnimationFrame = (fn) => (window.frozen ? window.next.push(fn) : raf(fn))

@@ -5,14 +5,9 @@ import { bodyFor, bodyLabel } from './body.js'
 import { searchable } from './weapon-effects.js'
 import { workshop, fitted, kitOK, standard, kitLabel } from './workshop.js'
 import { grade, rating } from './reference.js'
+import { drawGold, payout, progress, progressText, storePrice, unlockText } from './progression.js'
 const $ = (s) => document.querySelector(s)
 const key = 'orbitRush.collection.v1'
-// Cosmetic proficiency follows the existing participation and victory
-// record, including pre-update saves. It never changes battle stats.
-export function proficiency(games, wins) {
-  const value = games + wins
-  return { level: 1 + Math.floor(value / 5), value: value % 5, goal: 5 }
-}
 export function collection(pack, starter, { apply, portrait, beep, home, preview, refit, renderer, restore }) {
   const dialog = $('#collection')
   const pool = Array.from(new Set(pack.pilots.filter((id) => pack.catalog?.has(id))))
@@ -52,8 +47,27 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
   const stats = Object.fromEntries(
     pool
       .map((id) => [id, saved.stats?.[id] || [0, 0]])
-      .filter(([, x]) => Array.isArray(x) && x.length === 2 && x.every(Number.isSafeInteger) && x[0] > 0),
+      .filter(([, x]) => Array.isArray(x) && x.length === 2 && x.every(Number.isSafeInteger) && x[0] > 0 && x[1] >= 0 && x[1] <= x[0]),
   )
+  // Migrate each pilot's old W/L record only once. Zero is a legitimate saved balance.
+  const nonnegative = n => Number.isSafeInteger(n) && n >= 0
+  const xp = Object.fromEntries(pool.map(id => {
+    const [games, wins] = stats[id] || [0, 0]
+    const legacy = (games - wins) * payout(false).xp + wins * payout(true).xp
+    return [id, nonnegative(saved.xp?.[id]) ? saved.xp[id] : legacy]
+  }).filter(([, value]) => value > 0))
+  let gold = nonnegative(saved.gold) ? saved.gold : Object.values(stats).reduce(
+    (sum, [games, wins]) => sum + (games - wins) * payout(false).gold + wins * payout(true).gold, 0)
+  const training = id => progress(pack.catalog.get(id), xp[id] || 0)
+  let payGold = false
+  const balance = () => payGold ? gold : tickets
+  const priceText = n => n.toLocaleString('zh-CN') + (payGold ? ' G币' : ' 券')
+  function debit(price) {
+    if (balance() < price) return false
+    if (payGold) gold -= price
+    else tickets -= price
+    return true
+  }
   const persist = () => {
     try {
       localStorage.setItem(
@@ -62,7 +76,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
           team,
           kits,
           owned: [...owned],
-          tickets,
+          tickets, gold, xp,
           recent,
           lastDraw,
           selected,
@@ -213,7 +227,10 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     }
     $('#pilotState').textContent = id === team[selected] ? '出击中' : owned.has(id) ? '预览' : '试驾'
     $('#pilotName').textContent = grade(g) + ' · ' + g.title
-    $('#pilotCode').textContent = id.toUpperCase() + '　' + games + ' 战 ' + wins + ' 胜　Lv.' + proficiency(games, wins).level
+    $('#pilotCode').textContent = id.toUpperCase() + '　' + games + ' 战 ' + wins + ' 胜'
+    const state = training(id)
+    $('#pilotProgress').textContent = progressText(state)
+    $('#pilotProgress').title = state.next ? '下一级解锁 ' + state.next : '累计经验 ' + state.total
     $('#pilotStats').textContent =
       'HP ' + unit.hp + '　机动 ' + Math.round(unit.mobility ?? unit.speed * 8) + '　推进 ' + unit.boost
     $('#pilotBody').textContent = bodyLabel(g)
@@ -300,7 +317,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     album()
   }
   const edit = workshop({
-    card,
+    card, training,
     kit,
     preview,
     beep,
@@ -352,7 +369,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     persist()
     render(false)
   }
-  const cost = (id) => ({ S: 6, A: 4, B: 3, C: 2 })[card(id).rank] || 3
+  const cost = id => storePrice(card(id).rank, payGold)
   function shop() {
     const q = $('#shopQuery').value.toLowerCase().trim(),
       rank = $('#shopRank').value
@@ -379,7 +396,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
       ...picks.map((id) => {
         const el = tile(id)
         el.setAttribute('aria-pressed', focus === id)
-        el.querySelector('em').textContent = owned.has(id) ? '已拥有' : cost(id) + ' 券'
+        el.querySelector('em').textContent = owned.has(id) ? '已拥有' : priceText(cost(id))
         el.onclick = () => {
           focus = id
           confirming = false
@@ -412,32 +429,24 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
       '\n' +
       g.passives.map((s) => s.name).join(' · ')
     const redeem = $('#redeem')
-    redeem.disabled = !have && price > tickets
-    redeem.textContent = have
-      ? '前往整备'
-      : confirming
-        ? '确认兑换　−' + price + ' 券'
-        : price > tickets
-          ? '券不足　需 ' + price + ' 张'
-          : '兑换　×' + price + ' 券'
-    $('#statusMsg').textContent = have
-      ? '已收藏'
-      : confirming
-        ? '再次点击确认，使用本地扭蛋券。'
-        : '仅使用对战获得的本地扭蛋券。'
+    redeem.disabled = !have && price > balance()
+    redeem.textContent = have ? '前往整备'
+      : (confirming ? '确认兑换　−' : price > balance() ? '余额不足　需 ' : '兑换　') + priceText(price)
+    $('#statusMsg').textContent = have ? '已收藏'
+      : confirming ? '兑换后剩余 ' + priceText(balance() - price) : '点右上角切换扭蛋券或 G 币'
     redeem.onclick = () => {
       if (loading) return
       if (owned.has(focus)) {
         inspect(focus)
         return
       }
-      if (tickets < price) return
+      if (balance() < price) return
       if (!confirming) {
         confirming = true
         shop()
         return
       }
-      tickets -= price
+      if (!debit(price)) return
       owned.add(focus)
       recent = [focus]
       persist()
@@ -465,6 +474,15 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     saved: () => !volatile,
     portrait: async id => art.get(id) || portrait(id),
   })
+  for (const useGold of [false, true]) {
+    const button = $(useGold ? '#payGold' : '#payTickets')
+    button.onclick = () => {
+      if (payGold === useGold || loading || $('#capsuleShow').open) return
+      payGold = useGold
+      confirming = false
+      render(drawing)
+    }
+  }
   const machines = [...document.querySelectorAll('.pools button')]
   machines.forEach(
     (el, i) =>
@@ -488,6 +506,9 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     $('#roomTitle').textContent = store ? '机体商城' : draw ? '扭蛋机' : '我的房间'
     $('#owned').textContent = '收藏　' + owned.size + ' / ' + pool.length
     $('#tickets').textContent = tickets
+    $('#gold').textContent = gold.toLocaleString('zh-CN')
+    $('#payGold').setAttribute('aria-pressed', payGold)
+    $('#payTickets').setAttribute('aria-pressed', !payGold)
     $('#roomView').hidden = draw
     $('#drawView').hidden = !draw || store
     $('#storeView').hidden = !store
@@ -520,13 +541,17 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
       $('#poolInfo').textContent = left
         ? '共 ' + boxes[machine].length + ' 台　·　剩余 ' + left + ' / ' + pool.length
         : pool.length ? '本机已集齐，请切换机台' : '暂无可抽机体'
-      $('#drawOne').disabled = !tickets || !left
-      $('#drawFive').disabled = tickets < 5 || left < 5
-      $('#drawHint').textContent = !tickets ? '对战可获得扭蛋券' : left && left < 5 ? '不足五台，可单抽' : '每台 1 张券 · 不重复'
+      const price = payGold ? drawGold : 1
+      $('#drawOne span').textContent = payGold ? priceText(price) : '× 1'
+      $('#drawFive span').textContent = payGold ? priceText(price * 5) : '× 5'
+      $('#drawOne').disabled = balance() < price || !left
+      $('#drawFive').disabled = balance() < 5 * price || left < 5
+      $('#drawHint').textContent = balance() < price ? '余额不足 · 可切换支付方式'
+        : left && left < 5 ? '不足五台，可单抽' : '不重复 · 点右上角切换支付'
       $('#drawResults').replaceChildren(...lastDraw.map(id => tile(id)))
       $('#drawResults').hidden = !lastDraw.length
-      $('#newLabel').textContent = lastDraw.length ? '上次获得' : '扭蛋券'
-      $('.lastPool span').textContent = lastDraw.length ? '点击机体查看详情' : '完成对战 +1　胜利额外 +1'
+      $('#newLabel').textContent = lastDraw.length ? '上次获得' : '对战奖励'
+      $('.lastPool span').textContent = lastDraw.length ? '点击机体查看详情' : '完成 +200 G币　胜利额外 +200 G币'
       show.refresh()
     } else {
       album()
@@ -535,7 +560,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
   }
   function draw(n) {
     const available = content().filter((id) => !owned.has(id))
-    if (tickets < n || available.length < n || loading) return
+    if (available.length < n || loading || !debit(n * (payGold ? drawGold : 1))) return
     recent = []
     for (let i = 0; i < n; i++) {
       let roll = Math.random() * total(available)
@@ -545,7 +570,6 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
       recent.push(id)
     }
     lastDraw = recent.slice()
-    tickets -= n
     persist()
     return lastDraw.slice()
   }
@@ -566,8 +590,9 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
   $('#drawOpen').onclick = () => open(true)
   $('#myTab').onclick = () => render(false)
   $('#drawTab').onclick = () => render(true)
-  $('#drawOne').onclick = () => show.confirm(1, tickets, $('#boxName').textContent)
-  $('#drawFive').onclick = () => show.confirm(5, tickets, $('#boxName').textContent)
+  const confirmDraw = n => show.confirm(n, balance(), $('#boxName').textContent, payGold)
+  $('#drawOne').onclick = () => confirmDraw(1)
+  $('#drawFive').onclick = () => confirmDraw(5)
   $('#findUnit').oninput = $('#rankFilter').onchange = resetList
   $('#roomClose').onclick = () => dialog.close()
   dialog.oncancel = (e) => {
@@ -623,19 +648,23 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     get selected() {
       return selected
     },
+    training,
     reward(win, id) {
-      let before, after
+      const gain = payout(win)
+      let before, after, unlocked
       if (valid.has(id)) {
         const item = (stats[id] ??= [0, 0])
-        before = proficiency(...item)
+        before = training(id)
         item[0]++
         if (win) item[1]++
-        after = proficiency(...item)
+        xp[id] = before.total + gain.xp
+        after = training(id)
+        unlocked = unlockText(card(id), before, after)
       }
-      const n = win ? 2 : 1
-      tickets += n
+      tickets += gain.tickets
+      gold += gain.gold
       persist()
-      return { earned: n, balance: tickets, before, after, volatile }
+      return { gain, gold, tickets, before, after, unlocked, volatile }
     },
     dispose() {
       show.dispose()

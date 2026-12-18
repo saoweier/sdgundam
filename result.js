@@ -67,13 +67,13 @@ function pilotCard(name, reward, r) {
   if (after) {
     const up = after.level > before.level
     const amount = element('i', '')
-    amount.style.setProperty('--from', before.value * 100 / before.goal + '%')
-    amount.style.width = after.value * 100 / after.goal + '%'
+    amount.style.setProperty('--from', (before.goal ? before.value * 100 / before.goal : 100) + '%')
+    amount.style.width = (after.goal ? after.value * 100 / after.goal : 100) + '%'
     if (up) {
       amount.className = 'overflowLevel'
       card.append(image('levelStamp', art.level))
     }
-    bar.append(element('span', '', '熟练度'), element('div', 'xpTrack'), element('b', '', after.value + ' / ' + after.goal))
+    bar.append(element('span', '', after.title), element('div', 'xpTrack'), element('b', '', after.goal ? after.value + ' / ' + after.goal : 'MAX'))
     bar.children[1].append(amount)
     card.append(element('b', '', 'Lv. ' + after.level))
   } else {
@@ -123,10 +123,10 @@ export function showResult({ r, reward, model, name, actions, cancel }) {
   ]))
   if (reward) {
     right.append(sheet('结算奖励', [
-      [['完成对战', '+1 张']],
-      [['胜利加成', '+' + (reward.earned - 1) + ' 张']],
-      [['扭蛋券余额', fmt(reward.balance) + ' 张']],
-      [['获得扭蛋券', '+' + reward.earned + ' 张']],
+      [['机体经验', '+' + reward.gain.xp + ' EXP']],
+      [['扭蛋券', '+' + reward.gain.tickets + ' 张']],
+      [['G 币总额', fmt(reward.gold) + ' G']],
+      [['获得 G 币', '+' + reward.gain.gold + ' G']],
     ]))
   } else {
     right.append(sheet('对战信息', [
@@ -138,6 +138,8 @@ export function showResult({ r, reward, model, name, actions, cancel }) {
   }
   board.append(left, right)
   const controls = element('div', 'resultControls')
+  if (reward?.unlocked) controls.append(element('b', 'newAbility', '已解锁　' + reward.unlocked))
+  else if (reward?.after?.next) controls.append(element('span', 'nextAbility', '下一级解锁　' + reward.after.next))
   if (reward?.volatile) controls.append(element('span', '', '进度仅本次有效'))
   for (const [text, action] of actions) {
     const button = element('button', '', text)

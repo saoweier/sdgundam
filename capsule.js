@@ -1,3 +1,4 @@
+import { drawGold } from './progression.js'
 import frame from './capsule-frame.json'
 import { capsuleStage } from './capsule-stage.js'
 import { grade } from './reference.js'
@@ -208,12 +209,14 @@ export function capsule({pack, renderer, restore, beep, preview, portrait, inspe
   }
   return {
     refresh,
-    confirm(n, tickets, title) {
+    confirm(n, balance, title, payGold) {
       if (modal.open) return
       count = n
       $('#costPanel h3').textContent = title + '　·　' + (n === 1 ? '单次抽取' : '五连抽取')
+      const cost = n * (payGold ? drawGold : 1)
+      $('.costLine span').textContent = payGold ? '现有 G 币' : '现有扭蛋券'
       document.querySelectorAll('.costLine b').forEach((el,i) => {
-        el.textContent = [tickets, '−' + n, tickets - n][i] + ' 张'
+        el.textContent = (i === 1 ? '−' : '') + [balance, cost, balance - cost][i].toLocaleString('zh-CN') + (payGold ? ' G币' : ' 张')
       })
       enter('confirm')
       modal.showModal()

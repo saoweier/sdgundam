@@ -155,13 +155,13 @@
 <div class="fitFoot"><small>仅当前机体 · 关闭放弃修改</small><button id="fitDefault">恢复原厂</button><button id="fitSave">保存整备</button></div>
 </dialog>
 <dialog id="collection" aria-label="机体收藏">
-<div class="roomHead"><div><small>ORBIT RUSH　/　PILOT</small><h2 id="roomTitle">我的房间</h2></div><div class="wallet"><b id="tickets"></b> 张扭蛋券</div><button id="roomClose" aria-label="关闭">×</button></div>
+<div class="roomHead"><div><small>ORBIT RUSH　/　PILOT</small><h2 id="roomTitle">我的房间</h2></div><div class="wallet" role="group" aria-label="选择支付方式"><button id="payTickets" aria-label="使用扭蛋券"><b id="tickets"></b> 券</button><button id="payGold" aria-label="使用G币"><b id="gold"></b> G币</button></div><button id="roomClose" aria-label="关闭">×</button></div>
 <div class="roomTabs"><button id="myTab">我的房间</button><button id="drawTab">扭蛋机</button><button id="storeTab">机体商城</button><span id="owned"></span></div>
 <section id="roomView">
 <div class="fleet">
  <div id="pilotCard">
   <div class="pilotHero"><small id="pilotState"></small><img id="pilotArt" alt=""><canvas id="pilotModel" hidden aria-label="左右拖动旋转预览"></canvas><span id="pilotScale"></span><button id="favUnit" aria-pressed="false">☆ 收藏</button></div>
-  <div class="pilotText"><b id="pilotName"></b><small id="pilotCode"></small><div id="pilotStats"></div><div id="pilotBody"></div><span id="pilotBuild"></span></div>
+  <div class="pilotText"><b id="pilotName"></b><small id="pilotCode"></small><div id="pilotProgress"></div><div id="pilotStats"></div><div id="pilotBody"></div><span id="pilotBuild"></span></div>
   <div class="pilotButtons"><button id="editFit">整备</button><button id="saveTeam">设为出击</button></div>
  </div>
  <div class="depot">
@@ -194,7 +194,7 @@
 </dialog>
 <dialog id="capsuleShow" aria-label="扭蛋">
   <section id="costPanel"><h2>确认抽取</h2><h3></h3>
-    <div class="costLine">现有扭蛋券 <b></b></div><div class="costLine">本次消耗 <b></b></div><div class="costLine">剩余扭蛋券 <b></b></div>
+    <div class="costLine"><span>现有扭蛋券</span> <b></b></div><div class="costLine">本次消耗 <b></b></div><div class="costLine">剩余扭蛋券 <b></b></div>
     <footer><button id="noDraw">取消</button><button id="yesDraw">确认抽取</button></footer>
   </section>
   <section id="rollFilm">

@@ -20,6 +20,9 @@ const errors = []
   async function load() {
     const p = await b.newPage({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true })
     pages.push(p)
+    if (pages.length === 2) await p.addInitScript(() => {
+      localStorage.setItem('orbitRush.collection.v1', JSON.stringify({xp:{fengling1:800}}))
+    })
     if (process.argv.includes('--local-signaling')) {
       // Relay only discovery and SDP locally. Game data still uses the real WebRTC channel.
       await p.route('https://0.peerjs.com/**', (r) =>
@@ -101,6 +104,8 @@ const errors = []
     if (process.argv.includes('--effects')) await h.selectOption('#selfPick', 'xunlei2')
     await g.selectOption('#selfPick', 'fengling1')
     await h.waitForFunction(() => document.querySelector('#rivalSeat h3')?.innerText.includes('风灵'))
+    assert.match(await h.textContent('#rivalSeat .sideRank'), /Lv\.3/)
+    assert.match(await g.textContent('#rivalSeat .sideRank'), /Lv\.1/)
     await h.selectOption('[name=mode]', 'duel')
     await g.waitForFunction(() => document.querySelector('[name=mode]').value === 'duel')
     await g.tap('#roomFit')
@@ -117,6 +122,8 @@ const errors = []
     await Promise.all(
       [h, g].map((p) => p.waitForFunction(() => document.querySelector('#field').dataset.match === 'peer')),
     )
+    assert.equal(await h.getAttribute('#field','data-unit-level'),'1')
+    assert.equal(await g.getAttribute('#field','data-unit-level'),'3')
     const positions = await Promise.all([h,g].map(p => p.evaluate(() => {
       const {distance, location, foe, tracking} = document.querySelector('#field').dataset
       return {distance:+distance, position:location.split(',').map(Number), foe:foe.split(',').map(Number), tracking}
