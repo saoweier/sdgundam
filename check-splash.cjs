@@ -31,7 +31,7 @@ function verifyRules() {
   assert.ok(damageScale(origin, 2.5, near, false, open) > 0)
   assert.equal(damageScale(origin, 2.5, { ...near, p: new Vector3(0, 3, 0) }, false, open), 0)
   const round = { type: 2, power: 600, name: '磁轨炮', extentA: 100, extentB: 70 }
-  assert.equal(blastRadius(round), 2.5)
+  assert.equal(blastRadius(round), 3.5)
   assert.equal(blastRadius({ ...round, type: 3 }), 0)
   assert.equal(blastRadius({ ...round, name: '机枪' }), 0)
   for (const magazine of [true, false]) {
@@ -128,7 +128,7 @@ verifyRules()
       )
       const hp = Number((await p.textContent('#target b')).split('　').at(-1))
       assert.equal(14850 - hp, +state.blastDamage)
-      assert.equal(state.blastRadius, '2.5')
+      assert.equal(state.blastRadius, '3.5')
       return state
     }
     const direct = await fireAt(-40, 20)

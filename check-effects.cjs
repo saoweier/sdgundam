@@ -123,6 +123,9 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
         bot.stun = bot.lockTime = key === 'stun' ? 0 : 60
         me.sp = 0
         refresh(me, true)
+        if (key === 'pods') {
+          testBattle.blocks.push({ x: me.p.x, z: me.p.z - 4.5, w: 12, d: 1, h: 3.5 })
+        }
         follow(0.05)
         const hp = bot.hp,
           cap = me.cap,
@@ -155,6 +158,10 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           toggleAssist()
           tick(30)
           ok(start.distanceTo(d.p) > 3, 'launch')
+          if (key === 'pods') {
+            ok(d.p.z < me.p.z - 5, 'clear cover')
+            testBattle.blocks.pop()
+          }
           bot.p.x += 3
           tick(80)
           ok(d.p.distanceTo(bot.p) < 6, 'chase')

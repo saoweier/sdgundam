@@ -15,10 +15,10 @@ export function footprint(g, kind) {
 }
 // In normalized space this is segment vs. unit-radius upright capsule.
 // Test both end caps and the barrel. Return earliest hit fraction, including starts inside.
-export function sweep(p, q, target, shape) {
+export function sweep(p, q, target, shape, bodyScale = 1) {
   const size = target.size
-  const rx = (target.model?.body?.radius ?? 1.13 * size) + shape.width / 2,
-    ry = 1.05 * size + shape.height / 2
+  const rx = (target.model?.body?.radius ?? 1.13 * size) * bodyScale + shape.width / 2,
+    ry = 1.05 * size * bodyScale + shape.height / 2
   const x = (p.x - target.p.x) / rx,
     z = (p.z - target.p.z) / rx,
     y = (p.y - target.p.y) / ry

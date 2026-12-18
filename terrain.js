@@ -264,11 +264,18 @@ export async function loadStage(pack, c) {
           }
       }
     }
-    groundAt = (x, z) =>
-      Math.max(
-        base(x, z),
-        table[Math.round((z + range) * grid) * side + Math.round((x + range) * grid)] ?? -Infinity,
-      )
+    groundAt = (x, z) => {
+      const u = (x + range) * grid, v = (z + range) * grid
+      const ground = base(x, z)
+      if (u < 0 || v < 0 || u >= side - 1 || v >= side - 1) return ground
+      const i = Math.floor(u), j = Math.floor(v), k = j * side + i
+      const a = table[k], b = table[k + 1], c = table[k + side], d = table[k + side + 1]
+      // Interpolate a continuous deck, never build a ramp across a ledge or a gap.
+      if (!(Math.max(a,b,c,d) - Math.min(a,b,c,d) < 0.16))
+        return Math.max(ground, table[Math.round(v) * side + Math.round(u)])
+      const dx = u - i, dz = v - j
+      return Math.max(ground, (a + (b - a) * dx) * (1 - dz) + (c + (d - c) * dx) * dz)
+    }
   }
   if (!objects.length) throw Error('没有可用的场景模型')
   const [w, h] = bounds

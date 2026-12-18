@@ -129,6 +129,13 @@ for (let n = 0; n < 90; n++) {
   boom.move(camera, pivot, 1 / 60)
 }
 assert.ok(camera.position.z > 7.99)
-assert.equal(turnAssist(2, 1 / 60), 2.5 / 60)
-assert.equal(turnAssist(-2, 1 / 60), -2.5 / 60)
+assert.equal(turnAssist(2, 1 / 60), 2.1 / 60)
+assert.equal(turnAssist(-2, 1 / 60), -2.1 / 60)
 console.log('PASS: cliff, camera recovery and tracking limits')
+
+const dummy = {p:v(0,0,0),size:0.6,model:{body:{radius:0.6}}}
+const graze = (x, scale) => sweep(v(x,1,-1),v(x,1,1),dummy,{width:0.1,height:0.1},scale)
+assert.equal(graze(0.68),Infinity)
+assert.ok(Number.isFinite(graze(0.68,1.1)))
+assert.equal(graze(0.72,1.1),Infinity)
+console.log('PASS: manual shot tolerance increases body radius but not weapon width')

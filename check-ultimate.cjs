@@ -20,7 +20,7 @@ const { pathToFileURL } = require('node:url')
               .readFileSync(file.path, 'utf8')
               .replace(
                 '  return state\n}',
-                '  window.fixture={me,bot,stagger,keys,camera,blocks,scene,refresh,hurt,follow,reset,clearFx,aim(v){yaw=v;pitch=0}};return state\n}',
+                '  window.fixture={me,bot,actions,equip,step:update,stagger,keys,camera,blocks,scene,refresh,hurt,follow,reset,clearFx,aim(v,h=0){yaw=v;pitch=h}};return state\n}',
               ),
           }))
         },
@@ -249,6 +249,68 @@ const { pathToFileURL } = require('node:url')
       await press('Shift')
       assert.equal((await frame(1)).fuel, 29)
       await select(1)
+      const moving = await p.evaluate(() => {
+        const { me, bot, reset, aim, refresh, follow, actions, equip, step } = fixture
+        const trials = []
+        for (const distance of [12,24,35]) for (const boost of [false,true]) {
+          reset()
+          me.p.set(0,0,10)
+          bot.p.set(0,0,10-distance)
+          bot.stun = bot.lockTime = 4
+          me.sp = 0
+          refresh(me,true)
+          aim(0)
+          equip(1)
+          follow(0.1)
+          const hp = bot.hp
+          const speed = bot.u.speed * (boost ? bot.u.thrust : 1)
+          let aligned, error
+          for (let i=0;i<55;i++) {
+            bot.p.x = (i - 33) * speed / 60
+            if (i === 26) actions.add('fire')
+            if (i === 30) {
+              aligned = document.querySelector('#sight').classList.contains('guided')
+              error = document.querySelector('#field').dataset.aimError
+            }
+            step(1/60)
+          }
+          trials.push({distance, speed, boost, aligned, error, damage:hp-bot.hp})
+        }
+        return trials
+      })
+      console.table(moving)
+      for (const trial of moving) {
+        assert.equal(trial.damage > 0, !trial.boost)
+        assert.equal(trial.aligned, !trial.boost)
+      }
+      // Shoot the deck 1.8m to the side of a stationary target from 7m up.
+      await place(20)
+      await press('f')
+      await frame(1)
+      const groundShot = await p.evaluate(() => {
+        const { me,bot,aim,equip,step,actions,follow } = fixture
+        bot.p.x = -1.8
+        bot.stun = 3
+        me.p.y = 7
+        me.ground = false
+        equip(2)
+        aim(0,-Math.atan2(7+1.56*me.size,20))
+        follow(0)
+        actions.add('fire')
+        for (let i=0;i<48;i++) {
+          me.p.y = 7
+          me.vy = 0
+          step(1/60)
+        }
+        const {tracking,blastDamage,blastContact,blastPoint} = document.querySelector('#field').dataset
+        return {tracking,blastDamage,blastContact,blastPoint}
+      })
+      console.log('elevated manual',groundShot)
+      assert.equal(groundShot.tracking,'free')
+      assert.equal(groundShot.blastContact,'ground')
+      assert.ok(+groundShot.blastDamage > 0 && +groundShot.blastDamage < 1508)
+      await press('f')
+      await frame(1)
       // Test live barrel travel, independent of the lock indicator.
       for (const d of [35, 48]) {
         const start = await place(d)
@@ -285,6 +347,9 @@ const { pathToFileURL } = require('node:url')
     await p.evaluate(() => fixture.bot.p.set(30, 0, -78))
     assert.equal((await frame(12)).tracking, 'locked')
     await capture('distant-lock')
+    const beyond = await frame(36)
+    assert.equal(beyond.tracking,'locked')
+    assert.equal(beyond.aligned,'true')
     await press('f')
     assert.equal((await frame(2)).tracking, 'free')
     await press('f')

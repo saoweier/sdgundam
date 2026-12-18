@@ -52,23 +52,38 @@ export function arenaMotion(blocks, bounds, heightAt) {
   function move(a, dt) {
     recover(a)
     const p = a.p, r = a.model?.body ? a.model.body.radius * 0.92 : a.size * 1.04
+    // Follow the surface per substep. Falling from a ledge, jumping and
+    // thrusting up must never snap the pilot back onto a lower platform.
+    let grounded = heightAt && a.ground && !a.lift && !(a.vy > 0)
     const steps = Math.max(1, Math.ceil(a.speed.length() * dt / Math.min(0.18, r * 0.6)))
     for (let i = 0; i < steps; i++) {
       for (const axis of ['x', 'z']) {
         if (!a.speed[axis]) continue
         const start = p[axis], dist = a.speed[axis] * dt / steps
-        p[axis] += dist
-        if (clear(p.x, p.z, p.y, r)) continue
+        const advance = (fraction, commit = true) => {
+          p[axis] = start + dist * fraction
+          const y = grounded ? heightAt(p.x, p.z) : p.y
+          const rise = y - p.y
+          const step = 0.025 + Math.abs(dist * fraction) * 0.87
+          if (rise > step) return false
+          const follow = grounded && rise >= -step
+          if (!clear(p.x, p.z, follow ? y : p.y, r)) return false
+          if (commit) {
+            if (follow) p.y = y
+            else grounded = false
+          }
+          return true
+        }
+        if (advance(1)) continue
         // Advance right up to contact. Drop only the blocked component,
         // leaving the other axis free for strafing along a wall.
         let lo = 0, hi = 1
         for (let j = 0; j < 6; j++) {
           const mid = (lo + hi) * 0.5
-          p[axis] = start + mid * dist
-          if (clear(p.x, p.z, p.y, r)) lo = mid
+          if (advance(mid, false)) lo = mid
           else hi = mid
         }
-        p[axis] = start + lo * dist
+        advance(lo)
         a.speed[axis] = 0
       }
     }

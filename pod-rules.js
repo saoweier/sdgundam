@@ -24,3 +24,18 @@ export function podLabel(g) {
   const w = podSpec(g)
   return w ? (w.blade ? '浮游刃' : '浮游炮') + ' · 追击' + w.rounds + '次' : ''
 }
+
+// Lift when the next leg is blocked. Keeping a little upward travel while
+// crossing the lip prevents a shallow approach from scraping along the roof.
+export function podStep(p, goal, travel, blocked) {
+  const next = goal.clone().sub(p).clampLength(0, travel).add(p)
+  if (!blocked(p, next)) return next
+  // Skim along the top until there is room to descend on the far side.
+  if (next.y < p.y) {
+    next.y = p.y
+    if (!blocked(p, next)) return next
+  }
+  next.copy(p)
+  next.y += travel
+  return blocked(p, next) ? null : next
+}

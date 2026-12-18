@@ -40,3 +40,28 @@ runner.speed.set(36, 0, 0)
 raised.move(runner, 0.08)
 assert.ok(runner.p.x > 1)
 console.log('PASS: wall slide, corners, form growth, roof, thin baked terrain and flight')
+
+for (const fps of [15,30,60,120]) {
+  const slope = (x,z) => 3 + 0.22*x + 0.48*Math.sin(1.1*x) + 0.08*z
+  const hills = arenaMotion([], [20,20], slope)
+  const a = pilot(-6,slope(-6,0),0)
+  a.ground = true
+  for (let i=0;i<fps;i++) {
+    a.speed.set(12,0,2)
+    const floor = hills.move(a,1/fps)
+    assert.equal(a.p.y, floor, 'airborne on a ramp at '+fps)
+    assert.equal(a.speed.x,12)
+  }
+  assert.ok(Math.abs(a.p.x - 6)<1e-6)
+  a.lift = true
+  const launch = a.p.y
+  hills.move(a,1/fps)
+  assert.equal(a.p.y, launch, 'upward thrust should detach from terrain')
+}
+const cliff = arenaMotion([], [10,10], x => x < 0 ? 3 : 0)
+const falling = pilot(-0.05,3,0)
+falling.ground = true
+falling.speed.set(12,0,0)
+assert.equal(cliff.move(falling,1/60),0)
+assert.equal(falling.p.y,3)
+console.log('PASS: continuous slope contact, upward thrust and ledge departure')

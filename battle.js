@@ -1,5 +1,6 @@
 import { maxLevel, passiveLevel, ultimateLevel } from './progression.js'
 import reticles from './reticles.json'
+import { podStep } from './pod-rules.js'
 import { arenaMotion, edgeSpawn } from './cover.js'
 import { drawSkill, skillInfo } from './skill-ui.js'
 import { effectFor, applyModifiers, drainRack, canTrack, statusLine, steer } from './weapon-effects.js'
@@ -913,10 +914,12 @@ export function battle({
         : focus
             .clone()
             .add(V(Math.cos(theta) * radius, 1.05 + Math.sin(theta * 1.6) * 0.65, Math.sin(theta) * radius))
-      const delta = goal.clone().sub(p)
+      // Keep the orbit on the target's side of cover. Climb in free
+      // space until the next segment clears the roof, including on return.
+      if (!returning && blocked(focus, goal)) goal.lerp(focus, 0.88)
       const velocity = d.phase === 'orbit' ? Math.max(17, rule.speed * 0.76) : rule.speed
-      const next = p.clone().add(delta.clampLength(0, velocity * dt))
-      if (blocked(p, next)) {
+      const next = podStep(p, goal, velocity * dt, blocked)
+      if (!next) {
         removeDrone(i, true)
         continue
       }
@@ -925,7 +928,7 @@ export function battle({
         removeDrone(i, false)
         continue
       }
-      if (d.phase === 'launch' && p.distanceTo(focus) < radius + 1.1) d.phase = 'orbit'
+      if (d.phase === 'launch' && p.distanceTo(focus) < radius + 1.1 && !blocked(p, focus)) d.phase = 'orbit'
       let fired = false
       if (d.phase === 'orbit') {
         d.tracking += dt
@@ -952,7 +955,6 @@ export function battle({
     return (
       (a !== me || assisting) &&
       canTrack(a, target) &&
-      !blocked(center(a), center(target)) &&
       center(a).distanceTo(center(target)) <= range &&
       drones.filter((d) => d.a === a && d.spec === w).length < w.pod.limit
     )
@@ -1134,6 +1136,7 @@ export function battle({
         V(...d.aim),
         !!d.guided,
         Number.isSafeInteger(d.serial) ? d.serial : 0,
+        d.manual === true,
       )
     } else if (d.type === 'intercept' && Number.isSafeInteger(d.serial)) {
       const i = drones.findIndex((p) => p.a === me && p.serial === d.serial)
@@ -2281,6 +2284,7 @@ export function battle({
     remoteAim = null,
     remoteGuided = false,
     remoteSerial = 0,
+    remoteManual = false,
   ) {
     const spec = a.rack[slot]
     const index = a.recoil?.burstIndex || 0
@@ -2359,17 +2363,20 @@ export function battle({
     const serial = pod ? (enemy && net ? remoteSerial : ++podIndex) : undefined
     const guided =
       !!spec.pod || (spec.path.guided && canTrack(a, target) && (enemy ? !net || remoteGuided : assisting))
+    // Snapshot input mode at the muzzle. Releasing lock mid-flight must
+    // not enlarge a shot which was aimed by the tracker.
+    const manual = !guided && (enemy ? net && remoteManual : kinds && !assisting)
     if (!enemy) {
       telemetry.lastTrim = telemetry.trim
-      transmit('shot', { slot, index, aim: aim.toArray(), guided, serial })
+      transmit('shot', { slot, index, aim: aim.toArray(), guided, serial, manual: !!manual })
       $('#field').dataset.velocity = String(speed)
       $('#field').dataset.path = spec.path.arc ? 'arc' : guided ? 'guided' : 'straight'
     }
     if (!sample(profile.sound, enemy ? 0.074 : big ? 0.21 : 0.155)) beep(enemy ? 414 : 722, 0.07, 135, 0.026)
     if (pod) {
       const bay = sockets[(serial - 1) % sockets.length] || sockets[0]
-      if (!bay.surface) deployPod(a, target, spec, slot, profile, volley, damage, bay.point, serial)
-      else localFx.push(impact(scene, profile, bay.point, a.size))
+      const origin = bay.surface || blocked(from, bay.point) ? from : bay.point
+      deployPod(a, target, spec, slot, profile, volley, damage, origin, serial)
     } else {
       // Resolve each barrel separately. A blocked left gun must not
       // cancel the right gun, and two clear guns still cost one volley.
@@ -2408,6 +2415,7 @@ export function battle({
           big,
           enemy,
           guided,
+          bodyScale: manual ? 1.1 : 1,
           curved: guided,
           arc: spec.path.arc,
           travel: 0,
@@ -2535,7 +2543,7 @@ export function battle({
         if (respawn <= 0) {
           for (const candidate of s.enemy ? [me] : rivals) {
             if (candidate.protected || candidate.hp <= 0) continue
-            const f = sweep(s.current, next, candidate, s.profile.shape)
+            const f = sweep(s.current, next, candidate, s.profile.shape, s.bodyScale)
             if (f < fraction) {
               firstHit = candidate
               fraction = f
@@ -2854,7 +2862,7 @@ export function battle({
       canAim(gun, me.mods.rate) &&
       !me.cd
     if (gun.pod && !canDeploy(me, gun, bot)) {
-      if (actions.has('fire') || quickShot) say(!assisting ? '先锁定目标' : wall ? '掩体遮挡' : '超出射程或浮游已放出', 0.75)
+      if (actions.has('fire') || quickShot) say(!assisting ? '先锁定目标' : '超出射程或浮游已放出', 0.75)
       me.windup = me.queuedShot = null
     }
     const sustained = me.heldFire && holding && me.lastSlot === gunSlot
@@ -2904,7 +2912,7 @@ export function battle({
       actions.clear()
       return
     }
-    const gunBlocked = !net && !rangeMode && covered(bot, cpuShot, p)
+    const gunBlocked = !net && !rangeMode && !botGun.pod && covered(bot, cpuShot, p)
     const botCanFire =
       !net &&
       (!me.stealth || canTrack(bot, me)) &&
@@ -3012,7 +3020,7 @@ export function battle({
           me.mods.radar,
           delta.length(),
           maxDistance,
-          () => blocked(from, to) || blocked(eye, to),
+          () => !me.rack[weapon]?.pod && (blocked(from, to) || blocked(eye, to)),
           retained,
         )
       )
@@ -3128,7 +3136,10 @@ export function battle({
       sightPoint.copy(center(me)).addScaledVector(forward, 20)
       sightPoint.y += Math.tan(pitch) * 20
       const axis = sightPoint.clone().sub(camera.position).normalize()
-      const depth = clamp(center(bot).sub(camera.position).dot(axis), back * arm + 1, back * arm + 80)
+      // The reticle plane can follow a retained contact beyond gun range.
+      // Projectile travel is still capped independently by shotRange.
+      const depth = clamp(center(bot).sub(camera.position).dot(axis), back * arm + 1,
+        assisting ? Infinity : back * arm + 80)
       muzzleTarget.copy(camera.position).addScaledVector(axis, depth)
       camera.lookAt(sightPoint)
       camera.rotateX(-0.089)
@@ -3153,12 +3164,16 @@ export function battle({
       const cross = muzzleTarget.clone().project(camera)
       sight.style.top = 50 - cross.y * 50 + '%'
       sight.style.left = 50 + cross.x * 50 + '%'
-      sight.classList.toggle('guided', assisting)
+      const aimError = muzzleTarget.distanceTo(center(bot))
+      const radius = bot.model.body?.radius ?? bot.size * 1.13
+      const aligned = assisting && aimError <= radius * (sight.classList.contains('guided') ? 1.12 : 1)
+      sight.classList.toggle('guided', aligned)
+      telemetry.aligned = String(aligned)
       sight.querySelector('span').textContent = shifted ? '修正' : ''
-      sight.setAttribute('aria-label', shifted ? '修正' : assisting ? '锁定' : assistOn() ? '索敌' : '手动')
+      sight.setAttribute('aria-label', shifted ? '修正' : aligned ? '锁定' : assisting ? '跟踪' : assistOn() ? '索敌' : '手动')
       assistant.classList.toggle('active', assisting)
       $('#field').dataset.aim = assisting ? 'assist' : 'manual'
-      $('#field').dataset.aimError = muzzleTarget.distanceTo(center(bot)).toFixed(3)
+      $('#field').dataset.aimError = aimError.toFixed(3)
     } else {
       assistant.classList.remove('active')
       $('#field').dataset.aim = 'melee'

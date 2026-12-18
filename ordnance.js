@@ -9,8 +9,8 @@ export function blastRadius(g) {
   )
     return 0
   const extent = Number.isFinite(g.extentA) && g.extentA >= 15 && g.extentA <= 600 ? g.extentA : 0
-  if (extent) return Math.min(5.8, Math.max(1.45, extent / 40))
-  if (/火箭炮|火箭弹|飞弹|导弹|手雷|榴弹|爆破|磁轨炮|电磁炮|电磁加农/.test(n)) return 2.25
+  if (extent) return Math.min(7, Math.max(2, extent * 7 / 200))
+  if (/火箭炮|火箭弹|飞弹|导弹|手雷|榴弹|爆破|磁轨炮|电磁炮|电磁加农/.test(n)) return 3.15
   return 0
 }
 export function shellSpeed(g) {
@@ -73,6 +73,8 @@ export function trajectory(g, category) {
   const seeker = guidance(g)
   const arc = !seeker && /手榴弹|抛射|投掷榴弹|手雷/.test(g.name)
   const guided = !!seeker
+  // Zero-hint rifle beams cross normal firing distances in one to three
+  // frames. Preserve explicit flight speeds and the slower cannon profile.
   const fallback =
     category === 'solid'
       ? /机枪|火神炮|机炮|格林炮|加特林/.test(g.name)
@@ -84,6 +86,6 @@ export function trajectory(g, category) {
           ? 160
           : category === 'pods'
             ? 114
-            : 175
+            : category === 'beam' && !guided ? 1100 : 175
   return { speed: explicit ? raw * 0.6 : fallback, arc, guided, seeker, explicit }
 }

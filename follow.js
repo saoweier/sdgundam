@@ -2,8 +2,8 @@ import { Vector3, MathUtils } from 'three'
 import { intersect } from './ordnance.js'
 
 export function turnAssist(error, dt) {
-  const limit = 2.5 * dt
-  return MathUtils.clamp(error * (1 - Math.exp(-15 * dt)), -limit, limit)
+  const limit = 2.1 * dt
+  return MathUtils.clamp(error * (1 - Math.exp(-11.5 * dt)), -limit, limit)
 }
 
 // Sweep the boom from the pilot to the desired camera. The height field can

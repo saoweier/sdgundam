@@ -40,7 +40,7 @@ async function run() {
           const camera = {position:p.clone().addScaledVector(front,-6.27).add(new Vector3(-1.23*front.z,3,1.23*front.x))}
           row.camera = Math.min(row.camera,chaseCamera(blocks,ground).move(camera,p.clone().add(new Vector3(0,1,0)),1/60))
           for (const radius of [0.42,0.99]) {
-            const actor = {p:p.clone(),speed:front.clone().multiplyScalar(6),model:{body:{radius}}}
+            const actor = {p:p.clone(),ground:true,speed:front.clone().multiplyScalar(6),model:{body:{radius}}}
             motion.recover(actor)
             if (actor.p.distanceTo(p)>0.001) throw Error('Spawn intersects cover '+row.id)
             for (let n=0;n<80;n++) actor.p.y = motion.move(actor,1/60)
