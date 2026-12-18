@@ -3460,6 +3460,11 @@ export function battle({
       ...record,
       date: new Date().toLocaleString('sv-SE'),
       score: us + ' : ' + them,
+      mode: modeRules.mode,
+      // Points are weighted and stock scores count lives left. The raw
+      // counters are local to each player, also on the receiving peer.
+      kills: Math.floor(blue / modeRules.kill),
+      deaths: Math.floor(red / modeRules.loss),
       result: Math.abs(result) < 0.00001 ? '平局' : result > 0 ? '胜利' : '战败',
       seconds: Math.ceil(modeRules.seconds - remaining),
     })

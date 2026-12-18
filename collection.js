@@ -7,6 +7,12 @@ import { workshop, fitted, kitOK, standard, kitLabel } from './workshop.js'
 import { grade, rating } from './reference.js'
 const $ = (s) => document.querySelector(s)
 const key = 'orbitRush.collection.v1'
+// Cosmetic proficiency follows the existing participation and victory
+// record, including pre-update saves. It never changes battle stats.
+export function proficiency(games, wins) {
+  const value = games + wins
+  return { level: 1 + Math.floor(value / 5), value: value % 5, goal: 5 }
+}
 export function collection(pack, starter, { apply, portrait, beep, home, preview, refit, renderer, restore }) {
   const dialog = $('#collection')
   const pool = Array.from(new Set(pack.pilots.filter((id) => pack.catalog?.has(id))))
@@ -207,7 +213,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     }
     $('#pilotState').textContent = id === team[selected] ? '出击中' : owned.has(id) ? '预览' : '试驾'
     $('#pilotName').textContent = grade(g) + ' · ' + g.title
-    $('#pilotCode').textContent = id.toUpperCase() + '　' + games + ' 战 ' + wins + ' 胜'
+    $('#pilotCode').textContent = id.toUpperCase() + '　' + games + ' 战 ' + wins + ' 胜　Lv.' + proficiency(games, wins).level
     $('#pilotStats').textContent =
       'HP ' + unit.hp + '　机动 ' + Math.round(unit.mobility ?? unit.speed * 8) + '　推进 ' + unit.boost
     $('#pilotBody').textContent = bodyLabel(g)
@@ -618,15 +624,18 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
       return selected
     },
     reward(win, id) {
+      let before, after
       if (valid.has(id)) {
         const item = (stats[id] ??= [0, 0])
+        before = proficiency(...item)
         item[0]++
         if (win) item[1]++
+        after = proficiency(...item)
       }
       const n = win ? 2 : 1
       tickets += n
       persist()
-      return n
+      return { earned: n, balance: tickets, before, after, volatile }
     },
     dispose() {
       show.dispose()

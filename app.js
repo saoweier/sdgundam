@@ -1,3 +1,4 @@
+import { capturePilot, showResult } from './result.js'
 import { bodyFor, bodyLabel } from './body.js'
 import { bindWeaponImages } from './weapon-images.js'
 import { bindSkillImages } from './skill-images.js'
@@ -751,7 +752,7 @@ function preview(only) {
       img.src = canvas.toDataURL()
       img.alt = ''
       b.prepend(img)
-      model.removeFromParent()
+      capturePilot(model, renderer)
     }
     b.onclick = () => {
       beep(380 + i * 110, 0.14, 730)
@@ -1379,43 +1380,17 @@ function start(arena = null, nextForm = null) {
       } catch {
         saveError = true
       }
-      popup(
-        'MISSION END',
-        r.result + '　' + r.score,
-        '<p>' +
-          units[selected].name +
-          ' · ' +
-          maps[mapIndex].name +
-          ' · ' +
-          time(r.seconds) +
-          '</p><p>造成伤害 ' +
-          r.damage +
-          '　承受伤害 ' +
-          r.taken +
-          '</p><p>射击命中 ' +
-          r.hits +
-          ' / ' +
-          r.shots +
-          '　推进 ' +
-          r.dashes +
-          ' 次</p>' +
-          (reward ? '<p>扭蛋券　+' + reward + '</p>' : ''),
-        [
-          arena ? ['返回房间', arena.returnToRoom] : ['再来一局', start],
-          ...(!arena
-            ? [
-                ['查看战报', () => leave('report')],
-                ['返回机库', () => leave()],
-              ]
-            : []),
+      const card = mechs[selected].asset?.card
+      showResult({
+        r, reward, model: mechs[selected].root,
+        name: card?.title ? grade(card) + ' · ' + card.title : r.name,
+        actions: arena ? [['返回房间', arena.returnToRoom]] : [
+          ['再来一局', start],
+          ['查看战报', () => leave('report')],
+          ['返回机库', () => leave()],
         ],
-      )
-      $('#modal').oncancel = (e) => {
-        e.preventDefault()
-        $('#modal').close()
-        if (arena) arena.returnToRoom()
-        else leave()
-      }
+        cancel: arena?.returnToRoom || (() => leave()),
+      })
     },
   })
   checkOrientation()
