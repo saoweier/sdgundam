@@ -117,6 +117,18 @@ const errors = []
     await Promise.all(
       [h, g].map((p) => p.waitForFunction(() => document.querySelector('#field').dataset.match === 'peer')),
     )
+    const positions = await Promise.all([h,g].map(p => p.evaluate(() => {
+      const {distance, location, foe, tracking} = document.querySelector('#field').dataset
+      return {distance:+distance, position:location.split(',').map(Number), foe:foe.split(',').map(Number), tracking}
+    })))
+    console.log('starts', positions)
+    for (const [i,p] of positions.entries()) {
+      assert.ok(p.distance > 65)
+      for (const axis of [0,2]) {
+        assert.ok(Math.abs(p.position[axis]+p.foe[axis]) < 0.1)
+        assert.ok(Math.abs(p.position[axis]-positions[1-i].foe[axis]) < 0.1)
+      }
+    }
     if (process.argv.includes('--random')) {
       await Promise.all(
         [h, g].map((p) => p.waitForFunction(() => document.querySelector('#field').dataset.map)),
@@ -127,6 +139,16 @@ const errors = []
       assert.deepEqual(errors, [])
       return
     }
+    // Cross the map before exercising weapons with finite reach.
+    await Promise.all([h,g].map(async p => {
+      await p.keyboard.down('w')
+      await p.keyboard.down('Shift')
+    }))
+    await h.waitForFunction(() => +document.querySelector('#field').dataset.distance < 30, null, {timeout:60000})
+    await Promise.all([h,g].map(async p => {
+      await p.keyboard.up('Shift')
+      await p.keyboard.up('w')
+    }))
     if (process.argv.includes('--pods')) {
       await h.waitForFunction(() => document.querySelector('#field').dataset.tracking === 'locked')
       await h.keyboard.press('i')

@@ -1,4 +1,4 @@
-import { arenaMotion } from './cover.js'
+import { arenaMotion, edgeSpawn } from './cover.js'
 import { drawSkill, skillInfo } from './skill-ui.js'
 import { effectFor, applyModifiers, drainRack, canTrack, statusLine, steer } from './weapon-effects.js'
 import { swingTime, aimShot, canAim } from './timing.js'
@@ -82,10 +82,8 @@ export function battle({
     ? (x, z) => world.groundAt(x / terrainScale, z / terrainScale) * terrainScale
     : () => 0
   const bounds = (world.bounds || [22.93, 22.93]).map((b) => b * terrainScale)
-  // Leave space for ranged exchanges before an opponent reaches free lunge distance.
-  // Keep the compact layout for the training targets and standalone quick practice.
-  const duel = arena && arena.mode !== 'range' && terrainScale !== 1
-  const spawnOffset = duel ? Math.min(16, bounds[1] - 3) : terrainScale === 1 ? 10 : 7.5
+  // Training targets and the standalone firing drill keep their compact layout.
+  const spawnOffset = terrainScale === 1 ? 10 : 7.5
   const blocks = world.blocks.map(({ g, x, z, w, d, h }) => ({
     g,
     x: x * terrainScale,
@@ -106,12 +104,12 @@ export function battle({
         let penalty = Math.hypot(dx, dz) * 0.03
         if (penalty >= cost) continue
         const base = groundAt(dx, dz)
-        for (let z = duel ? -24 : -12; z <= (duel ? 24 : 20); z += 2) {
+        for (let z = -12; z <= 20; z += 2) {
           for (const x of [-1, 0, 1]) {
             const p = V(dx + x, 0, dz + z)
             const h = groundAt(p.x, p.z)
             penalty += Math.min(5, Math.abs(h - base)) * 0.035
-            if (blocks.some((b) => inside(p, b, 0.5) && b.h > h)) penalty += Math.abs(Math.abs(z) - spawnOffset) < 1 ? 1000 : 10
+            if (blocks.some((b) => inside(p, b, 0.5) && b.h > h)) penalty += 10
           }
         }
         if (penalty < cost) {
@@ -122,7 +120,13 @@ export function battle({
     return best
   }
   const motion = arenaMotion(blocks, bounds, world.groundAt && groundAt)
-  const [spawnX, spawnZ] = spawnLane()
+  const duel = arena && arena.mode !== 'range'
+  const pair = duel && edgeSpawn(bounds, groundAt, motion.clear)
+  const [spawnX, spawnZ] = pair ? [0, 0] : spawnLane()
+  const start = pair || {x: 0, z: spawnOffset}
+  const maxFloor = pair
+    ? Math.max(groundAt(start.x, start.z), groundAt(-start.x, -start.z))
+    : groundAt(spawnX, spawnZ)
   blocks.forEach((b) => (b.g.visible = true))
   // Include the endpoint, even on flat stages and sub-step movements.
   function obstruction(p, q) {
@@ -337,8 +341,7 @@ export function battle({
           return
         }
         other = value
-        formButton.disabled = false
-        formButton.querySelector('span').textContent = '变形'
+        syncFormButton()
       })
       .catch((e) => {
         if (!disposed) {
@@ -348,7 +351,7 @@ export function battle({
       })
   }
   function requestTransform() {
-    if (!state.paused && !state.waiting && !movie && !respawn && !formButton.disabled) {
+    if (!state.paused && !state.waiting && !movie && respawn <= 0 && !formButton.disabled) {
       formButton.classList.add('down')
       actions.add('transform')
     }
@@ -521,6 +524,11 @@ export function battle({
       }
     }
     if (actions.has('transform')) changeForm()
+    syncFormButton()
+  }
+  function syncFormButton() {
+    if (!other) return
+    formButton.hidden = alt && !original.unit.card.reversible
     formButton.classList.remove('down')
     formButton.querySelector('span').textContent = morph
       ? '变形中'
@@ -1139,7 +1147,7 @@ export function battle({
     position.x = clamp(position.x, -bounds[0], bounds[0])
     position.z = clamp(position.z, -bounds[1], bounds[1])
     const floor = groundAt(position.x, position.z)
-    position.y = clamp(position.y, floor, Math.max(14, floor + 4, groundAt(spawnX, spawnZ) + 14))
+    position.y = clamp(position.y, floor, Math.max(14, floor + 4, maxFloor + 14))
     bot.p.lerp(position, 1 - Math.exp(-32 * dt))
     motion.recover(bot)
     bot.speed.set(...d.vel)
@@ -1172,6 +1180,8 @@ export function battle({
   if (net) net.receive = incoming
 
   function reset() {
+    respawn = 0
+    actions.delete('transform')
     trim = lockPress = null
     telemetry.lastTrim = '0,0'
     tracker.clear()
@@ -1261,7 +1271,7 @@ export function battle({
         action: { x: 0, z: 0 },
         charge: 0,
         stun: 0,
-
+        lockTime: 0,
         recover: 0,
         cap: a.u.boost,
         lastHP: null,
@@ -1274,7 +1284,8 @@ export function battle({
       if (!a.model.asset) a.rack[1].delay = a.u.rate
       a.litSkills = []
       refresh(a, true)
-      a.p.set(spawnX, 0, spawnZ + ((a === me) !== !!remoteHome ? spawnOffset : -spawnOffset))
+      const sign = (a === me) !== !!remoteHome ? 1 : -1
+      a.p.set(spawnX + sign * start.x, 0, spawnZ + sign * start.z)
       if (rangeMode && a !== me) {
         const side = [0, -1, 1][rivals.indexOf(a)]
         // Look for a clear lane near the same elevation as the center target.
@@ -1304,13 +1315,16 @@ export function battle({
       a.model.reset()
       a.model.root.visible = a.shade.visible = true
     }
+    syncFormButton()
     cycle = 1.68
     alert = null
     zone.visible = false
     pitch = 0
-    yaw = remoteHome ? Math.PI : 0
+    forward.subVectors(bot.p, me.p).setY(0).normalize()
+    yaw = Math.atan2(forward.x, -forward.z)
+    me.model.root.rotation.y = Math.atan2(forward.x, forward.z)
+    bot.model.root.rotation.y = Math.atan2(-forward.x, -forward.z)
     zoom = 0
-    forward.set(0, 0, remoteHome ? 1 : -1)
     say(
       touchLock && kinds
         ? !autoAim
@@ -2152,8 +2166,8 @@ export function battle({
     else if (sprint && !a.ground && active) a.vy *= Math.exp(-dt * 15)
     else a.vy -= 31 * dt
     a.p.y += a.vy * dt
-    if (a.p.y > Math.max(14, floor + 4, groundAt(spawnX, spawnZ) + 14)) {
-      a.p.y = Math.max(14, floor + 4, groundAt(spawnX, spawnZ) + 14)
+    if (a.p.y > Math.max(14, floor + 4, maxFloor + 14)) {
+      a.p.y = Math.max(14, floor + 4, maxFloor + 14)
       a.vy = 0
     }
     a.ground = a.p.y <= floor + 0.001
@@ -2727,7 +2741,9 @@ export function battle({
       if (bot.dash > 0) ai.copy(bot.dir)
       if (bot.stun > 0 || bot.striking > 0) ai.set(0, 0, 0)
       step(me, v, dt, !casting && boost, casting ? 0 : vertical)
-      step(bot, ai, dt)
+      // Cross the long opening stretch on the normal boost budget.
+      const approach = pair && len > Math.max(38, bot.u.reach) && !bot.striking && !bot.stun
+      step(bot, ai, dt, !!approach)
       hazard(dt)
     } else {
       step(me, v, dt, !casting && boost, casting ? 0 : vertical)
@@ -3054,7 +3070,6 @@ export function battle({
       pitch *= Math.exp(-dt * 8)
     }
     forward.set(Math.sin(yaw), 0, -Math.cos(yaw))
-    if (t === 0) me.model.root.rotation.y = remoteHome ? 0 : Math.PI
     const flightView = me.model.asset ? (me.powered ? 1 : !me.ground ? 0.65 : 0) : 0
     zoom += (flightView - zoom) * (1 - Math.exp(-dt * 7))
     // At altitude look over the backpack towards the opponent; otherwise
@@ -3313,6 +3328,8 @@ export function battle({
     ui.enemy.textContent =
       (rangeMode ? '0' + (rivals.indexOf(bot) + 1) + ' · ' : '') + bot.u.name + '　' + bot.hp
     ui.bar.style.width = (100 * bot.hp) / bot.u.hp + '%'
+    const distant = dist > shotRange(me, weapon)
+    ui.target.classList.toggle('distant', distant)
     ui.dist.textContent =
       bot.mods.jam && !canTrack(me, bot)
         ? '锁定干扰'
@@ -3320,8 +3337,8 @@ export function battle({
           ? '硬直 ' + bot.stun.toFixed(1) + ' s'
           : covered(me, weapon, q)
             ? '掩体遮挡'
-            : dist > shotRange(me, weapon)
-              ? '超出射程'
+            : distant
+              ? Math.round(dist) + ' m · 超出射程'
               : Math.round(dist) + ' m'
     if (kinds) {
       slots.forEach((b, i) => {
@@ -3389,7 +3406,7 @@ export function battle({
       flash = Math.max(0, flash - dt * 3)
       shake = Math.max(0, shake - dt * 0.68)
       if (respawn > 0) {
-        if (!remoteHome) respawn -= dt
+        if (!remoteHome) respawn = Math.max(0, respawn - dt)
         actions.clear()
         if (respawn <= 0) {
           reset()

@@ -78,5 +78,56 @@ export function arenaMotion(blocks, bounds, heightAt) {
       if (p.y >= b.h - 0.001 && overlaps(p.x, p.z, r, b)) floor = Math.max(floor, b.h)
     return floor
   }
-  return { move, recover }
+  return { move, recover, clear }
+}
+
+// Search both ends together. The fixed clearance covers the widest measured
+// form and keeps both peers on the same pair, independent of their loadouts.
+export function edgeSpawn([width, depth], groundAt, clear) {
+  const margin = Math.min(7, depth * 0.15)
+  const edge = depth - margin
+  let best, cost = Infinity
+  function score(x, z) {
+    const floor = groundAt(x, z)
+    if (!Number.isFinite(floor) || !clear(x, z, floor, 1.1)) return Infinity
+    const length = Math.hypot(x, z)
+    const dx = x / length, dz = z / length
+    let penalty = 0, previous = floor
+    // Walk the first eight metres inwards and reserve a camera path behind.
+    for (let i = 1; i <= 16; i++) {
+      const d = i * 0.5, u = x - d * dx, v = z - d * dz
+      const h = groundAt(u, v)
+      if (!clear(u, v, previous, 1) || Math.abs(h - previous) > 0.4) {
+        penalty += 80 - i * 3
+        break
+      }
+      penalty += Math.abs(h - previous) * 1.5
+      previous = h
+    }
+    for (let d = 0.5; d <= Math.min(margin, 6.5); d += 0.5) {
+      const u = x + d * dx + dz * 0.19 * d, v = z + d * dz - dx * 0.19 * d
+      if (!clear(u, v, floor + 0.5 + 0.24 * d, 0.24)) {
+        penalty += 28 - d * 3
+        break
+      }
+    }
+    return penalty
+  }
+  for (let inset = 0; inset < edge && inset <= cost; inset += 2) {
+    const z = edge - inset
+    for (let i = 0; i <= width - 3; i += 2) {
+      const base = inset + i * 0.15
+      if (base >= cost) break
+      for (const x of i ? [i, -i] : [0]) {
+        const a = score(x, z)
+        if (a + base >= cost) continue
+        const value = base + a + score(-x, -z) + Math.abs(groundAt(x, z) - groundAt(-x, -z))
+        if (value < cost) {
+          cost = value
+          best = {x, z}
+        }
+      }
+    }
+  }
+  return best
 }

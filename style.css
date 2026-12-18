@@ -1934,6 +1934,15 @@ h1.code {
 #target.compact > div {
   bottom: calc(100% + 1px);
 }
+#target.compact.distant small {
+  top: calc(100% + 34px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  background: #102346ba;
+  border-radius: 4px;
+  padding: 2px 6px;
+}
 #target.compact small {
   position: absolute;
   width: 100%;
@@ -2056,6 +2065,7 @@ nav:has(#roomOpen:not([hidden])) {
   min-height: 80px;
   align-content: start;
 }
+#drawResults[hidden] { display: none; }
 #drawResults {
   min-height: 120px;
 }

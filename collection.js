@@ -1,3 +1,4 @@
+import { machinesFor, shopOnly } from './lottery.js'
 import { displayBays } from './bays.js'
 import { bodyFor, bodyLabel } from './body.js'
 import { searchable } from './weapon-effects.js'
@@ -56,6 +57,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
           owned: [...owned],
           tickets,
           recent,
+          lastDraw,
           selected,
           stars: [...stars],
           stats,
@@ -319,34 +321,17 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     shopPage = 0,
     focus = '',
     confirming = false
-  const pools = [
-    pool,
-    pool.filter((id) => card(id).other),
-    pool.filter((id) =>
-      card(id)
-        .gear.slice(0, 3)
-        .some((w) => w?.stagger >= 1000),
-    ),
-  ]
-  // Spread each grade across machines without duplicating rewards within a box.
-  const boxes = pools.map((ids) => {
-    const groups = Array.from({ length: Math.max(1, Math.ceil(ids.length / 6)) }, () => [])
-    const sorted = [...ids].sort((a, b) => rating[card(b).rank] - rating[card(a).rank] || a.localeCompare(b))
-    sorted.forEach((id, i) => groups[i % groups.length].push(id))
-    for (const group of groups) {
-      for (const id of sorted) {
-        if (group.length >= 6) break
-        if (!group.includes(id)) group.push(id)
-      }
-    }
-    return groups
-  })
+  const boxes = machinesFor(pool, card)
+  let lastDraw = Array.isArray(saved.lastDraw)
+    ? saved.lastDraw.filter(id => owned.has(id) && !shopOnly(card(id))).slice(0, 5)
+    : []
   let box = 0
-  const content = () => boxes[machine][box]
-  const weight = (id) => ({ S: 1, A: 3, B: 6, C: 10 })[card(id).rank] || 1
+  const content = () => boxes[machine][box] || []
+  const weight = (id) => ({ A: 3, B: 6, C: 10 })[card(id).rank] || 1
   const total = (ids) => ids.reduce((sum, id) => sum + weight(id), 0)
   function changeBox(step) {
     const count = boxes[machine].length
+    if (!count) return
     box = (box + step + count) % count
     render(true)
   }
@@ -366,7 +351,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
       rank = $('#shopRank').value
     const list = pool.filter(
       (id) =>
-        (!rank || card(id).rank === rank) &&
+        (rank === 'exclusive' ? shopOnly(card(id)) : !rank || card(id).rank === rank) &&
         (!q ||
           [id, card(id).title, searchable(card(id)), searchable(card(card(id).other))]
             .join(' ')
@@ -406,7 +391,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     if (art.has(focus)) img.src = art.get(focus)
     else watch.observe(img)
     $('#highlight').replaceChildren(img)
-    $('#offerCode').textContent = g.rank + '  RANK　/　' + focus.toUpperCase()
+    $('#offerCode').textContent = grade(g) + '  RANK　/　' + focus.toUpperCase() + (shopOnly(g) ? '　商城限定' : '')
     $('#offerName').textContent = g.title
     $('#offerInfo').textContent =
       '耐久 ' +
@@ -497,8 +482,12 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
     $('#drawTab').setAttribute('aria-pressed', draw === true)
     if (store) shop()
     else if (draw) {
-      machines.forEach((el, i) => el.setAttribute('aria-pressed', i === machine))
-      $('.drawInfo h3').textContent = ['全机库补给', '可变形机体', '强制倒地武装'][machine]
+      machines.forEach((el, i) => {
+        el.disabled = !boxes[i].length
+        el.setAttribute('aria-pressed', i === machine)
+      })
+      $('#prevBox').disabled = $('#nextBox').disabled = boxes[machine].length <= 1
+      $('.drawInfo h3').textContent = ['常规补给', '变形精选 · A / B', '强制倒地武装'][machine]
       const pool = content(),
         available = pool.filter((id) => !owned.has(id)),
         left = available.length
@@ -516,12 +505,14 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
       )
       $('#poolInfo').textContent = left
         ? '第 ' + (box + 1) + ' / ' + boxes[machine].length + ' 台扭蛋机　剩 ' + left + ' 件'
-        : '本机已集齐，可切换下一台。'
+        : pool.length ? '本机已集齐，可切换下一台。' : '暂无符合条件的机台'
       $('#drawOne').disabled = !tickets || !left
       $('#drawFive').disabled = tickets < 5 || left < 5
-      $('#drawResults').replaceChildren(...recent.map((id) => tile(id)))
-      $('#newLabel').textContent = recent.length ? '最近获得' : '初始赠送'
-      if (!recent.length) $('#drawResults').replaceChildren(...[...owned].slice(0, 4).map((id) => tile(id)))
+      $('#drawResults').replaceChildren(...lastDraw.map(id => tile(id)))
+      $('#drawResults').hidden = !lastDraw.length
+      $('#newLabel').textContent = lastDraw.length ? '上次扭蛋' : '商城限定'
+      $('#newLabel').nextElementSibling.textContent = lastDraw.length
+        ? '点击查看机体' : 'S 级与 AS、BS、CS 可在商城兑换'
     } else {
       album()
     }
@@ -538,6 +529,7 @@ export function collection(pack, starter, { apply, portrait, beep, home, preview
       owned.add(id)
       recent.push(id)
     }
+    lastDraw = recent.slice()
     tickets -= n
     persist()
     render(true)
