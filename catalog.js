@@ -304,7 +304,6 @@ export function weaponSpec(g, i, asset) {
     // The chain spin repeats the same two contact frames before its release.
     // Other one-cartridge melee weapons still require separate inputs.
     continuousSpin: melee && g?.id === 42126 && sequence.length === 5,
-    lastStagger: clip(g?.lastStagger || 0, 0, 1000),
     cap,
     delay,
     sequence,
@@ -382,11 +381,13 @@ export async function readEffects(pack) {
     const seeker = !/Homin|ChainArm|FangInit|GadelazaMissile/i.test(tag)
       ? 0
       : Number(tag.match(/Class([1-4])/)?.[1]) || (/Boomerang/.test(tag) ? 5 : /ChainArm/.test(tag) ? 6 : 7)
-    return { effect: u(r, 132), seeker, behavior: r[106] }
+    return { effect: u(r, 132), stagger: u(r, 137), seeker, behavior: r[106] }
   })
   const effects = records(await pack.read('gdrs\\0265.gdt'), 1559, mask, (r) => ({
     name: text(r, 5),
+    desc: text(r, 852, 400).replace(/[.。¨]+$/, ''),
     frames: u(r, 111),
+    agility: signed(r, 121),
     move: signed(r, 115),
     boost: signed(r, 117),
     attack: signed(r, 129),

@@ -637,7 +637,7 @@ $('#details').onclick = () => {
     const detail =
       cls === 'melee'
         ? (shape.orbit ? '　周身环扫 ' : '　触及 ') + minReach + (minReach===maxReach?'':'–'+maxReach) + ' m　' +
-          (w.continuousSpin ? '点按一次耗 1 发，连续硬直，末击倒地　' :
+          (w.continuousSpin ? '点按一次耗 1 发，连续硬直　' :
           (w.sequence.length > 1 ? (w.cap ? '每套耗 1 发，' : '') + '连按 ' + w.sequence.length + ' 段　' : '')) +
           w.sequence.map(p => p.hits.length).join(' + ') + ' 次判定'
         : cls === 'utility'
@@ -652,6 +652,7 @@ $('#details').onclick = () => {
           '　攻速 ' +
           g.factor.toFixed(2) +
           (i === 3 ? '' : detail) +
+          (i < 3 && !w.utility ? '　每击倒地值 ' + w.stagger + ' / 1000' : '') +
           '　距离 ' +
           (i === 3 ? ultimateSpec(g).range : weaponDistance(g)) +
           ' m' +

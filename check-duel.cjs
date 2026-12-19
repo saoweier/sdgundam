@@ -193,7 +193,7 @@ const errors = []
       await g.waitForFunction(() => !document.querySelector('#field').dataset.enemyStatus)
       await g.waitForFunction(() => document.querySelector('#field').dataset.tracking === 'locked')
       await g.keyboard.press('i')
-      await h.waitForFunction(() => document.querySelector('#field').dataset.status?.includes('定身'), null, {
+      await h.waitForFunction(() => document.querySelector('#field').dataset.status?.includes('控制回路冲击'), null, {
         polling: 30,
       })
       console.log('peer cloak, reacquire, stun OK')

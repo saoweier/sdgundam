@@ -135,7 +135,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
         }
         logs.push({ fps, touched, clips })
         ok(
-          touched.join() === '9,9,9' && rivals.every((r) => r.down),
+          touched.join() === '9,9,9' && rivals.every((r) => !r.down && r.stagger === 90),
           'missing spin contacts ' + JSON.stringify(logs),
         )
         ok(
@@ -189,7 +189,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
       const first = [],
         contacts = []
       keys.add('KeyJ')
-      for (let i = 0; i < 83; i++) {
+      for (let i = 0; i < 70; i++) {
         const h = rivals.map((r) => r.hp)
         tick()
         if (h.join() !== rivals.map((r) => r.hp).join())
@@ -205,9 +205,14 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
       keys.clear()
       ok(first.join() === 'atk01_stay01,atk01_stay02,atk01_stay03,atk01_stay04', 'light chain ' + first)
       ok(
-        contacts.length === 4 && rivals[0].down && rivals.slice(1).every((r, i) => hp[i + 1] === r.hp),
+        contacts.length === 4 && !rivals[0].down && rivals[0].stagger === 800 && rivals.slice(1).every((r, i) => hp[i + 1] === r.hp),
         'short hammer hit volume ' + JSON.stringify([hp, contacts]),
       )
+      ok(contacts.map(c=>c[3][0][1]).join()==='200,400,600,800','stagger progression')
+      keys.add('KeyJ')
+      tick(32)
+      keys.clear()
+      ok(rivals[0].down && !rivals[0].stagger,'fifth contact should knock down')
       const gallery = []
       for (const i of [5, 6]) {
         const keys = []

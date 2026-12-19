@@ -1,6 +1,18 @@
 // A pilot occupies a disc, including while stationary or changing form.
 // Keep the height-field props and the explicit boxes in the same test.
-export function arenaMotion(blocks, bounds, heightAt) {
+export function stageSurfaces(world, scale) {
+  const floor = world.groundAt
+    ? (x,z,head=Infinity) => world.groundAt(x/scale,z/scale,head/scale)*scale
+    : () => 0
+  const ceiling = world.ceilingAt &&
+    ((x,z,feet) => world.ceilingAt(x/scale,z/scale,feet/scale)*scale)
+  // A single ceiling for the entire stage, independent of spawn and of
+  // the tile below a flying pilot. Both peers use the same world limits.
+  const peak = Math.max(world.peak || 0, ...world.blocks.map(b=>b.h))*scale
+  return { floor, ceiling, sky: peak + 14 }
+}
+
+export function arenaMotion(blocks, bounds, heightAt, ceilingAt) {
   const rim = Array.from({ length: 8 }, (_, i) => [
     Math.cos(i * Math.PI / 4), Math.sin(i * Math.PI / 4),
   ])
@@ -9,26 +21,36 @@ export function arenaMotion(blocks, bounds, heightAt) {
     const dz = Math.max(0, Math.abs(z - box.z) - box.d / 2)
     return dx * dx + dz * dz < radius * radius
   }
-  function clear(x, z, y, radius) {
+  function clear(x, z, y, radius, height = radius*3) {
     if (Math.abs(x) > bounds[0] || Math.abs(z) > bounds[1]) return false
     for (const b of blocks) if (y < b.h - 0.001 && overlaps(x, z, radius, b)) return false
     if (heightAt) {
-      const limit = y + radius * 0.92
-      if (heightAt(x, z) > limit) return false
-      for (const [dx, dz] of rim)
-        if (heightAt(x + radius * dx, z + radius * dz) > limit) return false
+      const limit = y + Math.max(0.36, radius * 1.28)
+      const head = y + height
+      if (heightAt(x, z, head) > limit) return false
+      for (const [dx, dz] of rim) {
+        const u = radius * dx, v = radius * dz
+        const edge = heightAt(x + u, z + v, head)
+        if (edge <= limit) continue
+        // A steep but continuous hillside rises across the pilot footprint.
+        // Distinguish it from an abrupt wall with a second terrain sample.
+        if (edge > y + radius * 1.6) return false
+        const mid = heightAt(x + u/2, z + v/2, head)
+        if (Math.max(edge - mid, mid - y) > radius * 0.88) return false
+      }
     }
     return true
   }
   function recover(a) {
     const p = a.p, r = a.model?.body ? a.model.body.radius * 0.92 : a.size * 1.04
-    if (clear(p.x, p.z, p.y, r)) return
+    const height = bodyHeight(a)
+    if (clear(p.x, p.z, p.y, r, height)) return
     // A wider form or a network correction can start inside a wall. Find
     // the nearest valid exit and check it against ALL adjacent colliders.
     let best = Infinity, x, z
     const offer = (u, v) => {
       const d = (u - p.x) ** 2 + (v - p.z) ** 2
-      if (d < best && clear(u, v, p.y, r)) {
+      if (d < best && clear(u, v, p.y, r, height)) {
         best = d
         x = u
         z = v
@@ -43,17 +65,30 @@ export function arenaMotion(blocks, bounds, heightAt) {
     }
     for (let d = 0.04; d <= 4 * r && d * d < best; d += 0.08)
       for (const [dx, dz] of rim) offer(p.x + dx * d, p.z + dz * d)
-    if (a.safe) offer(a.safe.x, a.safe.z)
+    if (a.safe && a.safe.distanceToSquared(p)<16*r*r) offer(a.safe.x, a.safe.z)
     if (Number.isFinite(best)) {
       p.x = x
       p.z = z
     }
+  }
+  function bodyHeight(a) {
+    return a.model?.body?.height || a.size*3.4 || 1.7
+  }
+  function overhead(a) {
+    if (!ceilingAt) return Infinity
+    const {x,y,z} = a.p, height = bodyHeight(a)
+    const r = (a.model?.body?.radius || a.size) * 0.92
+    let bottom = ceilingAt(x,z,y)
+    for (const [dx,dz] of rim)
+      bottom = Math.min(bottom,ceilingAt(x+r*dx,z+r*dz,y))
+    return Math.max(y, bottom-height-0.015)
   }
   function move(a, dt) {
     recover(a)
     const p = a.p, r = a.model?.body ? a.model.body.radius * 0.92 : a.size * 1.04
     // Follow the surface per substep. Falling from a ledge, jumping and
     // thrusting up must never snap the pilot back onto a lower platform.
+    const height = bodyHeight(a)
     let grounded = heightAt && a.ground && !a.lift && !(a.vy > 0)
     const steps = Math.max(1, Math.ceil(a.speed.length() * dt / Math.min(0.18, r * 0.6)))
     for (let i = 0; i < steps; i++) {
@@ -62,12 +97,14 @@ export function arenaMotion(blocks, bounds, heightAt) {
         const start = p[axis], dist = a.speed[axis] * dt / steps
         const advance = (fraction, commit = true) => {
           p[axis] = start + dist * fraction
-          const y = grounded ? heightAt(p.x, p.z) : p.y
+          const y = grounded ? heightAt(p.x, p.z, p.y + height) : p.y
           const rise = y - p.y
-          const step = 0.025 + Math.abs(dist * fraction) * 0.87
+          // A seam or a curb has a physical height, not a per-frame
+          // height. Keep the same climb allowance at 15 and 120 fps.
+          const step = Math.max(0.26, Math.min(0.48, height * 0.23))
           if (rise > step) return false
           const follow = grounded && rise >= -step
-          if (!clear(p.x, p.z, follow ? y : p.y, r)) return false
+          if (!clear(p.x, p.z, follow ? y : p.y, r, height)) return false
           if (commit) {
             if (follow) p.y = y
             else grounded = false
@@ -87,13 +124,13 @@ export function arenaMotion(blocks, bounds, heightAt) {
         a.speed[axis] = 0
       }
     }
-    if (clear(p.x, p.z, p.y, r)) (a.safe ??= p.clone()).copy(p)
-    let floor = heightAt ? heightAt(p.x, p.z) : 0
+    if (clear(p.x, p.z, p.y, r, height)) (a.safe ??= p.clone()).copy(p)
+    let floor = heightAt ? heightAt(p.x, p.z, p.y + height) : 0
     for (const b of blocks)
       if (p.y >= b.h - 0.001 && overlaps(p.x, p.z, r, b)) floor = Math.max(floor, b.h)
     return floor
   }
-  return { move, recover, clear }
+  return { move, recover, clear, overhead }
 }
 
 // Search both ends together. The fixed clearance covers the widest measured

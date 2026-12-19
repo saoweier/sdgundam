@@ -4112,3 +4112,12 @@ canvas[data-texture] {
   #hangar #stats .serial span:before {margin-right:4px}
   #hangar #stats .serial {font-size:11px;gap:4px}
 }
+
+.damagePop small {
+  display:block;
+  font:800 clamp(11px,2.5vh,16px)/1.25 system-ui,sans-serif;
+  color:#ffe393;
+  -webkit-text-stroke:0;
+  text-shadow:0 1px 2px #001431,0 0 4px #001431;
+  letter-spacing:.02em;
+}

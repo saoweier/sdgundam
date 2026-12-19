@@ -46,6 +46,15 @@ async function audit() {
       }),
     )
     raw = await readEffects(await openPack(files))
+    const records = {}
+    for (const id of new Set([...Object.values(data.local), ...Object.values(data.reference)])) {
+      const e = raw.effects.get(id)
+      assert.ok(e && e.name && e.desc, 'missing effect ' + id)
+      records[id] = { ...e, charge: +e.charge.toFixed(3) }
+    }
+    if (process.argv.includes('--write-records'))
+      fs.writeFileSync('effect-records.json', JSON.stringify(records, null, 2) + '\n')
+    else assert.deepEqual(records,require('./effect-records.json'))
   }
   const summary = {},
     output = [],
@@ -64,6 +73,7 @@ async function audit() {
       if (raw) {
         const row = raw.guns.get(g.id)
         assert.ok(row, g.id + ' missing')
+        assert.equal(w.stagger, Math.min(1000, row.stagger), g.id + ' stagger')
         assert.equal(row.effect, data.local[g.id] || 0, g.id + ' mapping')
         assert.equal(row.seeker, data.guidance[g.id] || 0, g.id + ' seeker')
         if ([4, 5, 6].includes(row.behavior) || pods[g.id])
@@ -93,6 +103,9 @@ async function audit() {
         g.name,
         e?.id || '',
         e?.source || '',
+        e?.name || '',
+        e?.desc || '',
+        e?.frames ?? '',
         w.pod
           ? pods[g.id]
             ? '客户端 · ' + pods[g.id]
@@ -119,6 +132,9 @@ async function audit() {
     '武器',
     '效果编号',
     '效果依据',
+    '客户端名称',
+    '客户端说明',
+    '效果表帧数',
     '追踪依据',
     '实战效果（时间为适配值）',
     '倒地值',

@@ -2,7 +2,7 @@ import { contactPose } from './melee-motion.js'
 import { maxLevel, passiveLevel, ultimateLevel } from './progression.js'
 import reticles from './reticles.json'
 import { podStep } from './pod-rules.js'
-import { arenaMotion, edgeSpawn } from './cover.js'
+import { arenaMotion, edgeSpawn, stageSurfaces } from './cover.js'
 import { drawSkill, skillInfo } from './skill-ui.js'
 import { effectFor, applyModifiers, drainRack, canTrack, statusLine, steer } from './weapon-effects.js'
 import { swingTime, aimShot, canAim, nextShotDue } from './timing.js'
@@ -83,9 +83,7 @@ export function battle({
   }
   camera.far = far * terrainScale
   camera.updateProjectionMatrix()
-  const groundAt = world.groundAt
-    ? (x, z) => world.groundAt(x / terrainScale, z / terrainScale) * terrainScale
-    : () => 0
+  const {floor:groundAt, ceiling:ceilingAt, sky} = stageSurfaces(world, terrainScale)
   const bounds = (world.bounds || [22.93, 22.93]).map((b) => b * terrainScale)
   // Training targets and the standalone firing drill keep their compact layout.
   const spawnOffset = terrainScale === 1 ? 10 : 7.5
@@ -124,14 +122,11 @@ export function battle({
       }
     return best
   }
-  const motion = arenaMotion(blocks, bounds, world.groundAt && groundAt)
+  const motion = arenaMotion(blocks, bounds, world.groundAt && groundAt, ceilingAt)
   const duel = arena && arena.mode !== 'range'
   const pair = duel && edgeSpawn(bounds, groundAt, motion.clear)
   const [spawnX, spawnZ] = pair ? [0, 0] : spawnLane()
   const start = pair || {x: 0, z: spawnOffset}
-  const maxFloor = pair
-    ? Math.max(groundAt(start.x, start.z), groundAt(-start.x, -start.z))
-    : groundAt(spawnX, spawnZ)
   blocks.forEach((b) => (b.g.visible = true))
   // Include the endpoint, even on flat stages and sub-step movements.
   function obstruction(p, q) {
@@ -139,7 +134,8 @@ export function battle({
     const steps = world.groundAt ? Math.max(1, Math.ceil(p.distanceTo(q) / 0.16)) : 1
     for (let i = 1; i <= steps; i++) {
       const t = i / steps
-      if (groundAt(p.x + (q.x - p.x) * t, p.z + (q.z - p.z) * t) >= p.y + (q.y - p.y) * t) return 'ground'
+      const y = p.y + (q.y - p.y) * t
+      if (groundAt(p.x + (q.x - p.x) * t, p.z + (q.z - p.z) * t, y) >= y) return 'ground'
     }
     return null
   }
@@ -1131,8 +1127,8 @@ export function battle({
     const position = V(...d.pos)
     position.x = clamp(position.x, -bounds[0], bounds[0])
     position.z = clamp(position.z, -bounds[1], bounds[1])
-    const floor = groundAt(position.x, position.z)
-    position.y = clamp(position.y, floor, Math.max(14, floor + 4, maxFloor + 14))
+    const floor = groundAt(position.x, position.z, position.y + bot.size*3.4)
+    position.y = clamp(position.y, floor, sky)
     bot.p.lerp(position, 1 - Math.exp(-32 * dt))
     motion.recover(bot)
     bot.speed.set(...d.vel)
@@ -1855,9 +1851,9 @@ export function battle({
         proc(a, target, shape.effect)
         shape.applied.add(target)
       }
-      const w = a.rack[a.strikeSlot]
-      const final = shape.combo + 1 === w.sequence.length && shape.nextPart === shape.parts
-      stagger(target, final && w.lastStagger ? w.lastStagger : w.stagger, true)
+      // Combo boundaries change the animation only. Every actual contact
+      // contributes exactly the same 0238 value, including the last cue.
+      stagger(target, a.rack[a.strikeSlot].stagger, true)
     }
     if (a === me) {
       const hud = $('#field').dataset
@@ -1891,7 +1887,7 @@ export function battle({
     if (!a.hp || (!e.self && a.protected)) return
     // A continuous burst must leave a window for a counterattack.
     if (e.key === 'stun' && a.controlWait > 0) return
-    if (e.key === 'stun') a.controlWait = 1.05
+    if (e.key === 'stun') a.controlWait = e.time + 0.25
     if (from === me) transmit('proc', { weapon: e.weapon })
     if (e.key === 'empty') {
       if (a.swing) a.swing.closed = true
@@ -1913,6 +1909,9 @@ export function battle({
       a.speed.set(0, 0, 0)
       a.dash = a.vy = 0
       a.powered = a.lift = false
+    } else if (e.key === 'jump') {
+      a.vy = 16.5
+      a.ground = false
     } else if (e.key === 'repair') {
       a.hp = Math.min(a.u.hp, a.hp + Math.round(a.u.hp * 0.22))
     }
@@ -1924,6 +1923,14 @@ export function battle({
     if (e.key === 'pull') state.source = from
     if (e.key === 'blink')
       state.axis = from === me ? forward.clone() : me.p.clone().sub(from.p).setY(0).normalize()
+    if (!e.self && !a.statuses.has(e.key)) {
+      const recent = numbers.slice().reverse().find(n => n.unit === a && t-n.time < 0.04)
+      if (recent) {
+        const tag = document.createElement('small')
+        tag.textContent = e.label
+        recent.el.append(tag)
+      }
+    }
     a.statuses.set(e.key, state)
     refreshEffects(a)
     if (e.self) burst(a)
@@ -2048,6 +2055,10 @@ export function battle({
     }
     return true
   }
+  function bodyOverlap(a,b) {
+    const lower = a.p.y <= b.p.y ? a : b
+    return Math.abs(a.p.y-b.p.y) < (lower.model.body?.height || lower.size*3.4)
+  }
   function step(a, v, dt, boost = false, vertical = 0) {
     const cast = a === me ? casting : null
     if (a.rooted) a.dash = 0
@@ -2062,6 +2073,10 @@ export function battle({
     }
     // A tap buys a short impulse. Holding either control uses one reservoir.
     if (a.depleted && a.en >= 12 && !boost && vertical <= 0) a.depleted = false
+    if (a.statuses.has('drain')) {
+      a.en = a.dash = 0
+      a.depleted = true
+    }
     const active = a.en > 0 && !a.depleted
     // A swing pays no horizontal boost cost, even with an empty reservoir.
     // Flight still draws from the reservoir and manual cancels still use dash().
@@ -2082,9 +2097,10 @@ export function battle({
       } else if (v.lengthSq() > 0.01) a.dir.copy(v).normalize()
       else if (a.dash <= 0) a.dir.copy(forward)
     }
-    const burn =
-      (sprint && !lunge && a.dash <= 0 && !a.mods.free ? a.u.card?.burn || 24 : 0) +
-      (a.lift && !a.mods.freeLift ? 18 : 0)
+    const burn = Math.max(
+      sprint && !lunge && a.dash <= 0 && !a.mods.free ? a.u.card?.burn || 24 : 0,
+      a.lift && !a.mods.freeLift ? 18 : 0,
+    )
     if (burn > 0 && !a.surge) {
       a.en = Math.max(0, a.en - burn * dt)
       a.charge = 0.32
@@ -2096,7 +2112,7 @@ export function battle({
     const move = sprint ? a.dir : v
     const speed = sprint ? boostSpeed(a) * (a.dash > 0 ? 1.25 : 1) : a.u.speed * a.mods.speed
     const desired = move.clone().multiplyScalar(speed)
-    a.speed.lerp(desired, 1 - Math.exp(-dt * (sprint ? 32 : 24) * (a.u.response || 1)))
+    a.speed.lerp(desired, 1 - Math.exp(-dt * (sprint ? 32 : 24) * (a.u.response || 1) * a.mods.response))
     if (lunge) {
       const travel = Math.min(a.swing.lunge, a.speed.length() * dt)
       if (dt > 0) a.speed.setLength(travel / dt)
@@ -2114,7 +2130,7 @@ export function battle({
     if (a.speed.lengthSq() < 0.001) a.speed.set(0, 0, 0)
     if (a === me)
       for (const enemy of rivals) {
-        if (!enemy.hp) continue
+        if (!enemy.hp || !bodyOverlap(me,enemy)) continue
         const delta = enemy.p.clone().sub(me.p)
         delta.y = 0
         const range = delta.length()
@@ -2126,19 +2142,20 @@ export function battle({
     const floor = motion.move(a, dt)
     if (cast) a.vy = 0
     else if (vertical < 0 && !a.ground) a.vy = -14
-    else if (a.lift) a.vy = T.MathUtils.lerp(a.vy, vertical * 8.8, 1 - Math.exp(-dt * 17))
+    else if (a.lift) a.vy = T.MathUtils.lerp(a.vy, vertical * (a.model.asset ? 12.5 : 8.8), 1 - Math.exp(-dt * 17))
     else if (sprint && !a.ground && active) a.vy *= Math.exp(-dt * 15)
     else a.vy -= 31 * dt
+    const limit = a.vy > 0 ? Math.min(sky, motion.overhead(a)) : sky
     a.p.y += a.vy * dt
-    if (a.p.y > Math.max(14, floor + 4, maxFloor + 14)) {
-      a.p.y = Math.max(14, floor + 4, maxFloor + 14)
+    if (a.p.y > limit) {
+      a.p.y = limit
       a.vy = 0
     }
     a.ground = a.p.y <= floor + 0.001
     if (a.ground) {
       a.p.y = floor
       a.vy = 0
-      if (a.charge <= 0 && !burn && !lunge)
+      if (!a.statuses.has('drain') && a.charge <= 0 && !burn && !lunge)
         a.en = Math.min(a.cap, a.en + (a.u.card?.recovery || 32) * dt * a.mods.charge)
     }
     tickRack(a, dt)
@@ -2596,7 +2613,7 @@ export function battle({
             } else lo = mid
           }
           const outside = s.current.clone().lerp(next, lo).addScaledVector(s.dir, -0.006)
-          if (surface === 'ground') outside.y = Math.max(outside.y, groundAt(outside.x, outside.z) + 0.012)
+          if (surface === 'ground') outside.y = Math.max(outside.y, groundAt(outside.x, outside.z, outside.y) + 0.012)
           resolve(s, outside, surface)
         } else if (intercepted >= 0) {
           if (!s.enemy) transmit('intercept', { serial: drones[intercepted].serial })
@@ -2659,7 +2676,7 @@ export function battle({
     dir.y = 0
     let len = dir.length()
     dir.normalize()
-    if (len < 2.9 * contact && v.dot(dir) > 0) v.addScaledVector(dir, -v.dot(dir))
+    if (len < 2.9 * contact && bodyOverlap(me,bot) && v.dot(dir) > 0) v.addScaledVector(dir, -v.dot(dir))
     const pressed = [...held.values()]
     const boost = outer || keys.has('ShiftLeft') || keys.has('ShiftRight') || pressed.includes('boost')
     const vertical = keys.has('KeyC')
@@ -3263,7 +3280,7 @@ export function battle({
     speedFX.hidden = !me.model.asset || (!me.powered && !me.lift)
     ui.fuel.style.width = (me.en / me.cap) * 100 + '%'
     ui.energy.textContent = '推进　' + Math.floor(me.en) + ' / ' + me.cap
-    const altitude = Math.max(0, me.p.y - groundAt(me.p.x, me.p.z))
+    const altitude = Math.max(0, me.p.y - groundAt(me.p.x, me.p.z, me.p.y + me.size*3.4))
     $('#flight').textContent =
       (rushing ? '近战冲刺' : me.depleted
         ? me.en >= 12
@@ -3340,6 +3357,7 @@ export function battle({
     $('#radar').hidden = !me.mods.radar
     $('#radar i').style.transform =
       'translate(' + clamp((q.x - p.x) * 0.96, -27, 27) + 'px,' + clamp((q.z - p.z) * 0.96, -27, 27) + 'px)'
+    field.dataset.sky = sky.toFixed(2)
     field.dataset.height = altitude.toFixed(2)
     field.dataset.en = me.en.toFixed(2)
     field.dataset.ground = String(me.ground)

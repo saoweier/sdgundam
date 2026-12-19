@@ -50,7 +50,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
     await p.evaluate(() => document.querySelector('#library').close())
     await p.tap('#roomOpen')
     await p.selectOption('#poolScope', 'all')
-    for (const term of ['清弹', '制导', '隐身', '定身', '热能鞭']) {
+    for (const term of ['清弹', '制导', '隐身', '定身', '热能鞭', '推进力下降', '枪械故障', '硬直', '减速']) {
       await p.fill('#findUnit', term)
       await p.waitForSelector('#album canvas')
       assert.doesNotMatch(await p.innerText('#album'), /没有匹配/)
@@ -83,6 +83,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
       2716: 'shield',
       '00rdjr': 'blink',
       1622: 'repair',
+      6860: 'jump',
       5549: 'mark',
       fszy1: 'cpu',
     }
@@ -236,8 +237,10 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           'missing ' +
             JSON.stringify([field.weapon, field.path, hp - bot.hp, desc, weapon.effect, weapon.ammo]),
         )
+        ok(desc.includes(weapon.effect.label),'effect name missing '+desc)
         if (own) {
           if (key === 'overdrive') ok(me.cap === cap * 2, 'capacity')
+          else if (key === 'jump') ok(me.vy > 0 && !me.ground, 'jump')
           else if (key === 'shield') ok(me.mods.armor < guard, 'protection')
           else if (key === 'psy') ok(me.mods.boost > boost, 'psy')
           else if (key === 'blink') {

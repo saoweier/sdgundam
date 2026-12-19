@@ -20,7 +20,7 @@ export function chaseCamera(blocks, terrain) {
       const steps = Math.max(1, Math.ceil(length / 0.14))
       for (let i = 1; i <= steps; i++) {
         sample.lerpVectors(pivot, end, i / steps)
-        if (terrain(sample.x, sample.z) + 0.18 >= sample.y) {
+        if (terrain(sample.x, sample.z, sample.y + 0.18) + 0.18 >= sample.y) {
           limit = Math.max(0, (i - 1) / steps - 0.16 / length)
           break
         }

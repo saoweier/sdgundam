@@ -1,3 +1,4 @@
+import { bakeSurfaces } from './surfaces.js'
 import * as T from 'three'
 import { model, texture } from './pack.js'
 import { lit } from './world.js'
@@ -113,7 +114,7 @@ async function landscape(scene, b, c, tex) {
       )
   }
   scene.add(new T.Mesh(geo, mat))
-  return (x, z) => {
+  const ground = (x, z) => {
     const u = T.MathUtils.clamp((x / s - x0) / step, 0, 255.999),
       v = T.MathUtils.clamp((-z / s - z0) / step, 0, 255.999)
     const a = Math.floor(u),
@@ -125,6 +126,12 @@ async function landscape(scene, b, c, tex) {
       ? heights[k] * (1 - dx - dz) + heights[k + 1] * dx + heights[k + n] * dz
       : heights[k + n + 1] * (dx + dz - 1) + heights[k + n] * (1 - dx) + heights[k + 1] * (1 - dz)
   }
+  ground.peak = -Infinity
+  for (let i=0; i<count; i++) {
+    if (Math.abs(v.getX(i)) <= c.bounds[0] + step*s && Math.abs(v.getZ(i)) <= c.bounds[1]+step*s)
+      ground.peak = Math.max(ground.peak, heights[i])
+  }
+  return ground
 }
 export async function loadStage(pack, c) {
   const b = await pack.read('trns\\' + c.id + '.trn'),
@@ -208,7 +215,10 @@ export async function loadStage(pack, c) {
     obj.matrixAutoUpdate = false
     obj.name = path
     scene.add(obj)
-    if (path.endsWith('0825.mod')) decks.push(obj)
+    // The broken colony pieces in 0043 have large empty corners and
+    // catwalks. Their bounding boxes span traversable ground.
+    const solid = c.solid.includes(path.slice(5, -4))
+    if (path.endsWith('0825.mod') || (solid && c.terrain)) decks.push(obj)
     else if (c.bake && Math.abs(x * s) < 60 && Math.abs(z * s) < 60) {
       const box = new T.Box3().setFromObject(obj),
         size = box.getSize(new T.Vector3())
@@ -224,7 +234,7 @@ export async function loadStage(pack, c) {
       )
         decks.push(obj)
     }
-    if (c.solid.includes(path.slice(5, -4))) {
+    if (solid && !c.terrain) {
       const box = new T.Box3().setFromObject(obj),
         size = box.getSize(new T.Vector3()),
         mid = box.getCenter(new T.Vector3())
@@ -232,50 +242,13 @@ export async function loadStage(pack, c) {
         blocks.push({ g: obj, x: mid.x, z: mid.z, w: size.x, d: size.z, h: box.max.y })
     }
   }
+  let ceilingAt
+  let peak = Math.max(0, groundAt?.peak || 0, ...blocks.map(b=>b.h))
   if (decks.length) {
-    // Bake the raised walkways once. Sample their actual triangles rather than the space underneath.
-    const base = groundAt,
-      grid = 10,
-      range = Math.max(...bounds) + 14,
-      side = range * 2 * grid + 1,
-      table = new Float32Array(side * side)
-    table.fill(-Infinity)
-    for (const obj of decks) {
-      const vs = obj.geometry.attributes.position,
-        idx = obj.geometry.index
-      const verts = Array.from({ length: vs.count }, (_, i) =>
-        new T.Vector3().fromBufferAttribute(vs, i).applyMatrix4(obj.matrix),
-      )
-      for (let i = 0; i < idx.count; i += 3) {
-        const [a, b, c] = [0, 1, 2].map((j) => verts[idx.getX(i + j)])
-        const det = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z)
-        if (Math.abs(det) < 0.0001) continue
-        const min = (k) => Math.max(0, Math.floor((Math.min(a[k], b[k], c[k]) + range) * grid))
-        const max = (k) => Math.min(side - 1, Math.ceil((Math.max(a[k], b[k], c[k]) + range) * grid))
-        for (let r = min('z'); r <= max('z'); r++)
-          for (let col = min('x'); col <= max('x'); col++) {
-            const x = col / grid - range - c.x,
-              z = r / grid - range - c.z
-            const u = ((b.z - c.z) * x + (c.x - b.x) * z) / det,
-              v = ((c.z - a.z) * x + (a.x - c.x) * z) / det
-            if (u < -0.0001 || v < -0.0001 || u + v > 1.0001) continue
-            const k = r * side + col
-            table[k] = Math.max(table[k], u * a.y + v * b.y + (1 - u - v) * c.y)
-          }
-      }
-    }
-    groundAt = (x, z) => {
-      const u = (x + range) * grid, v = (z + range) * grid
-      const ground = base(x, z)
-      if (u < 0 || v < 0 || u >= side - 1 || v >= side - 1) return ground
-      const i = Math.floor(u), j = Math.floor(v), k = j * side + i
-      const a = table[k], b = table[k + 1], c = table[k + side], d = table[k + side + 1]
-      // Interpolate a continuous deck, never build a ramp across a ledge or a gap.
-      if (!(Math.max(a,b,c,d) - Math.min(a,b,c,d) < 0.16))
-        return Math.max(ground, table[Math.round(v) * side + Math.round(u)])
-      const dx = u - i, dz = v - j
-      return Math.max(ground, (a + (b - a) * dx) * (1 - dz) + (c + (d - c) * dx) * dz)
-    }
+    const layers = bakeSurfaces(decks, bounds, groundAt || (()=>0))
+    groundAt = layers.groundAt
+    ceilingAt = layers.ceilingAt
+    peak = Math.max(peak, layers.peak)
   }
   if (!objects.length) throw Error('没有可用的场景模型')
   const [w, h] = bounds
@@ -295,6 +268,8 @@ export async function loadStage(pack, c) {
     blocks,
     bounds,
     trnScale: s,
+    peak,
+    ceilingAt,
     corridor: c.id === '0122',
     groundAt: groundAt || undefined,
     props: objects.length,
