@@ -8,56 +8,24 @@ new Function(
   'module',
   es.buildSync({ entryPoints: ['aim.js'], format: 'cjs', bundle: true, write: false }).outputFiles[0].text,
 )(mod)
-const target = { hp: 100, protected: 0, stealth: 0, mods: { jam: false } }
-const visible = (u, wall = false, range = 38, radar = false) =>
-  mod.exports.detectable({ ...target, ...u }, radar, 20, range, () => wall)
-assert.equal(visible({}), true)
-assert.equal(visible({}, true), false)
-assert.equal(visible({ protected: 1 }), false)
-assert.equal(visible({ hp: 0 }), false)
-assert.equal(visible({ stealth: 1 }), false)
-assert.equal(visible({ mods: { jam: true } }), false)
-assert.equal(visible({}, false, 19), false)
-assert.equal(visible({ mods: { jam: true } }, false, 38, true), true)
-assert.equal(mod.exports.detectable(target, false, 91, 38, () => true, true), true)
-assert.equal(mod.exports.detectable({ ...target, stealth: 1 }, false, 91, 38, () => true, true), false)
-for (const build of [mod.exports.targeting, mod.exports.persistentTargeting]) {
-  const lock = build()
-  const other = { ...target }
-  const tick = (distance, wall, competitor = false) => {
-    const visible = mod.exports.detectable(target, false, distance, 38, () => wall, lock.current() === target)
-    const candidates = visible ? [{ unit: target, error: distance > 38 ? 2 : 0.07 }] : []
-    if (competitor) candidates.push({ unit: other, error: 0 })
-    return lock.update(candidates, 0.016, true).locked
-  }
-  assert.equal(tick(60, false), null)
-  assert.equal(tick(12, true), null)
-  assert.equal(tick(12, false), target)
-  assert.equal(tick(60, false, true), target)
-  assert.equal(tick(12, true, true), target)
-  assert.equal(tick(80, true), target)
-  lock.clear()
-  assert.equal(tick(80, true), null)
-  assert.equal(tick(12, true, true), other)
-}
-const tracker = mod.exports.targeting()
-const pick = (a, b, dt = 0.016, on = true) =>
+// New contacts may be outside the screen, including immediately after
+// enabling tracking. A user drag reselects without requiring a narrow cone.
+const tracker = mod.exports.persistentTargeting()
+const pick = (a, b, on = true) =>
   tracker.update(
     [a != null && { unit: 'A', error: a }, b != null && { unit: 'B', error: b }].filter(Boolean),
-    dt,
+    0.016,
     on,
   ).locked
-assert.equal(pick(0.25), null)
-assert.equal(pick(0.11), 'A')
-assert.equal(pick(0.18, 0.095), 'A')
+assert.equal(pick(2.9), 'A')
+assert.equal(pick(3.1, 0), 'A')
 tracker.drag()
-assert.equal(pick(0.07, 0.11), null)
-assert.equal(pick(0.08, null, 0.2), null)
-assert.equal(pick(0.18, 0.04), 'B')
-assert.equal(pick(0.04, null), 'A')
+assert.equal(pick(1.4, 0.3), 'B')
+assert.equal(pick(0, 0.5), 'B')
+assert.equal(pick(0.5, null), 'A')
 assert.equal(pick(null, null), null)
-assert.equal(pick(0.01, 0.02, 0.2, false), null)
-assert.equal(pick(0.01, 0.02), 'A')
+assert.equal(pick(0.01, 0.02, false), null)
+assert.equal(pick(2.5, 2.9), 'A')
 
 const sticky = mod.exports.persistentTargeting()
 const track = (...angles) =>
@@ -189,18 +157,10 @@ const desktop = process.argv.includes('--desktop')
       await watch('tracking', 'locked')
       await p.waitForTimeout(350)
       await drag(80, -35)
-      await watch('tracking', 'seek')
-      const free = await state()
-      await p.waitForTimeout(720)
-      const later = await state()
-      assert.equal(later.yaw, free.yaw)
-      assert.equal(later.pitch, free.pitch)
-      assert.ok(await p.isVisible('#sight i'))
-      assert.equal(await p.locator('#sight.guided').count(),0)
-      await cap('free')
-      console.log('free', later)
-      await drag(-80, 35)
       await watch('tracking', 'locked')
+      await p.waitForTimeout(720)
+      assert.ok(await p.isVisible('#sight i'))
+      assert.equal((await state()).tracking, 'locked')
       await tap('#assist')
       await watch('autoAim', 'off')
       assert.equal(await p.getAttribute('#assist', 'aria-pressed'), 'false')
@@ -330,12 +290,13 @@ const desktop = process.argv.includes('--desktop')
     assert.equal((await state()).autoAim, 'off')
     await tap('#assist')
     await watch('autoAim', 'on')
-    // Deployments now start beyond radar. Approach before checking the lock.
-    await p.keyboard.down('w')
-    await p.keyboard.down('Shift')
-    await watch('tracking', 'locked', 45000)
-    await p.keyboard.up('Shift')
-    await p.keyboard.up('w')
+    // First acquisition, with no approach and no previous contact.
+    await watch('tracking', 'locked')
+    const opening = await p.locator('#field').evaluate(el => ({...el.dataset}))
+    assert.ok(+opening.distance > 57, opening.distance)
+    assert.equal(opening.aligned, 'false')
+    assert.equal(await p.locator('#sight.guided').count(),0)
+    await cap('opening')
     assert.equal(await p.evaluate(() => visualViewport.scale), 1)
     assert.deepEqual(errors, [])
     console.log('aim checks OK')

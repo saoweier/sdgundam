@@ -7,7 +7,7 @@ import { drawSkill, skillInfo } from './skill-ui.js'
 import { effectFor, applyModifiers, drainRack, canTrack, statusLine, steer } from './weapon-effects.js'
 import { swingTime, aimShot, canAim, nextShotDue } from './timing.js'
 import { fitSkill } from './workshop.js'
-import { targeting, persistentTargeting, fireTrim, detectable } from './aim.js'
+import { persistentTargeting, fireTrim } from './aim.js'
 import { rules } from './room-rules.js'
 import { castUltimate, ultimateSpec, ultNames } from './ultimate.js'
 import { chaseCamera, pilotFade, turnAssist } from './follow.js'
@@ -243,8 +243,6 @@ export function battle({
   $('#target').classList.toggle('compact', !!bot.model.asset)
   let contact = (me.size + bot.size) * 0.5
 
-  let alert = null,
-    cycle = 0
   const rack = $('#weapons'),
     slots = [...rack.children]
   let kinds = me.model.weapons
@@ -261,12 +259,12 @@ export function battle({
     mouseAssist = false
   assistant.hidden = sight.hidden = !kinds
   const touchLock = matchMedia('(pointer: coarse)').matches
-  const tracker = touchLock ? persistentTargeting() : targeting()
+  const tracker = persistentTargeting()
   const preference = touchLock ? 'orbitRush.touchLock.v1' : 'orbitRush.autoAim.v1'
   let lockPress = null,
     trim = null
   const telemetry = $('#field').dataset
-  telemetry.aimMode = touchLock ? 'persistent' : 'reticle'
+  telemetry.aimMode = 'persistent'
   assistant.removeAttribute('aria-pressed')
   assistant.classList.toggle('cycle', touchLock)
   for (const [key, url] of Object.entries(reticles))
@@ -661,7 +659,6 @@ export function battle({
     stage.visible = true
     scene.background = baseSky
     me.shade.visible = bot.shade.visible = true
-    zone.visible = !!alert
     if (watching) bot.model.finisher.reset()
     watching = false
     finisher.reset()
@@ -697,7 +694,7 @@ export function battle({
     stage.visible = false
     scene.background = new T.Color(0x03091c)
     for (const effect of activeFX) effect.update(t, 0, true)
-    me.shade.visible = bot.shade.visible = zone.visible = false
+    me.shade.visible = bot.shade.visible = false
     cut.hidden = false
     $('#hud').classList.add('directing')
     $('#cut strong').textContent = (watching ? bot : me).u.name + '  /  必杀'
@@ -756,46 +753,6 @@ export function battle({
       stagger(bot, downThreshold)
       shake = 0.17
       burst(bot)
-    }
-  }
-  const zone = new T.Group(),
-    redTint = new T.MeshBasicMaterial({
-      color: 0xff3619,
-      transparent: true,
-      opacity: 0.29,
-      depthWrite: false,
-      side: T.DoubleSide,
-    })
-  const fill = new T.CircleGeometry(3.45, 48),
-    edge = new T.RingGeometry(3.28, 3.45, 48)
-  solid(zone, fill, redTint, 0, 0, 0, -Math.PI / 2)
-  const border = solid(zone, edge, 0xff2d0c, 0, 0.02, 0, -Math.PI / 2)
-  zone.visible = false
-  scene.add(zone)
-  function hazard(dt) {
-    if (!blue) return
-    cycle -= dt
-    if (!alert && cycle <= 0) {
-      alert = { left: 1.38, x: me.p.x, z: me.p.z, height: me.shade.position.y }
-      zone.position.set(alert.x, alert.height + 0.049, alert.z)
-      zone.visible = true
-      say('红圈预警  ·  移动或跳跃', 0.93)
-      beep(410, 0.39, 850, 0.069)
-    }
-    if (!alert) return
-    alert.left -= dt
-    redTint.opacity = 0.23 + 0.12 * Math.sin(20 * t)
-    border.scale.setScalar(Math.max(0.1, alert.left / 1.38))
-    if (alert.left <= 0) {
-      let q = zone.position
-      beam(q, q.clone().add(V(0, 15, 0)), 0xff682b, 2.98)
-      hitFx(q, 0xffac23, 24)
-      beep(161, 0.32, 30, 0.11)
-      if (Math.hypot(me.p.x - alert.x, me.p.z - alert.z) < 3.45 && me.p.y - alert.height < 2.1)
-        hurt(me, 555, false)
-      alert = null
-      zone.visible = false
-      cycle = 2.62
     }
   }
   const ui = {
@@ -1344,9 +1301,6 @@ export function battle({
       a.model.root.visible = a.shade.visible = true
     }
     syncFormButton()
-    cycle = 1.68
-    alert = null
-    zone.visible = false
     pitch = 0
     forward.subVectors(bot.p, me.p).setY(0).normalize()
     yaw = Math.atan2(forward.x, -forward.z)
@@ -1413,11 +1367,6 @@ export function battle({
       clean()
       clearFx()
       other?.model.dispose()
-      zone.removeFromParent()
-      redTint.dispose()
-      border.material.dispose()
-      fill.dispose()
-      edge.dispose()
       for (let a of combatants) {
         a.model.root.removeFromParent()
         a.model.root.scale.setScalar(1)
@@ -2279,6 +2228,66 @@ export function battle({
     const facing = V(Math.sin(a.model.root.rotation.y), 0, Math.cos(a.model.root.rotation.y))
     return tips.every(tip => blocked(barrelBase(a, tip, facing), tip) || blocked(tip, aim))
   }
+  // The green frame is a direct-hit check against the current pose. Never
+  // steer the sight to force a hit or use future motion to lead a shot.
+  function clearShot(tip, facing, spec, shape, range) {
+    if (blocked(barrelBase(me, tip, facing), tip)) return false
+    const dir = muzzleTarget.clone().sub(tip)
+    if (dir.dot(facing) <= 0) dir.copy(facing)
+    dir.normalize()
+    const span = Math.min(range, tip.distanceTo(muzzleTarget))
+    const travel = Math.min(range, span + bot.size * 2)
+    const steps = spec.path.arc ? Math.max(1, Math.ceil(travel)) : 1
+    let start = tip
+    for (let i = 1; i <= steps; i++) {
+      const t = travel * i / steps
+      const end = tip.clone().addScaledVector(dir, t)
+      if (spec.path.arc) end.y += arcLift(t, span, spec.path.speed)
+      const hit = sweep(start, end, bot, shape)
+      if (rivals.some(r => r !== bot && r.hp && !r.protected && sweep(start, end, r, shape) < hit))
+        return false
+      if (Number.isFinite(hit)) end.lerpVectors(start, end, hit)
+      if (blocked(start, end)) return false
+      if (Number.isFinite(hit)) return true
+      start = end
+    }
+    return false
+  }
+  function arcLift(t, span, speed) {
+    return (4.9 * t * (span - t)) / (speed * speed)
+  }
+  function inFiringLine() {
+    const spec = me.rack[weapon]
+    if (!spec || spec.utility || !me.hp || !bot.hp || bot.protected || casting || movie || morph) return false
+    const from = center(me), to = center(bot)
+    const gun = me.u.card?.gear[weapon]
+    if (spec.melee) {
+      if (blocked(from, to)) return false
+      const swing = me.striking && me.strikeSlot === weapon ? me.swing : null
+      const plan = spec.sequence[nextCut(me, weapon)]
+      const shape = swing?.volumes[swing.nextPart] ||
+        contactPose(meleeShape(gun, me.size), me.model.trace?.(gun, plan)?.strokes[0])
+      const delta = bot.p.clone().sub(me.p).setY(0)
+      const heading = swing?.heading ?? Math.atan2(delta.x, delta.z)
+      if (meleeContact(me, bot, shape, heading)) return true
+      // A facing lunge can close the horizontal gap, never a height gap.
+      const gap = delta.length()
+      if (me.rooted || gap <= shape.reach || gap > shape.reach + shape.charge ||
+          delta.normalize().dot(forward) < 0.92) return false
+      const p = me.p.clone().addScaledVector(delta, gap - shape.reach)
+      return meleeContact({p, size: me.size}, bot, shape, heading)
+    }
+    const range = shotRange(me, weapon)
+    if (from.distanceTo(to) > range) return false
+    // Pods may still deploy through cover. Dispatch is not a direct hit.
+    if (spec.pod) return canDeploy(me, spec, bot) && !blocked(from, to)
+    const tips = me.model.sightOrigins?.(weapon)
+    if (!tips?.length) return !blocked(from, to)
+    const facing = V(Math.sin(me.model.root.rotation.y), 0, Math.cos(me.model.root.rotation.y))
+    const kind = family(gun)
+    const shape = footprint(gun, kind === 'cannon' ? 'heavy' : kind)
+    return tips.some(tip => clearShot(tip, facing, spec, shape, range))
+  }
   // Each barrel has its own flight path but shares the volley damage budget.
   function launch(
     a,
@@ -2540,8 +2549,7 @@ export function battle({
         const next = s.current.clone().addScaledVector(s.dir, to - s.travel)
         if (s.arc) {
           const span = Math.min(s.limit, s.aim.distanceTo(s.source))
-          const lift = (v) => (4.9 * v * (span - v)) / (s.speed * s.speed)
-          next.y += lift(to) - lift(s.travel)
+          next.y += arcLift(to, span, s.speed) - arcLift(s.travel, span, s.speed)
         }
         let fraction = Infinity,
           firstHit = null
@@ -2778,7 +2786,6 @@ export function battle({
       // Cross the long opening stretch on the normal boost budget.
       const approach = pair && len > Math.max(38, bot.u.reach) && !bot.striking && !bot.stun
       step(bot, ai, dt, !!approach)
-      hazard(dt)
     } else {
       step(me, v, dt, !casting && boost, casting ? 0 : vertical)
       moveRival(dt)
@@ -2998,11 +3005,10 @@ export function battle({
   }
   function seek(dt) {
     const from = center(me)
-    const maxDistance = (me.u.lockRange || 38) * me.mods.range
     const candidates = []
     const previous = tracker.current()
     for (const unit of rivals) {
-      const retained = previous === unit
+      if (!unit.hp || unit.protected || !canTrack(me, unit)) continue
       const to = center(unit),
         delta = to.clone().sub(from)
       // Use the actual shoulder camera, including wall retraction. This keeps
@@ -3023,18 +3029,7 @@ export function battle({
       const cross = from.clone().addScaledVector(fwd, 20)
       cross.y += Math.tan(pitch) * 20
       const error = cross.sub(eye).angleTo(to.clone().sub(eye))
-      if (
-        (retained || touchLock || error < Math.PI / 2) &&
-        detectable(
-          unit,
-          me.mods.radar,
-          delta.length(),
-          maxDistance,
-          () => !me.rack[weapon]?.pod && (blocked(from, to) || blocked(eye, to)),
-          retained,
-        )
-      )
-        candidates.push({ unit, error })
+      candidates.push({ unit, error })
     }
     telemetry.candidates = String(candidates.length)
     const enabled = assistOn() && respawn <= 0
@@ -3043,7 +3038,7 @@ export function battle({
     const suspended = enabled && previous?.hp > 0 && previous.protected && canTrack(me, previous)
     const result = suspended
       ? { locked: null, nearest: previous }
-      : tracker.update(candidates, dt, enabled && (!!previous || (!casting && (touchLock || !me.stun))))
+      : tracker.update(candidates, dt, enabled)
     if (!casting && !me.striking && !movie) {
       const choice =
         result.locked ||
@@ -3083,11 +3078,12 @@ export function battle({
     telemetry.tracking = assisting ? 'locked' : result.dragging ? 'drag' : assistOn() ? 'seek' : 'free'
     telemetry.yaw = yaw.toFixed(3)
     telemetry.pitch = pitch.toFixed(3)
+    return result.dragging
   }
   function follow(dt) {
     const freeAim = !!kinds
-    if (freeAim) seek(dt)
-    else assisting = false
+    const dragging = freeAim && seek(dt)
+    if (!freeAim) assisting = false
     let d = bot.p.clone().sub(me.p)
     d.y = 0
     let angle = Math.atan2(d.x, -d.z) - yaw
@@ -3106,7 +3102,7 @@ export function battle({
       near = clamp((10 - d.length()) / 7, 0, 1),
       back = cameraBack(narrow, near),
       side = (me.model.asset && !narrow ? -0.85 + zoom * 0.55 : 0) + (narrow ? 0.75 : 2.08) + near * 0.43
-    if (assisting && !casting) {
+    if (assisting && !casting && !dragging) {
       const adjust = (error) => turnAssist(error, dt)
       const retract = boom.fraction
       const ratio = (d.length() + back * retract) / (20 + back * retract)
@@ -3176,7 +3172,7 @@ export function battle({
       sight.style.left = 50 + cross.x * 50 + '%'
       const aimError = muzzleTarget.distanceTo(center(bot))
       const radius = bot.model.body?.radius ?? bot.size * 1.13
-      const aligned = assisting && aimError <= radius * (sight.classList.contains('guided') ? 1.12 : 1)
+      const aligned = assisting && aimError <= radius && inFiringLine()
       sight.classList.toggle('guided', aligned)
       telemetry.aligned = String(aligned)
       sight.querySelector('span').textContent = shifted ? '修正' : ''
@@ -3471,8 +3467,6 @@ export function battle({
       if (!bot.hp) blue += modeRules.kill
       if (!me.hp) red += modeRules.loss
       transmit('ko', { blue, red })
-      zone.visible = false
-      alert = null
       a.model.root.visible = a.shade.visible = false
       hitFx(center(a), 0xff6916, 40)
       if (a.model.asset) {

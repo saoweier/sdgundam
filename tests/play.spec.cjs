@@ -65,75 +65,48 @@ test('双指可同时移动与连射', async ({ page }) => {
   await expect(page.getByText(/赤獠\s+1420/)).toHaveCount(0)
   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 })
-for (const dodge of [false, true])
-  test((dodge ? '预警时跳跃' : '原地连射') + '完成后保留战报并导出 CSV', async ({ page }) => {
-    await page.tap('#go')
-    await page.tap('#stageGo')
-    await page.keyboard.down('j')
-    const result = page.getByRole('dialog')
-    if (dodge) {
-      const alert = page.getByText(/红圈预警/)
-      for (let round = 0; round < 2; round++) {
-        await expect(alert).toBeVisible({ timeout: 22000 })
-        await expect(alert).toBeHidden({ timeout: 3000 })
-        if (!(await result.isVisible())) await page.keyboard.press('Space')
-      }
-    }
-    await expect(result).toBeVisible({ timeout: 95000 })
-    await page.keyboard.up('j')
-    await expect(result).toContainText(/胜利|战败|平局/)
-    console.log(await result.innerText())
-    await btn(page, '查看战报').tap()
-    await expect(page.getByRole('row')).toHaveCount(2)
-    await page.reload()
-    await btn(page, '战报').tap()
-    await expect(page.getByRole('row')).toHaveCount(2)
-    await page.setViewportSize({ width: 1280, height: 720 })
-    await page.screenshot({ path: dodge ? 'test-results/jump-report.png' : 'test-results/hold-report.png' })
-    const downloaded = page.waitForEvent('download')
-    await btn(page, '导出 CSV').tap()
-    let file = await downloaded
-    let text = await fs.readFile(await file.path(), 'utf8')
-    expect(text).toContain('疾隼,云港七号')
-    expect(text).toMatch(/\d+%,[1-9]\d*,\d+,0/)
-  })
-
-test('每次预警起跳，满能量爆发并完成对局', async ({ page }) => {
+test('原地连射完成后保留战报并导出 CSV', async ({ page }) => {
   await page.tap('#go')
   await page.tap('#stageGo')
   await page.keyboard.down('j')
   const result = page.getByRole('dialog')
-  const warning = page.getByText(/红圈预警/)
-  const charged = btn(page, /爆发\s*100%/)
-  let jumps = 0,
-    skills = 0
-  while (!(await result.isVisible())) {
-    await expect
-      .poll(
-        async () => {
-          if ((await result.isVisible()) || (await warning.isVisible()) || (await charged.isVisible()))
-            return true
+  await expect(result).toBeVisible({ timeout: 95000 })
+  await page.keyboard.up('j')
+  await expect(result).toContainText(/胜利|战败|平局/)
+  console.log(await result.innerText())
+  await btn(page, '查看战报').tap()
+  await expect(page.getByRole('row')).toHaveCount(2)
+  await page.reload()
+  await btn(page, '战报').tap()
+  await expect(page.getByRole('row')).toHaveCount(2)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.screenshot({ path: 'test-results/hold-report.png' })
+  const downloaded = page.waitForEvent('download')
+  await btn(page, '导出 CSV').tap()
+  let file = await downloaded
+  let text = await fs.readFile(await file.path(), 'utf8')
+  expect(text).toContain('疾隼,云港七号')
+  expect(text).toMatch(/\d+%,[1-9]\d*,\d+,0/)
+})
 
-          return false
-        },
-        { intervals: [140], timeout: 30000 },
-      )
-      .toBeTruthy()
-    if (await warning.isVisible()) {
-      await expect(warning).toBeHidden({ timeout: 3000 })
-      if (!(await result.isVisible())) {
-        await page.keyboard.press('Space')
-        jumps++
-      }
-    } else if (await charged.isVisible()) {
+test('满能量爆发并完成对局', async ({ page }) => {
+  await page.tap('#go')
+  await page.tap('#stageGo')
+  await page.keyboard.down('j')
+  const result = page.getByRole('dialog')
+  const charged = btn(page, /爆发\s*100%/)
+  let skills = 0
+  while (!(await result.isVisible())) {
+    await expect.poll(async () => (await result.isVisible()) || (await charged.isVisible()),
+      { intervals: [140], timeout: 30000 }).toBeTruthy()
+    if (await charged.isVisible()) {
       await page.keyboard.press('l')
       skills++
       await expect(charged).toHaveCount(0)
     }
   }
   await page.keyboard.up('j')
-  console.log(await result.innerText(), { jumps, skills })
-  expect(jumps).toBeGreaterThan(0)
+  console.log(await result.innerText(), { skills })
   expect(skills).toBeGreaterThan(0)
   await page.keyboard.press('Space')
   await expect(result).toBeVisible()

@@ -18,7 +18,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           build.onLoad({ filter: /battle\.js$/ }, (x) => ({
             contents: read(x.path).replace(
               '  return state\n}',
-              '  window.testBattle={me,bot,record,blocks,projectiles,blocked,center,keys,actions,clean,reset,equip,follow,refresh,stagger,step:update};state.update=()=>{};return state\n}',
+              '  window.testBattle={setScore(n){blue=n},me,bot,record,blocks,projectiles,blocked,center,keys,actions,clean,reset,equip,follow,refresh,stagger,step:update};state.update=()=>{};return state\n}',
             ),
           }))
         },
@@ -83,11 +83,22 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
         const times = {}
         const { blocks, projectiles, blocked, center } = testBattle
         if (code === 'fszy1') {
+          // Isolate the old score-triggered event. Two former impact cycles
+          // must pass without damage when the enemy cannot attack.
+          place(1,12)
+          testBattle.setScore(1)
+          const fullHP = me.hp
+          tick(480)
+          ok(me.hp === fullHP && record.taken === 0, 'unattributed damage after scoring')
+          testBattle.setScore(0)
           const shoot = (slot, cover) => {
             place(slot, 12)
             tick(15)
             const start = bot.hp
             if (cover) blocks.push(cover)
+            follow(1/60)
+            const green = document.querySelector('#sight').classList.contains('guided')
+            ok(document.querySelector('#field').dataset.tracking==='locked','lost tracking at cover')
             const first = me.rack[slot].sequence[0].first
             actions.add('fire')
             tick(1 + Math.round(first * 60))
@@ -99,7 +110,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
             const pts = muzzles.map(v => v.toArray())
             tick(26)
             if (cover) blocks.pop()
-            return { pts, from, hidden, obstructed, damage: start - bot.hp, count: shots.length }
+            return { pts, from, hidden, obstructed, green, damage: start - bot.hp, count: shots.length }
           }
           const clear = shoot(1)
           const [cx, cy, cz] = clear.from
@@ -112,7 +123,9 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           const pair = shoot(2)
           const partial = shoot(2, { ...wall, x: cx + 2 })
           const opposite = shoot(2, { ...wall, x: cx - 2 })
-          times.cover = [clear, peek, covered, pair, partial, opposite].map(s => s.damage)
+          const cases = [clear, peek, covered, pair, partial, opposite]
+          for (const c of cases) ok(c.green === (c.damage > 0), 'green frame vs impact ' + JSON.stringify(c))
+          times.cover = cases.map(s => [s.green,s.damage])
           ok(clear.damage > 0 && Math.abs(mx - cx) > 0.15, 'missing rifle socket ' + JSON.stringify(clear))
           ok(peek.hidden && peek.damage === clear.damage, 'side peek ' + JSON.stringify(peek))
           ok(!covered.damage, 'through wall ' + JSON.stringify(covered))
