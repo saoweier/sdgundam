@@ -1,3 +1,4 @@
+import { meleeMotions, motionTrail } from './melee-motion.js'
 import { bodyFor } from './body.js'
 import { timing, dischargeFrames } from './timing.js'
 import { weaponSockets } from './sockets.js'
@@ -92,6 +93,8 @@ export function imported(asset) {
     root.add(obj)
   }
   const showFX = gallery(root)
+  const trace = meleeMotions(asset, sample)
+  const trail = motionTrail(root, glow)
   const jets = [...named]
     .filter(([key]) => key.startsWith('booster'))
     .slice(0, 24)
@@ -257,7 +260,7 @@ export function imported(asset) {
     }
     previousPreviewKey = current
     previousPreviewFrame = currentFrame
-    if (!/^atk0[2345]/.test(current)) {
+    if (cuts.has(current) || !/^atk0[2345]/.test(current)) {
       showFX.clear()
       return
     }
@@ -275,6 +278,7 @@ export function imported(asset) {
     root.userData.fx = age >= 0 && age < 0.29 ? def.profile.path : ''
   }
   function pose(key, f, dt = 0, thrust = 0, flare = 0, bladePose, kick = 0) {
+    trail.draw(null)
     rig.rotation.x = kick
     currentFrame = f
     currentJet = thrust
@@ -380,7 +384,21 @@ export function imported(asset) {
     air = land = dash = shot = hit = swap = 10
     pose('wait_01', 0)
   }
-  const melee = (n) => clipFor('atk01_stay0' + n, 'atk01_stay' + n, 'atk01_stay01', 'atk01_dash02')
+  // Preview the same slots, contact clips and speeds as the battle rack.
+  const cuts = new Map()
+  const previews = new Map()
+  for (const [slot, g] of (asset.card?.gear || []).slice(0,3).entries()) {
+    if (g?.type !== 1 || !g.power) continue
+    const plans = timing(g, slot, asset).filter(p => p.hits && clips.has(p.key))
+    if (!plans.length) continue
+    previews.set([5,2,6][slot], plans)
+    for (const plan of plans) cuts.set(plan.key, { g, plan, slot })
+  }
+  function drawCut(key, phase, track, slot) {
+    const cut = cuts.get(key)
+    if (!cut && !track) return
+    trail.draw(track || trace(cut.g, cut.plan), phase, scale * 10, asset.fx.meleeFor(slot ?? cut.slot)?.color)
+  }
   const burst = clipFor(
     'atk03_stay',
     'atk03_stay01',
@@ -401,6 +419,7 @@ export function imported(asset) {
     pose(key, Math.min(t * 60, last(key)))
   }
   const periods = [last('wait_01') / 60, last('run_forward') / 60, 1.1, 1.45, 1.47, 1.36, 1.6]
+  for (const [k, plans] of previews) periods[k] = plans.reduce((t,p)=>t+p.duration,0) + 0.28
   if (finisher.duration) periods.push(finisher.duration)
   function preview(k, t, raw) {
     previewAge = null
@@ -413,11 +432,27 @@ export function imported(asset) {
         f,
         0,
         /boost|dash/.test(raw) ? 0.84 : 0,
-        raw.startsWith('atk02') ? Math.max(0, 1 - Math.abs(f - 9) / 4) : 0,
+        !cuts.has(raw) && raw.startsWith('atk02') ? Math.max(0, 1 - Math.abs(f - 9) / 4) : 0,
+        cuts.has(raw) || undefined,
       )
+      if (cuts.has(raw)) drawCut(raw, f / last(raw))
       return
     }
     const time = t % periods[k]
+    if (previews.has(k)) {
+      let elapsed = time
+      for (const plan of previews.get(k)) {
+        if (elapsed < plan.duration) {
+          const phase = elapsed / plan.duration
+          pose(plan.key, last(plan.key)*phase, 0, 0, 0, true)
+          drawCut(plan.key, phase)
+          return
+        }
+        elapsed -= plan.duration
+      }
+      pose('wait_01', 0)
+      return
+    }
     if (k === 7) {
       perform(time)
       return
@@ -428,7 +463,7 @@ export function imported(asset) {
       light = 0
     if (k === 1) key = 'run_forward'
     if (k === 2) {
-      key = 'atk02_stay'
+      key = clipFor(asset.card?.gear[1]?.action, 'atk02_stay')
       const timing = eventFor(key).ratio
       const elapsed = time - 0.13
       previewAge = elapsed - 0.67 * timing
@@ -449,13 +484,9 @@ export function imported(asset) {
             : (time - 1) / (periods[k] - 1)
       jet = Math.min(1, phase * 6 + (stage > 1 ? 1 : 0), stage === 3 ? (1 - phase) * 1.3 : 1)
     }
-    if (k === 5) {
-      const n = time < 0.35 ? 1 : time < 0.99 ? 2 : 3
-      key = melee(n)
-      phase = n === 1 ? time / 0.35 : n === 2 ? (time - 0.35) / 0.64 : (time - 0.99) / 0.37
-    }
+    if (k === 5) key = firstKey
     if (k === 6) {
-      key = burst
+      key = clipFor(asset.card?.gear[2]?.action, burst)
       const elapsed = time - 0.1
       const timing = eventFor(key).ratio
       previewAge = elapsed - 1.23 * timing
@@ -561,7 +592,9 @@ export function imported(asset) {
     // The projectile samples the un-kicked firing pose. The rig then recoils
     // and settles without moving the collision body or the aim reticle.
     const kick = shot < 0.19 ? recoil * Math.sin(Math.PI * (shot / 0.19) ** 0.6) : 0
-    pose(key, last(key) * phase, a.shot ? 0 : dt, jet, Math.max(0, 1 - shot / 0.086), a.pose?.blade, kick)
+    const blade = a.pose?.blade
+    pose(key, last(key) * phase, a.shot || blade ? 0 : dt, jet, Math.max(0, 1 - shot / 0.086), blade, blade ? 0 : kick)
+    if (blade) drawCut(key, phase, a.pose.track, a.pose.slot)
   }
   // Only use these cached local offsets for the pre-shot cover indicator.
   // Damage and flashes always sample the playing animation on the fire frame.
@@ -576,6 +609,7 @@ export function imported(asset) {
   reset()
   return {
     root,
+    trace,
     sightOrigins: (slot) => sights?.[slot]?.map(p => root.localToWorld(p.clone())),
     emitters,
     combatScale,
@@ -606,6 +640,7 @@ export function imported(asset) {
       root.removeFromParent()
       showFX.clear()
       finisher.reset()
+      trail.dispose()
       jetMat.dispose()
       jetShapeMat.dispose()
       skeleton.dispose()

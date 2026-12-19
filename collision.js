@@ -55,12 +55,15 @@ export function meleeShape(g, size) {
   const fist = /格斗|拳|爪|踢|撞击/.test(g?.name)
   const forward = bounded(field(g?.axisX, 48) * 0.016, 0.28, 2.25) * scale
   const radius = bounded(field(g?.extentA, 80) * 0.017, 0.55, 2.4) * scale
-  const reach = forward + radius
-  const angle = /回转|旋转|回旋斩/.test(g?.name)
+  const orbit = /回转|旋转|回旋斩|回旋攻击|旋回击/.test(g?.name)
+  const reach = orbit ? Math.max(radius, field(g?.extentA, 80)*0.01) : forward + radius
+  const angle = orbit
     ? Math.PI
     : bounded(Math.atan2(radius, forward) + 0.19, fist ? 0.59 : 0.74, fist ? 0.98 : 1.38)
   return {
     reach,
+    scale,
+    orbit,
     angle,
     // The swing pivots on the attacker. Oversized offsets must stay within its body.
     height: Math.min(3.4 * size, Math.max(0.15, field(g?.axisY, 50) * 0.017 * scale)),
@@ -76,7 +79,18 @@ export function meleeContact(a, b, shape, heading) {
   const radius = b.model?.body?.radius ?? b.size * 1.13
   if (d > shape.reach + radius || y + shape.lift < b.p.y || y - shape.lift > b.p.y + 3.4 * b.size)
     return false
+  if (shape.path) {
+    const sin = Math.sin(heading), cos = Math.cos(heading)
+    const local = { size: b.size, model: b.model,
+      p: { x: dx*cos-dz*sin, y: b.p.y-a.p.y, z: dx*sin+dz*cos } }
+    const hammer = { width: 0.52, height: 0.52 }
+    const grip = { x:0, y:1.56*a.size, z:0 }
+    return shape.path.some((p,i,list) => p.z > 0 &&
+      (Number.isFinite(sweep(grip,p,local,hammer)) ||
+        (i>0 && Number.isFinite(sweep(list[i-1],p,local,hammer)))))
+  }
   if (d < 0.001) return true
+  heading += shape.bias || 0
   const dot = (Math.sin(heading) * dx + Math.cos(heading) * dz) / d
   const edge = Math.asin(Math.min(0.9, (0.708 * radius) / d))
   return dot >= Math.cos(Math.min(Math.PI, shape.angle + edge))

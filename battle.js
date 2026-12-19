@@ -1,3 +1,4 @@
+import { contactPose } from './melee-motion.js'
 import { maxLevel, passiveLevel, ultimateLevel } from './progression.js'
 import reticles from './reticles.json'
 import { podStep } from './pod-rules.js'
@@ -1793,7 +1794,19 @@ export function battle({
       if (s.exit) dash(a, s.exit)
       a.action.swap = true
       if (a === me) transmit('cutSwing', {})
-    } else a.striking = s.duration - elapsed < 1e-7 ? 0 : s.duration - elapsed
+    } else if (elapsed + 1e-7 >= s.duration) {
+      // A slow frame can span the last hit marker and the clip boundary.
+      if (a === me || (!net && !rangeMode)) strike(a)
+      a.striking = 0
+      const w = a.rack[a.strikeSlot]
+      if (w.continuousSpin && !s.closed && !s.cut && a.hp && !a.stun &&
+          (a === me || !net) && s.combo + 1 < w.sequence.length) {
+        const next = startSwing(a, a === me ? bot : me, a.strikeSlot, s.combo + 1)
+        next.heading = s.heading
+        next.start = s.start + s.duration
+        a.striking = next.duration - (t - next.start)
+      }
+    } else a.striking = s.duration - elapsed
   }
   function playSwing(a) {
     const s = a.swing
@@ -1816,6 +1829,12 @@ export function battle({
   function startSwing(a, target, slot, remoteIndex) {
     const g = a.u.card?.gear[slot]
     const shape = meleeShape(g, a.size)
+    const w = a.rack[slot]
+    shape.combo = (remoteIndex ?? nextCut(a, slot)) % w.sequence.length
+    Object.assign(shape, swingTime(w, shape.combo, a.mods.rate))
+    shape.track = a.model.trace?.(g, shape)
+    shape.volumes = shape.hits.map((_,i) => contactPose(shape, shape.track?.strokes[i]))
+    shape.reach = shape.volumes[0].reach
     const delta = target.p.clone().sub(a.p)
     shape.heading =
       a === me && kinds && !assisting ? Math.atan2(forward.x, forward.z) : Math.atan2(delta.x, delta.z)
@@ -1837,11 +1856,9 @@ export function battle({
       a.dir.set(Math.sin(shape.heading), 0, Math.cos(shape.heading))
       if (a === me && !a.powered) sample(a.model.asset?.fx.sound('boost_forward_01'), 0.12)
     }
-    const w = a.rack[slot]
-    shape.combo = (remoteIndex ?? nextCut(a, slot)) % w.sequence.length
     if (!shape.combo || !w.cap) onUse(a, w)
     shape.effect = w.effect
-    Object.assign(shape, swingTime(w, shape.combo, a.mods.rate))
+    shape.applied = new Set()
     shape.start = t
     shape.parts = shape.hits.length
     shape.nextPart = 0
@@ -1857,54 +1874,41 @@ export function battle({
     } else playSwing(a)
     return shape
   }
-  function strike(a, target, wall) {
-    if (a.striking <= 0) return
+  function strike(a) {
     const shape = a.swing
-    if (
-      shape.closing ||
-      shape.cut ||
-      shape.nextPart >= shape.parts ||
-      t - shape.start + 1e-7 < shape.hits[shape.nextPart]
-    )
-      return
-    if (
-      target.protected ||
-      a.stun ||
-      a.hp <= 0 ||
-      target.hp <= 0 ||
-      wall ||
-      !meleeContact(a, target, shape, shape.heading)
-    )
-      return
-    // Catch up closely spaced cues on slow frames, without banking missed
-    // hits while the target was out of reach or behind cover.
-    while (shape.nextPart + 1 < shape.parts && shape.hits[shape.nextPart] < t - shape.start - 0.08)
-      shape.nextPart++
+    if (!a.striking || !shape || shape.closing || shape.cut || a.stun || !a.hp) return
+    // One MOD marker is one sweep. Consume it even on a miss, then test all
+    // live targets independently (including enemies other than the lock).
     while (shape.nextPart < shape.parts && shape.hits[shape.nextPart] <= t - shape.start + 1e-7) {
-      if (target.protected || target.hp <= 0) break
-      landCut(a, target, shape)
+      const volume = shape.volumes[shape.nextPart++]
+      for (const target of a === me ? rivals : [me]) {
+        if (target.protected || !target.hp || !meleeContact(a, target, volume, shape.heading)) continue
+        if (!blocked(center(a), center(target))) landCut(a, target, shape)
+      }
     }
   }
   function landCut(a, target, shape) {
-    shape.nextPart++
     const power = a.strikePower || a.u.melee
     const dealt = damage(a, target, power, 'melee')
     hurt(target, dealt)
     a.dash = 0
     const blade = a.model.asset?.fx.meleeFor(a.strikeSlot)
     if (blade) {
-      const finish = shape.nextPart === shape.parts
-      localFx.push(
-        impact(scene, blade, center(target).lerp(center(a), 0.28), (finish ? 0.94 : 0.56) * contact, true),
-      )
+      const hammer = shape.track?.hammer
+      const finish = shape.nextPart === shape.parts && (!hammer || shape.combo+1 === a.rack[a.strikeSlot].sequence.length)
+      const profile = hammer ? { ...blade, blunt:true, color:0xffab32 } : blade
+      const point = center(target).lerp(center(a), hammer ? 0.13 : 0.28)
+      localFx.push(impact(scene, profile, point, (finish ? 0.94 : 0.56) * contact, true))
       sample(blade.impact, 0.16)
     }
     if (dealt) {
-      if (!shape.applied && shape.effect && !shape.effect.self) {
+      if (shape.effect && !shape.effect.self && !shape.applied.has(target)) {
         proc(a, target, shape.effect)
-        shape.applied = true
+        shape.applied.add(target)
       }
-      stagger(target, a.rack[a.strikeSlot].stagger, true)
+      const w = a.rack[a.strikeSlot]
+      const final = shape.combo + 1 === w.sequence.length && shape.nextPart === shape.parts
+      stagger(target, final && w.lastStagger ? w.lastStagger : w.stagger, true)
     }
     if (a === me) {
       const hud = $('#field').dataset
@@ -2013,7 +2017,7 @@ export function battle({
     else return
     interrupt(a)
     const attacker = a !== me ? me : bot
-    if (a.down) {
+    if (a.down && !(rangeMode && attacker === me && rivals.some(r=>r.hp && !r.protected))) {
       attacker.queuedMelee = attacker.queuedShot = null
       attacker.windup = null
       // A knockdown ends damage, but the attacker still has to recover.
@@ -2231,7 +2235,7 @@ export function battle({
       input.kick = family(g) === 'cannon' ? 0.082 : g?.power < 400 ? 0.018 : 0.046
     }
     if (a.striking && a.swing && !a.swing.closing) {
-      input.pose = { key: a.swing.key, phase: 1 - a.striking / a.swing.duration, blade: true }
+      input.pose = { key: a.swing.key, phase: 1 - a.striking / a.swing.duration, blade: true, track: a.swing.track, slot: a.strikeSlot }
     } else if (a.recoil && !input.pose) {
       const r = a.recoil,
         elapsed = (t - r.start) * r.rate + r.first
@@ -2240,7 +2244,7 @@ export function battle({
       }
       else a.recoil = null
     }
-    if (input.punch && a.model.asset) localFx.push(slashArc(scene, a, !!(a.reverse = !a.reverse)))
+    if (input.punch && a.model.asset && !a.swing?.track) localFx.push(slashArc(scene, a, !!(a.reverse = !a.reverse)))
     const heading =
       a.striking > 0
         ? a.swing.heading
@@ -2695,7 +2699,8 @@ export function battle({
     if (locked || bot.protected) me.queuedMelee = me.queuedShot = null
     else if (
       (quickBlade || actions.has('strike') || (actions.has('fire') && bladeSlot)) &&
-      me.rack[requested].melee
+      me.rack[requested].melee &&
+      !(me.striking && me.strikeSlot === requested && me.rack[requested].continuousSpin)
     ) {
       const remaining = me.striking && requested === me.strikeSlot ? me.striking : 0
       const queued = me.queuedMelee?.slot === requested ? me.queuedMelee.count : 0
@@ -2825,8 +2830,8 @@ export function battle({
       if (!swing.combo || !bot.rack[cpuBlade].cap) spend(bot.rack[cpuBlade], bot.mods.rate, swing.lock)
       if (cpuBlade !== 0) bot.specialWait = 3.6
     }
-    strike(me, bot, wall)
-    if (!net && !rangeMode) strike(bot, me, wall)
+    strike(me)
+    if (!net && !rangeMode) strike(bot)
     if (me.stun) actions.clear()
     if (actions.has('ult') && !bot.protected && bot.hp > 0) {
       if (!ultimateUnlocked) say('机体 Lv.2 解锁必杀技')
@@ -3378,7 +3383,9 @@ export function battle({
         b.classList.toggle('waiting', !!left)
         if (i === weapon) triggerButton.style.setProperty('--wait', clamp(fraction, 0, 1) * 360 + 'deg')
         const counter = b.querySelector('small')
-        const next = followUp
+        const next = swing && w.continuousSpin
+          ? '旋回 ' + (swing.combo + 1) + '/' + w.sequence.length
+          : followUp
           ? '连击 ' + (followUp + 1) + '/' + w.sequence.length
           : (w.cap ? w.ammo + '/' + w.cap : '') +
             (left ? (w.cap ? ' ' : '') + Math.max(0.1, left).toFixed(1) + 's' : !w.cap ? '∞' : '')
@@ -3453,8 +3460,10 @@ export function battle({
         say('击破 ' + blue + ' / 3', 1.1)
         if (unit === bot) {
           stopCast('cancel')
-          me.striking = 0
-          me.queuedMelee = null
+          if (!rivals.some(r=>r.hp && !r.protected)) {
+            me.striking = 0
+            me.queuedMelee = null
+          }
         }
       }
     } else if (!remoteHome && respawn <= 0 && (!me.hp || !bot.hp)) {

@@ -432,7 +432,7 @@ export function impact(parent, profile, pos, intensity = 1, melee = false) {
   const cross = glow(group, image(27), color)
   // The charge can connect on the last swing frame. Anchor the cut to contact
   // so its short afterimage survives a follow-up, cancel or weapon swap.
-  const cut = melee && glow(group, image(27), color)
+  const cut = melee && !profile.blunt && glow(group, image(27), color)
   if (cut) {
     studioMat(cut.material)
     cut.renderOrder = 6
@@ -459,7 +459,8 @@ export function impact(parent, profile, pos, intensity = 1, melee = false) {
         a = 1 - t,
         r = (0.38 + Math.sqrt(t)) * size
       if (cut) update(cut, 7.3 * r, r * 0.92, Math.min(1, a * 2), 0.78)
-      update(cross, 6 * r, (melee ? 0.31 : 0.61) * r, a * 1.34, melee ? 0.78 : -0.13)
+      if (profile.blunt) update(cross, 1.4*r, 1.4*r, a*0.55, -t)
+      else update(cross, 6 * r, (melee ? 0.31 : 0.61) * r, a * 1.34, melee ? 0.78 : -0.13)
       const shine = melee ? a * 0.4 : a
       update(wave, 3.5 * r, 3.5 * r, shine * 0.77, t)
       update(fire, 1.44 * r, 1.44 * r, shine * 0.94, t * 0.5)

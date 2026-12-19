@@ -301,6 +301,10 @@ export function weaponSpec(g, i, asset) {
     utility,
     effect,
     melee: melee && !utility,
+    // The chain spin repeats the same two contact frames before its release.
+    // Other one-cartridge melee weapons still require separate inputs.
+    continuousSpin: melee && g?.id === 42126 && sequence.length === 5,
+    lastStagger: clip(g?.lastStagger || 0, 0, 1000),
     cap,
     delay,
     sequence,

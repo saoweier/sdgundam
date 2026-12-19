@@ -1,3 +1,4 @@
+import { contactPose } from './melee-motion.js'
 import { progressText, passiveLevel, ultimateLevel } from './progression.js'
 import { capturePilot, showResult } from './result.js'
 import { bodyFor, bodyLabel } from './body.js'
@@ -322,7 +323,12 @@ function review(open) {
   showcase = false
   const asset = mechs[selected].asset
   const buttons = $('#clips')
-  buttons.children[6].textContent = asset ? '副射' : poses[6]
+  for (const [slot,k] of [5,2,6].entries()) {
+    const gun = asset?.card?.gear[slot]
+    const label = gun?.id === 42126 ? '旋回击' : gun?.id === 42124 ? '破碎球' :
+      gun?.type === 1 ? '近战' : ['主武器','主射','副射'][slot]
+    buttons.children[k].textContent = gun ? (slot+1)+'号 · '+label : poses[k]
+  }
   if (buttons.children.length > 7) buttons.lastChild.remove()
   if (mechs[selected].finisher?.duration) {
     const button = document.createElement('button')
@@ -623,10 +629,16 @@ $('#details').onclick = () => {
       utility: '辅助',
     }[cls]
     const shape = meleeShape(g, mechs[selected].combatScale)
+    const reaches = cls === 'melee' && i < 3 ? w.sequence.flatMap(p => {
+      const track = mechs[selected].trace?.(g,p)
+      return p.hits.map((_,j)=>contactPose(shape,track?.strokes[j]).reach)
+    }) : [shape.reach]
+    const minReach = Math.min(...reaches).toFixed(2), maxReach = Math.max(...reaches).toFixed(2)
     const detail =
       cls === 'melee'
-        ? '　触及 ' + shape.reach.toFixed(2) + ' m　' +
-          (w.sequence.length > 1 ? (w.cap ? '每套耗 1 发，' : '') + '连按 ' + w.sequence.length + ' 段　' : '') +
+        ? (shape.orbit ? '　周身环扫 ' : '　触及 ') + minReach + (minReach===maxReach?'':'–'+maxReach) + ' m　' +
+          (w.continuousSpin ? '点按一次耗 1 发，连续硬直，末击倒地　' :
+          (w.sequence.length > 1 ? (w.cap ? '每套耗 1 发，' : '') + '连按 ' + w.sequence.length + ' 段　' : '')) +
           w.sequence.map(p => p.hits.length).join(' + ') + ' 次判定'
         : cls === 'utility'
           ? ''
