@@ -1,5 +1,5 @@
 import { bodyFor } from './body.js'
-import { timing } from './timing.js'
+import { timing, dischargeFrames } from './timing.js'
 import { weaponSockets } from './sockets.js'
 import { sequence } from './special.js'
 import { gallery, studioMat } from './effects.js'
@@ -186,14 +186,15 @@ export function imported(asset) {
   const definitions = new Map()
   function eventFor(key, burstIndex = 0) {
     const e = asset.fx.events.get(key)
-    const index = e?.fire.length ? burstIndex % e.fire.length : 0
+    const last = clips.get(key)?.end || 30
+    const frames = dischargeFrames(e, last)
+    const index = frames.length ? burstIndex % frames.length : 0
     const cacheKey = index ? key + ':' + index : key
     if (definitions.has(cacheKey)) return definitions.get(cacheKey)
     const big = /^atk0[345]/.test(key)
-    const last = clips.get(key)?.end || 30
     const frame = Math.min(
       last,
-      e?.fire[index] ?? e?.lights[0]?.frame ?? e?.audio[0]?.frame ?? Math.round(last * 0.31),
+      frames[index] ?? e?.lights[0]?.frame ?? e?.audio[0]?.frame ?? Math.round(last * 0.31),
     )
     const anchors = sockets.find(e, frame).map((name) => named.get(name))
     const def = { frame, anchors, ratio: frame / last, profile: asset.fx.profile(key, frame, big) }

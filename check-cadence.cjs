@@ -51,7 +51,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
     await p.tap('#panel button:last-child')
     await p.tap('#go')
     await p.tap('#cpuRoom')
-    for (const code of ['fszy1', 'kexi1', 'baixue1', 'meisa1', 'mina1']) {
+    for (const code of ['fszy1', 'kexi1', 'baixue1', 'meisa1', 'mina1', 'gutie1', '3239', 'gutie3', 'fszy3', 'arbani1', 'jd02', 'bbts3']) {
       await p.selectOption('#selfPick', code)
       await p.selectOption('#rivalPick', 'fengling1')
       await p.tap('#roomAction')
@@ -78,6 +78,8 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           refresh(me, true)
           follow(0.02)
         }
+        if (code === 'jd02') ok(me.rack[1].sequence[0].key === 'btk01_stay' && !me.rack[1].sequence[0].shots, 'wrong plasma attack')
+        if (code === 'bbts3') ok(me.rack[2].sequence[0].key === 'atk04_stay', 'missing anchor attack')
         const times = {}
         const { blocks, projectiles, blocked, center } = testBattle
         if (code === 'fszy1') {
@@ -235,6 +237,48 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
               me.en = 0
               tick(2)
               ok(me.striking > 0 && bot.hp === untouched, 'no free boost with depleted gauge')
+            }
+            continue
+          }
+          if (w.sequence[0].shots) {
+            const {shots, interval} = w.sequence[0]
+            for (const fps of [15, 30, 60, 120]) {
+              place(slot,17)
+              const gun = me.rack[slot], log = []
+              gun.stagger = 0
+              actions.add('fire')
+              for (let j=0;j<Math.ceil((interval+0.1)*fps);j++) {
+                const before = record.shots
+                tick(1,fps)
+                for (let k=before;k<record.shots;k++) log.push(j)
+              }
+              ok(log.length === shots.length, 'tap count ' + slot + ' ' + log + ' @' + fps)
+              ok(log.every((f,i) => Math.abs(f-shots[i]*fps)<1.001),'tap rhythm '+log)
+              if (gun.full && gun.refill > interval+0.2 || gun.full && gun.cap > shots.length)
+                ok(gun.ammo === gun.cap - (gun.grouped ? 1 : shots.length),'tap charge '+gun.ammo)
+              if (fps===60) times[slot+1] = log
+            }
+            for (const cancel of ['swap','stagger']) {
+              place(slot,17)
+              const before = record.shots
+              actions.add('fire')
+              tick(Math.round(shots[0]*60)+1)
+              if (cancel === 'swap') equip(slot === 1 ? 0 : 1)
+              else stagger(me,350,true)
+              tick(Math.ceil(interval*60)+2)
+              ok(record.shots === before+1, cancel+' did not interrupt remaining cues')
+            }
+            if (w.cap >= shots.length * 2) {
+              place(slot,17)
+              const log = []
+              keys.add('KeyJ')
+              for (let j=0;j<Math.round(interval*120);j++) {
+                const before = record.shots
+                tick()
+                if (record.shots > before) log.push(j)
+              }
+              keys.delete('KeyJ')
+              ok(log.length === shots.length*2 && log[shots.length]-log[0] === Math.round(interval*60), 'hold '+log)
             }
             continue
           }

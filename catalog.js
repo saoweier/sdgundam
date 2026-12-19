@@ -304,6 +304,9 @@ export function weaponSpec(g, i, asset) {
     cap,
     delay,
     sequence,
+    // A single charge can represent a full salvo. Ordinary magazines
+    // spend one round per distinct muzzle cue, even on a partial last burst.
+    grouped: !!(sequence[0].shots && cap && cap < sequence[0].shots.length),
     full: !!g?.magazine,
     refill: cap ? clip((g.refillFrames || 180) / 60, 0.2, 45) : 0,
     stagger: clip(g?.stagger ?? (melee ? 200 : 0), 0, 1000),
@@ -322,7 +325,25 @@ export function spend(w, rate = 1, delay = w.delay, continuous = false) {
   w.cycle = delay / rate
   w.cd = Math.max(0, w.cycle - (continuous ? Math.min(w.late || 0, w.cycle * 0.75) : 0))
   w.late = 0
-  if (w.cap && --w.ammo < w.cap && !w.timer && (!w.full || !w.ammo)) w.timer = w.refill
+  consumeRound(w)
+}
+function consumeRound(w) {
+  if (w.cap && w.ammo > 0 && --w.ammo < w.cap && !w.timer && (!w.full || !w.ammo)) w.timer = w.refill
+}
+export function spendShot(a, slot, continuous) {
+  const w = a.rack[slot]
+  if (!a.recoil?.burstIndex) spend(w, a.mods.rate, w.delay, continuous)
+  else if (!w.grouped) consumeRound(w)
+}
+
+// Never multiply low-power rounds by the estimated volley size when the
+// actual individual volleys are already being emitted by the animation.
+export function shotPower(a, slot) {
+  const u = a.u
+  let value = [u.first, u.damage, u.aux || u.skill * 0.54][slot]
+  if (a.rack[slot].sequence[0].shots)
+    value = u.card.gear[slot].power * clip(u.card.attack / 130, 0.76, 1.3)
+  return Math.round(value * (slot === 2 ? a.mods.aux : 1))
 }
 export function tickRack(a, dt) {
   a.rack.forEach((w, i) => {

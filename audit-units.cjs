@@ -202,7 +202,7 @@ async function run() {
         g.axisY,
         show ? +shape.width.toFixed(3) : '',
         show ? +shape.height.toFixed(3) : '',
-        i === 3 ? ult.count : w.melee ? w.sequence.reduce((n, p) => n + p.hits.length, 0) : cls === 'scatter' ? 7 : cls === 'pods' ? 3 : 1,
+        i === 3 ? ult.count : w.melee ? w.sequence.reduce((n, p) => n + p.hits.length, 0) : cls === 'scatter' ? 7 : w.pod?.rounds || w.sequence[0].shots?.length || 1,
         g.power,
         g.range,
         ult ? ult.range : w.utility ? '': weaponDistance(g),

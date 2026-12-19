@@ -4,7 +4,7 @@ import { podStep } from './pod-rules.js'
 import { arenaMotion, edgeSpawn } from './cover.js'
 import { drawSkill, skillInfo } from './skill-ui.js'
 import { effectFor, applyModifiers, drainRack, canTrack, statusLine, steer } from './weapon-effects.js'
-import { swingTime, aimShot, canAim } from './timing.js'
+import { swingTime, aimShot, canAim, nextShotDue } from './timing.js'
 import { fitSkill } from './workshop.js'
 import { targeting, persistentTargeting, fireTrim, detectable } from './aim.js'
 import { rules } from './room-rules.js'
@@ -25,7 +25,7 @@ import {
 import { ammoBand, damageScale, intersect } from './ordnance.js'
 import { weaponIcon, drawWeapon } from './weapon-icons.js'
 import { particles, skillTint } from './particles.js'
-import { gainSP, modifiers, skillRequirement, createRack, tickRack, ready, spend } from './catalog.js'
+import { gainSP, modifiers, skillRequirement, createRack, tickRack, ready, spend, spendShot, shotPower } from './catalog.js'
 import { shotCamera } from './special.js'
 import { remotePod, slashArc, bolt, flash as muzzleFlash, impact, fxTrack } from './effects.js'
 import * as T from 'three'
@@ -505,7 +505,7 @@ export function battle({
       morph ||
       me.stun ||
       me.striking > 0 ||
-      me.windup !== null ||
+      (me.windup !== null && !me.windup.next) ||
       me.hp <= 0 ||
       formButton.hidden
     )
@@ -559,7 +559,7 @@ export function battle({
           ? '还原'
           : '变形'
     formButton.classList.toggle('timed', !!(morph || formCD))
-    formButton.disabled = !!(casting || formCD || me.stun || me.striking > 0 || me.windup !== null)
+    formButton.disabled = !!(casting || formCD || me.stun || me.striking > 0 || (me.windup !== null && !me.windup.next))
   }
   function describeUltimate() {
     const kind = me.model.asset ? ultimateSpec(me.u.card?.gear[3]).mode : ''
@@ -1121,9 +1121,10 @@ export function battle({
     ) {
       bot.action.shot = true
       const p = bot.rack[d.slot].sequence[0]
+      const index = Number.isInteger(d.index) && p.shots?.[d.index] != null ? d.index : 0
       bot.recoil = {
         ...p, slot: d.slot, start: t, rate: bot.mods.rate,
-        burstIndex: Number.isSafeInteger(d.index) && d.index >= 0 ? d.index : 0,
+        burstIndex: index, first: p.shots?.[index] ?? p.first,
       }
       bot.striking = 0
       animateUnit(bot, me, 0)
@@ -2289,7 +2290,7 @@ export function battle({
     const spec = a.rack[slot]
     const index = a.recoil?.burstIndex || 0
     const { profile: baseProfile, points } = a.model.discharge(big, slot, spec.sequence[0].key, index)
-    onUse(a, spec)
+    if (!index) onUse(a, spec)
     const profile = { ...baseProfile, size: a.size, radius: spec.radius }
     if (spec.radius) profile.kind = 'shell'
     const gun = a.u.card?.gear[slot]
@@ -2616,6 +2617,18 @@ export function battle({
     }
     $('#field').dataset.projectiles = String(projectiles.length)
   }
+  // Both pilots use the same animation clock. A slow frame may cross
+  // multiple muzzle cues. Sample each pose before looking up its sockets.
+  function discharge(a, target, slot, sustained) {
+    while (true) {
+      if (a === me) record.shots++
+      spendShot(a, slot, sustained)
+      const damage = a.u.card ? shotPower(a, slot) : a.i === 2 ? 175 : 97
+      launch(a, target, damage, slot === 2, slot)
+      if (!nextShotDue(a, t) || !aimShot(a, slot, t)) break
+      animateUnit(a, target, 0)
+    }
+  }
   function attack(dt) {
     checkHold()
     if (lookDirty) {
@@ -2859,7 +2872,7 @@ export function battle({
       !gun.melee &&
       !gun.utility &&
       canDeploy(me, gun, bot) &&
-      canAim(gun, me.mods.rate) &&
+      canAim(gun, me.mods.rate, me.windup) &&
       !me.cd
     if (gun.pod && !canDeploy(me, gun, bot)) {
       if (actions.has('fire') || quickShot) say(!assisting ? '先锁定目标' : '超出射程或浮游已放出', 0.75)
@@ -2876,17 +2889,10 @@ export function battle({
     me.action.shot = fireNow
     if (!casting) animateUnit(me, bot, dt)
     if (fireNow) {
-      record.shots++
-      spend(gun, me.mods.rate, gun.delay, sustained)
-      if (me.model.asset) {
-        const power =
-          gunSlot === 2
-            ? Math.round((me.u.aux || me.u.skill * 0.54) * me.mods.aux)
-            : gunSlot === 0
-              ? me.u.first
-              : me.u.damage
-        launch(me, bot, power, gunSlot === 2, gunSlot)
-      } else {
+      if (me.model.asset) discharge(me, bot, gunSlot, sustained)
+      else {
+        record.shots++
+        spend(gun, me.mods.rate, gun.delay, sustained)
         let from = me.model.origin()
         let end = q.clone(),
           ok = !wall && dist <= me.u.reach
@@ -2916,7 +2922,7 @@ export function battle({
     const botCanFire =
       !net &&
       (!me.stealth || canTrack(bot, me)) &&
-      canAim(botGun, bot.mods.rate) &&
+      canAim(botGun, bot.mods.rate, bot.windup) &&
       canDeploy(bot, botGun, me) &&
       !me.protected &&
       !botBlade &&
@@ -2937,12 +2943,11 @@ export function battle({
     animateUnit(bot, me, dt)
     sendPose()
     if (botFires) {
-      spend(botGun, bot.mods.rate, botGun.delay, true)
       if (cpuShot !== 1) bot.specialWait = 3.6
-      if (!bot.model.asset) bot.cd = (bot.i === 2 ? 1.06 : 0.62) / bot.mods.rate
-      if (bot.model.asset)
-        launch(bot, me, bot.u.card ? cpuPower(cpuShot) : bot.i === 2 ? 175 : 97, cpuShot === 2, cpuShot)
+      if (bot.model.asset) discharge(bot, me, cpuShot, true)
       else {
+        spend(botGun, bot.mods.rate, botGun.delay, true)
+        bot.cd = (bot.i === 2 ? 1.06 : 0.62) / bot.mods.rate
         const source = bot.model.origin()
         let obj = fx(scene, ball, 0xff4219, source)
         obj.scale.setScalar(0.32)

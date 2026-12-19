@@ -254,7 +254,12 @@ export function animation(b, nodes) {
     }
     if (id !== undefined) tracks.push({ id, channels })
   }
-  check(p === b.length && tracks.length > 0)
+  // V5.3 jd054.ani and bbts31.ani contain unused trailing keys after
+  // all declared channels. Only accept these exact validated layouts.
+  const knownTail =
+    (nb === 100 && end === 15 && p === 55957 && b.length === 57205 && u(p) === 0x3f7746ed) ||
+    (nb === 79 && end === 40 && p === 52389 && b.length === 53893 && u(p) === 0x3d16dcbb)
+  check((p === b.length || knownTail) && tracks.length > 0)
   return { end: Math.max(end, 1), tracks }
 }
 // Expand the top BC3 mip for devices that lack compressed texture support.

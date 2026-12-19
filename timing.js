@@ -35,6 +35,18 @@ function sequences(g, i, asset, blade) {
   return [[action, family + '_stay', slotName(i) + '_stay', 'atk02_stay'].find(has)]
 }
 
+// A flash on each barrel in the same frame is a single volley. Some
+// clips (GUTIE3 and 3239) only have synchronized flash and sound events.
+export function dischargeFrames(event, end) {
+  if (!event) return []
+  const frames = list => [...new Set(list)].filter(n => n >= 0 && n <= end).sort((a,b) => a-b)
+  const fire = frames(event.fire || [])
+  if (fire.length) return fire
+  const lights = new Set(event.lights?.map(x => x.frame))
+  const paired = frames((event.audio || []).map(x => x.frame).filter(n => lights.has(n)))
+  return paired.length >= 2 ? paired : []
+}
+
 // MOD event 12:1 is the strike/muzzle cue. Later 12:2 and 12:3 are recovery
 // candidates, not verified server cancel frames. Keep estimates bounded on outliers.
 export function timing(g, i, asset) {
@@ -44,7 +56,7 @@ export function timing(g, i, asset) {
   return sequences(g, i, asset, blade).map((key) => {
     const event = asset?.fx?.events?.get(key)
     const end = asset?.clips?.get(key)?.end || (blade ? 18 : 30)
-    const cues = [...new Set(event?.fire || [])].filter((n) => n >= 0 && n <= end).sort((a, b) => a - b)
+    const cues = !blade ? dischargeFrames(event, end) : [...new Set(event?.fire || [])].filter((n) => n >= 0 && n <= end).sort((a, b) => a - b)
     const cue = cues[0] ?? (blade ? end * 0.4 : end * 0.32)
     const ratio = bound(cue / end, 0.06, 0.88)
     const marker = (blade ? event?.follow : event?.recovery)?.find((n) => n > cue && n <= end)
@@ -69,9 +81,18 @@ export function timing(g, i, asset) {
         marker,
       }
     }
-    // A single discharge plays one action per trigger. Estimate the same-slot
-    // cycle as the action plus the table gap. Multi-cue clips are bursts, so
-    // charging a full action for each bullet would also slow down machine guns.
+    // One trigger starts one entire animation. The weapon-table gap
+    // separates cycles, not the individual shots inside the animation.
+    if (i < 3 && g?.power > 1 && !podSpec(g) && cues.length > 1) {
+      const shots = cues.map(frame => actionTime(frame, factor))
+      const first = shots[0], last = shots.at(-1)
+      const duration = Math.max(actionTime(end, factor), last + 1/60)
+      const release = event.recovery?.find(frame => frame > cues.at(-1) && frame <= end)
+      const cancel = release ? actionTime(release, factor) - last : (duration - last) * 0.4
+      const interval = duration + explicit
+      return { key, first, duration, shots, cancel: Math.max(1/60, cancel), interval,
+        lock: interval, marker: release, inferred: !event.fire?.length }
+    }
     if (i < 3 && g?.power > 1 && !podSpec(g) && cues.length === 1 && cue > 0 && cue < end) {
       const duration = actionTime(end, factor)
       const first = actionTime(cue, factor)
@@ -101,9 +122,10 @@ export function swingTime(w, index, rate) {
 
 // Start raising a single-shot weapon during the tail of its cooldown.
 // The actual discharge still has to wait for cd == 0, including after a swap.
-export function canAim(w, rate) {
+export function canAim(w, rate, windup = null) {
+  if (windup?.next) return true
   const p = w.sequence[0]
-  return (!w.cap || w.ammo > 0) && w.cd <= (p.single ? p.first / rate : 0) + 1e-7
+  return (!w.cap || w.ammo > 0) && w.cd <= (p.single || p.shots ? p.first / rate : 0) + 1e-7
 }
 
 // Shared by the player and practice opponent. The shot is committed at its cue.
@@ -115,23 +137,38 @@ export function aimShot(a, slot, now) {
     const chained = a.heldFire && a.lastSlot === slot && now - a.lastShot <= w.cycle + 0.12
     const first = p.first / a.mods.rate
     // With a held trigger the next start can land between simulation ticks.
-    const wait = chained && (!p.single || w.cd > 0) ? w.cd : first
-    a.windup = { slot, start: now, wait, rate: a.mods.rate, chained }
+    const wait = chained && (!(p.single || p.shots) || w.cd > 0) ? w.cd : first
+    a.windup = { slot, start: now, wait, rate: a.mods.rate, chained, next: 0 }
   }
   const q = a.windup
   const age = now - q.start
-  if (w.cd > 0 || age + 1e-7 < q.wait) {
-    const remaining = Math.max(w.cd, q.wait - age)
-    a.action.pose = { key: p.key, cue: p.first / p.duration, phase: Math.max(0, p.first - remaining * q.rate) / p.duration }
+  const index = q.next
+  const cue = p.shots?.[index] ?? p.first
+  const due = q.wait + (cue - p.first) / q.rate
+  if ((!index && w.cd > 0) || age + 1e-7 < due) {
+    const remaining = Math.max(index ? 0 : w.cd, due - age)
+    a.action.pose = { key: p.key, burstIndex: index, cue: cue / p.duration,
+      phase: Math.max(0, cue - remaining * q.rate) / p.duration }
     return false
   }
-  a.windup = null
+  const more = p.shots && index + 1 < p.shots.length && (w.grouped || !w.cap || w.ammo > 1)
+  if (more) q.next++
+  else a.windup = null
   a.action.shot = true
-  w.burstIndex = q.chained ? (w.burstIndex || 0) + 1 : 0
-  a.action.pose = { key: p.key, burstIndex: w.burstIndex, cue: p.first / p.duration, phase: p.first / p.duration }
-  a.recoil = { key: p.key, slot, burstIndex: w.burstIndex, first: p.first, duration: p.duration, start: now, rate: q.rate }
-  a.lastShot = now
-  a.lastSlot = slot
-  a.cd = p.cancel / q.rate
+  a.action.pose = { key: p.key, burstIndex: index, cue: cue / p.duration, phase: cue / p.duration }
+  a.recoil = { key: p.key, slot, burstIndex: index, first: cue, duration: p.duration, start: now, rate: q.rate }
+  if (!index) {
+    a.lastShot = now
+    a.lastSlot = slot
+  }
+  a.cd = more ? 0 : p.cancel / q.rate
   return true
+}
+
+// Catch up cues crossed in the same render frame, including at low FPS.
+export function nextShotDue(a, now) {
+  const q = a.windup
+  if (!q?.next) return false
+  const p = a.rack[q.slot].sequence[0]
+  return now - q.start + 1e-7 >= q.wait + (p.shots[q.next] - p.first) / q.rate
 }

@@ -520,6 +520,7 @@ function select(i) {
           g?.name || ['近击', '射击', '未配备', '必杀'][j],
           note + (w.melee && w.sequence.length > 1 && j < 3
             ? ' · ' + (w.cap ? '1发' : '') + w.sequence.length + '段'
+            : w.sequence[0].shots ? ' · ' + w.sequence[0].shots.length + '连发'
             : j < 3 && g && !w.utility ? ' · ' + (w.cap ? w.cap + '发' : '∞') : ''),
           weaponIcon(g, j),
           j,
@@ -569,6 +570,14 @@ $('#details').onclick = () => {
       p.prepend(badge)
     }
     $('#spec').append(p)
+  }
+  function burstLabel(w) {
+    const { shots, first, interval } = w.sequence[0]
+    const gaps = shots.slice(1).map((t,i) => Math.round(1000 * (t - shots[i])))
+    const lo = Math.min(...gaps), hi = Math.max(...gaps)
+    return '　' + shots.length + ' 连发　起手 ' + first.toFixed(3) + ' 秒　发间 ' +
+      (lo === hi ? lo : lo + '–' + hi) + ' ms　每轮 ' + interval.toFixed(3) + ' 秒　' +
+      (w.grouped ? '每轮耗弹 1' : '逐发耗弹')
   }
   const progress = room?.training(mechs[selected].asset.id)
   if (progress) add(progressText(progress), 'Lv.2 必杀技　Lv.3 技能一　Lv.4 技能二' +
@@ -653,7 +662,9 @@ $('#details').onclick = () => {
                     .join(' → ')
                 : w.utility
                   ? '　间隔 ' + w.delay.toFixed(2) + ' 秒'
-                  : '　起手 ' +
+                  : w.sequence[0].shots
+                    ? burstLabel(w)
+                    : '　起手 ' +
                     w.sequence[0].first.toFixed(2) +
                     (w.cap === 1 ? ' 秒　再次射击至少 ' : ' 秒　连射间隔 ') +
                     (w.cap === 1 ? Math.max(w.delay, w.refill + w.sequence[0].first) : w.delay).toFixed(3) +
@@ -674,7 +685,7 @@ $('#details').onclick = () => {
       )
   })
   add(
-    c.reference ? 'SD 敢达数据库 · 编号与模型匹配' : 'V5.3 本地机体 · 兼容参数',
+    c.reference ? 'V5.3 战斗参数 · 资料站分级' : 'V5.3 本地机体 · 兼容参数',
     '单发间隔按动作时长和武器表估算，未计入技能加成。有弹速记录时按每秒 60 帧换算，其余按类别估算。',
   )
 }

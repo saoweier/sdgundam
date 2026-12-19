@@ -26,7 +26,9 @@ const m = JSON.parse(require('zlib').gunzipSync(fs.readFileSync(dir + '/hangar.b
 const catalog = new Map()
 for (const c of m.rows) if (!catalog.has(c.code)) catalog.set(c.code, c)
 catalog.byId = new Map(m.rows.map((c) => [c.id, c]))
+const sourceGear = structuredClone(m.rows.map(c=>c.gear))
 applyReference(catalog)
+assert.deepEqual(m.rows.map(c=>c.gear),sourceGear)
 const grades = { S: 0, A: 0, B: 0, C: 0 }
 let matched = 0,
   local = 0,
@@ -61,10 +63,10 @@ for (const c of m.rows)
   for (const [i, g] of c.gear.entries()) {
     const spec = weaponSpec(g, i)
     assert.ok(Number.isFinite(spec.path.speed) && Number.isFinite(spec.delay) && spec.delay > 0)
-    if (g?.reference) armed++
+    if (i<3 && g) armed++
   }
 assert.deepEqual(grades, { S: 147, A: 143, B: 94, C: 89 })
-console.log('units', matched, local, 'reference weapon slots', armed)
+console.log('units', matched, local, 'V5.3 weapon slots', armed)
 const pts = rules('points', 90, 'C', 'S'),
   stock = rules('stock', 180, 'S', 'C')
 assert.equal(pts.kill, 5)

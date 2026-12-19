@@ -36,14 +36,8 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
   applyReference(pack.catalog)
   const rows = [],
     samples = {}
-  const all = [
-    ...new Set([
-      ...pack.names,
-      ...pack.names
-        .map((n) => pack.catalog.byId.get(pack.catalog.get(n).nextId)?.code)
-        .filter((n) => n && pack.catalog.has(n)),
-    ]),
-  ]
+  // Two unit IDs use the same model code with different loadouts.
+  const all = [...pack.catalog.byId.values()]
   let markers = 0,
     swings = 0,
     ranged = 0,
@@ -51,8 +45,8 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
   const rifles = []
   const emitters = { event: 0, fallback: 0, estimated: 0 }
   let chained = 0, paid = 0, contacts = 0, moving = 0, airborne = 0
-  for (const code of all) {
-    const c = pack.catalog.get(code)
+  for (const c of all) {
+    const code = c.code
     const raw = await pack.read('mdrs\\' + code + '.mod')
     const { geometry, nodes, refs, events } = model(raw)
     geometry.dispose()
@@ -100,6 +94,9 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
             p.hits.every((v, j) => v > 0 && v <= p.duration && (!j || v > p.hits[j - 1])),
             label.toString(),
           )
+        } else if (p.shots) {
+          assert.ok(p.shots.every((t,j) => t > 0 && t < p.duration && (!j || t > p.shots[j-1])), label.join())
+          assert.ok(Math.abs(p.interval-p.duration-g.intervalFrames/60)<1e-7)
         } else if (p.single) {
           single++
           assert.ok(p.first + p.cancel <= p.duration + 1e-7)
@@ -113,19 +110,21 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
           ...label,
           g.id,
           w.melee ? 'melee' : 'ranged',
-          g.reference ? 'public' : 'local',
+          'local',
           +g.factor.toFixed(3),
           g.intervalFrames,
           p.key || 'fallback',
           p.marker ?? '',
           ...[p.first, p.cancel, p.interval].map((v) => Math.round(1000 * v)),
+          p.shots?.map(t => Math.round(60*t)).join('/') || '',
+          c.id,
         ])
       }
     }
     if (['fszy1', 'fengling1', 'kexi1', 'baixue1', 'fszy2', 'meisa1'].includes(code)) samples[code] = rack
   }
   const csv =
-    'code,slot,step,weapon_id,kind,stats,attack_speed,interval_ticks,clip,recovery_marker,first_ms,cancel_ms_from_start_melee_or_after_shot_ranged,interval_ms\n' +
+    'code,slot,step,weapon_id,kind,stats,attack_speed,interval_ticks,clip,recovery_marker,first_ms,cancel_ms_from_start_melee_or_after_shot_ranged,interval_ms,burst_ticks,unit_id\n' +
     rows.map((row) => row.join(',')).join('\n') +
     '\n'
   fs.writeFileSync('Timing-Validation.csv', csv)
@@ -133,7 +132,7 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
   rifles.sort((a,b) => a - b)
   const middle = Math.floor(rifles.length / 2)
   console.log({
-    models: all.length, emitters, moving, airborne, chained, paid, contacts,
+    models: pack.catalog.size, cards: all.length, emitters, moving, airborne, chained, paid, contacts,
     swings,
     markers,
     ranged,
@@ -153,7 +152,7 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
   assert.equal(samples.fszy1[1].sequence[0].first, 13 / 60)
   assert.equal(Math.round(samples.kexi1[1].delay * 60), 55)
   assert.equal(Math.round(samples.fszy2[0].delay * 60), 61)
-  assert.equal(samples.meisa1[2].delay, 5 / 60)
+  assert.deepEqual(samples.meisa1[2].sequence[0].shots.map(t => Math.round(t*60)), [4,7,11,14,18])
   for (const [slot, ticks] of [
     [1, 60],
     [2, 76],

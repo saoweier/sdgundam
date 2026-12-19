@@ -96,6 +96,7 @@ const errors = []
     await g.fill('#roomCode', code)
     await g.tap('#joinRoom')
     await h.waitForFunction(() => !document.querySelector('#roomAction').disabled)
+    if (process.argv.includes('--burst')) await h.selectOption('#selfPick','gutie1')
     if (process.argv.includes('--pods')) await h.selectOption('#selfPick', '4674')
     if (process.argv.includes('--random')) {
       await h.selectOption('[name=map]', 'random')
@@ -156,6 +157,20 @@ const errors = []
       await p.keyboard.up('Shift')
       await p.keyboard.up('w')
     }))
+    if (process.argv.includes('--burst')) {
+      await h.waitForFunction(() => document.querySelector('#field').dataset.aligned === 'true')
+      await h.waitForTimeout(450)
+      await h.keyboard.press('2')
+      await h.keyboard.press('j')
+      await Promise.all([h,g].map(p=>p.waitForFunction(() => +document.querySelector('#field').dataset.damageCount >= 10)))
+      await cap(h, 'burst')
+      const state = await Promise.all([h,g].map(p=>p.evaluate(()=>({...document.querySelector('#field').dataset}))))
+      assert.equal(state[0].ammo.split(',')[1],'30')
+      for (const s of state) assert.equal(s.damageCount,'10')
+      assert.deepEqual(errors, [])
+      console.log('GUTIE1 peer: 1 tap, 10 shots, 10 hits on both peers')
+      return
+    }
     if (process.argv.includes('--pods')) {
       await h.waitForFunction(() => document.querySelector('#field').dataset.tracking === 'locked')
       await h.keyboard.press('i')
