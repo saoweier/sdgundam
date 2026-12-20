@@ -145,6 +145,21 @@ const desktop = process.argv.includes('--desktop')
     console.log('acquired', await state())
     assert.equal(await p.locator('#sight.guided').count(),1)
     await cap('start')
+    // Releasing the lock must preserve a clear shot, without guiding the
+    // camera. Verify the real input path and damage, not just a CSS class.
+    await tap('#assist')
+    await watch('tracking', 'free')
+    await watch('aligned', 'true')
+    assert.equal(await p.locator('#sight.guided').count(), 1)
+    const manualYaw = (await state()).yaw
+    await tap('#fire')
+    await watch('impact', 'unit', 7000)
+    assert.equal((await state()).yaw, manualYaw)
+    assert.equal((await state()).tracking, 'free')
+    console.log('manual sight and impact OK')
+    await tap('#assist')
+    await watch('tracking', 'locked')
+    await watch('aligned', 'true')
     if (desktop) {
       await drag(-60, 0, true)
       await watch('targetIndex', '2')

@@ -614,7 +614,11 @@ export function imported(asset) {
       const b = name !== 'null' && named.get(name)
       return b && root.localToWorld(point(b, new T.Vector3()))
     },
-    sightOrigins: (slot) => sights?.[slot]?.map(p => root.localToWorld(p.clone())),
+    sightOrigins(slot, heading) {
+      if (heading === undefined) return sights?.[slot]?.map(p => root.localToWorld(p.clone()))
+      const rotation = new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0), heading)
+      return sights?.[slot]?.map(p => p.clone().multiply(root.scale).applyQuaternion(rotation).add(root.position))
+    },
     emitters,
     combatScale,
     renderScale,

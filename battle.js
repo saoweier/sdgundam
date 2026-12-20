@@ -255,6 +255,7 @@ export function battle({
     mouseAssist = false
   assistant.hidden = sight.hidden = !kinds
   const touchLock = matchMedia('(pointer: coarse)').matches
+  const manualBodyScale = 1.1
   const tracker = persistentTargeting()
   const preference = touchLock ? 'orbitRush.touchLock.v1' : 'orbitRush.autoAim.v1'
   let lockPress = null,
@@ -2372,27 +2373,100 @@ export function battle({
     const facing = V(Math.sin(a.model.root.rotation.y), 0, Math.cos(a.model.root.rotation.y))
     return tips.every(tip => blocked(barrelBase(a, tip, facing), tip) || blocked(tip, aim))
   }
-  // The green frame is a direct-hit check against the current pose. Never
-  // steer the sight to force a hit or use future motion to lead a shot.
-  function clearShot(tip, facing, spec, shape, range) {
-    if (blocked(barrelBase(me, tip, facing), tip)) return false
-    const dir = muzzleTarget.clone().sub(tip)
+  // A free reticle is a camera ray, not a point on the last lock's depth
+  // plane. Select depth only. Never rotate the camera or lead a moving unit.
+  function manualDepth(axis, reach) {
+    const eye = camera.position
+    const end = eye.clone().addScaledVector(axis, reach)
+    const spec = me.rack[weapon]
+    const shape = spec.melee ? {width:0, height:0} : previewShape()
+    const scale = spec.melee ? 1 : manualBodyScale
+    let closest = Infinity, target = null, missDepth = reach, missAngle = 0.13
+    for (const unit of rivals) {
+      if (!unit.hp || unit.protected || unit.down || !canTrack(me, unit)) continue
+      // For a narrow miss into empty sky, preserve parallax at the depth
+      // of the pass. Otherwise the rising shot can hit below the crosshair.
+      const delta = center(unit).sub(eye)
+      const along = delta.dot(axis)
+      if (along > 0 && along < reach) {
+        const tangent = delta.addScaledVector(axis, -along).length() / along
+        if (tangent < missAngle) {
+          missDepth = along
+          missAngle = tangent
+        }
+      }
+      const enter = sweep(eye, end, unit, shape, scale)
+      if (enter < closest) {
+        closest = enter
+        target = unit
+      }
+    }
+    if (target) {
+      // Converge inside the intersected capsule, even on a high or grazing
+      // shot. The reverse intersection gives its far surface on this ray.
+      const exit = 1 - sweep(end, eye, target, shape, scale)
+      const depth = (closest + exit) * reach / 2
+      muzzleTarget.copy(eye).addScaledVector(axis, depth)
+    } else {
+      // Empty space is independent of enemies. For ground shots, converge
+      // on the actual surface under the crosshair instead of a distant plane.
+      let depth = missDepth
+      if (!spec.melee && blocked(eye, end)) {
+        depth = reach
+        let low = 0
+        for (let i = 0; i < 10; i++) {
+          const mid = (low + depth) / 2
+          if (blocked(eye.clone().addScaledVector(axis, low), eye.clone().addScaledVector(axis, mid))) depth = mid
+          else low = mid
+        }
+      }
+      muzzleTarget.copy(eye).addScaledVector(axis, depth)
+    }
+    return target
+  }
+  function previewShape() {
+    const gun = me.u.card?.gear[weapon]
+    const kind = family(gun)
+    if (kind === 'solid') {
+      const rapid = gun.type === 2 && !me.rack[weapon].radius && !gun.body && gun.power < 450
+      return footprint(gun, rapid ? 'rapid' : 'shell')
+    }
+    return footprint(gun, kind === 'cannon' ? 'heavy' : kind)
+  }
+  function shotDirection(source, aim, facing) {
+    const dir = aim.clone().sub(source)
     if (dir.dot(facing) <= 0) dir.copy(facing)
-    dir.normalize()
+    return dir.normalize()
+  }
+  // Use the same first-contact ordering, immunity and tolerance in the HUD
+  // and at impact. The gun may be blocked even if the camera sees the target.
+  function unitContact(start, end, units, shape, scale) {
+    let unit = null, fraction = Infinity
+    for (const candidate of units) {
+      if (!candidate.hp || candidate.protected || candidate.down) continue
+      const f = sweep(start, end, candidate, shape, scale)
+      if (f < fraction) {
+        unit = candidate
+        fraction = f
+      }
+    }
+    return {unit, fraction}
+  }
+  function clearShot(tip, facing, spec, shape, range, target) {
+    if (blocked(barrelBase(me, tip, facing), tip)) return false
+    const dir = shotDirection(tip, muzzleTarget, facing)
     const span = Math.min(range, tip.distanceTo(muzzleTarget))
-    const travel = Math.min(range, span + bot.size * 2)
+    const travel = Math.min(range, span + target.size * 2)
     const steps = spec.path.arc ? Math.max(1, Math.ceil(travel)) : 1
     let start = tip
     for (let i = 1; i <= steps; i++) {
       const t = travel * i / steps
       const end = tip.clone().addScaledVector(dir, t)
       if (spec.path.arc) end.y += arcLift(t, span, spec.path.speed)
-      const hit = sweep(start, end, bot, shape)
-      if (rivals.some(r => r !== bot && r.hp && !r.protected && sweep(start, end, r, shape) < hit))
-        return false
-      if (Number.isFinite(hit)) end.lerpVectors(start, end, hit)
+      const hit = unitContact(start, end, rivals, shape, assisting ? 1 : manualBodyScale)
+      if (hit.unit) end.lerpVectors(start, end, hit.fraction)
       if (blocked(start, end)) return false
-      if (Number.isFinite(hit)) return true
+      if (hit.unit) return hit.unit === target
       start = end
     }
     return false
@@ -2400,37 +2474,37 @@ export function battle({
   function arcLift(t, span, speed) {
     return (4.9 * t * (span - t)) / (speed * speed)
   }
-  function inFiringLine() {
+  function inFiringLine(target) {
     const spec = me.rack[weapon]
-    if (!spec || spec.utility || !me.hp || !bot.hp || bot.protected || casting || movie || morph) return false
-    const from = center(me), to = center(bot)
-    const gun = me.u.card?.gear[weapon]
+    if (!spec || spec.utility || !me.hp || !target?.hp || target.protected || target.down || casting || movie || morph) return false
+    const from = center(me), to = center(target)
     if (spec.melee) {
       if (blocked(from, to)) return false
       const swing = me.striking && me.strikeSlot === weapon ? me.swing : null
       const shape = swing?.volumes[swing.nextPart] || nextVolume(me, weapon)
-      const delta = bot.p.clone().sub(me.p).setY(0)
+      const delta = target.p.clone().sub(me.p).setY(0)
       const heading = swing?.heading ?? shape.heading
-      if (meleeContact(me, bot, shape, heading)) return true
+      if (meleeContact(me, target, shape, heading)) return true
       // A facing lunge can close the horizontal gap, never a height gap.
       if (spec.cap || me.rooted || (swing && !swing.closing)) return false
       const axis = V(Math.sin(heading), 0, Math.cos(heading))
       const time = 1 - (swing?.approach || 0)
-      const span = Math.min(boostSpeed(me) * time, delta.dot(axis) - 1.35 * (me.size + bot.size))
+      const span = Math.min(boostSpeed(me) * time, delta.dot(axis) - 1.35 * (me.size + target.size))
       if (span <= 0 || (!swing && !facingForRush(delta))) return false
       const p = me.p.clone().addScaledVector(axis, span)
-      return meleeContact({p, size: me.size}, bot, shape, heading)
+      return meleeContact({p, size: me.size}, target, shape, heading)
     }
     const range = shotRange(me, weapon)
-    if (from.distanceTo(to) > range) return false
     // Pods may still deploy through cover. Dispatch is not a direct hit.
-    if (spec.pod) return canDeploy(me, spec, bot) && !blocked(from, to)
-    const tips = me.model.sightOrigins?.(weapon)
-    if (!tips?.length) return !blocked(from, to)
-    const facing = V(Math.sin(me.model.root.rotation.y), 0, Math.cos(me.model.root.rotation.y))
-    const kind = family(gun)
-    const shape = footprint(gun, kind === 'cannon' ? 'heavy' : kind)
-    return tips.some(tip => clearShot(tip, facing, spec, shape, range))
+    if (spec.pod) return canDeploy(me, spec, target) && !blocked(from, to)
+    // The facing at the next firing cue can differ from the rendered
+    // pose by a full turn immediately after a drag or a lock release.
+    const facing = muzzleTarget.clone().sub(from).setY(0).normalize()
+    const heading = Math.atan2(facing.x, facing.z)
+    const tips = me.model.sightOrigins?.(weapon, heading)
+    if (!tips?.length) return false
+    const shape = previewShape()
+    return tips.some(tip => clearShot(tip, facing, spec, shape, range, target))
   }
   // Each barrel has its own flight path but shares the volley damage budget.
   function launch(
@@ -2543,9 +2617,7 @@ export function battle({
       for (let j = 0; j < count; j++) {
         const [x, y] = offsets[j] || [0, 0]
         const { point: source, surface } = sockets[j % sockets.length]
-        const dir = aim.clone().sub(source)
-        if (dir.dot(facing) <= 0) dir.copy(facing)
-        dir.normalize()
+        const dir = shotDirection(source, aim, facing)
         if (scatter)
           dir
             .addScaledVector(right, x * 0.086)
@@ -2572,7 +2644,7 @@ export function battle({
           big,
           enemy,
           guided,
-          bodyScale: manual ? 1.1 : 1,
+          bodyScale: manual ? manualBodyScale : 1,
           curved: guided,
           arc: spec.path.arc,
           travel: 0,
@@ -2690,18 +2762,10 @@ export function battle({
           const span = Math.min(s.limit, s.aim.distanceTo(s.source))
           next.y += arcLift(to, span, s.speed) - arcLift(s.travel, span, s.speed)
         }
-        let fraction = Infinity,
-          firstHit = null
-        if (respawn <= 0) {
-          for (const candidate of s.enemy ? [me] : rivals) {
-            if (candidate.protected || candidate.hp <= 0) continue
-            const f = sweep(s.current, next, candidate, s.profile.shape, s.bodyScale)
-            if (f < fraction) {
-              firstHit = candidate
-              fraction = f
-            }
-          }
-        }
+        const {unit:firstHit, fraction:hitFraction} = unitContact(
+          s.current, next, respawn > 0 ? [] : s.enemy ? [me] : rivals, s.profile.shape, s.bodyScale,
+        )
+        let fraction = hitFraction
         // A manual shot can intercept an enemy remote weapon before it hits
         // the pilot. The same terrain sweep still gets the final say.
         let intercepted = -1
@@ -2833,8 +2897,12 @@ export function battle({
       actions.delete('aux')
       useUtility(me, v.lengthSq() ? v : forward)
     }
-    if (bot.protected) for (const key of ['strike', 'fire', 'aux', 'ult']) actions.delete(key)
-    const trigger = !bot.protected && fireInput
+    // Free fire does not require a living lock. The projectile sweep still
+    // ignores protected units, and deployment weapons still need a lock.
+    const freeShot = kinds && !assistOn() && !me.rack[weapon].melee && !me.rack[weapon].pod
+    const denyTarget = !freeShot && (bot.protected || !bot.hp)
+    if (denyTarget) for (const key of ['strike', 'fire', 'aux', 'ult']) actions.delete(key)
+    const trigger = !denyTarget && fireInput
     const bladeSlot = me.rack[weapon].melee
     const quickBlade = actions.has('aux') && me.rack[2].melee
     if (quickBlade) actions.delete('aux')
@@ -2843,7 +2911,7 @@ export function battle({
     const requested = quickBlade ? 2 : actions.has('strike') ? 0 : weapon
     if (quickBlade && me.striking && me.strikeSlot !== 2) requestCancel(me)
     if (actions.has('strike') && me.striking && me.strikeSlot !== 0) requestCancel(me)
-    if (locked || bot.protected) me.queuedMelee = me.queuedShot = null
+    if (locked || denyTarget) me.queuedMelee = me.queuedShot = null
     else if (
       (quickBlade || actions.has('strike') || (actions.has('fire') && bladeSlot)) &&
       me.rack[requested].melee &&
@@ -3002,7 +3070,7 @@ export function battle({
     const quickShot = actions.has('aux') && kinds?.[2] && !utility && !me.rack[2].melee
     const selectedGun = !bladeSlot && !me.rack[weapon].utility
     const holding = trigger && selectedGun
-    if (me.stun || locked || bot.protected || !bot.hp) {
+    if (me.stun || locked || denyTarget) {
       me.windup = me.queuedShot = null
       me.heldFire = false
     } else if (!me.mods.jammed && (quickShot || (actions.has('fire') && selectedGun))) {
@@ -3020,8 +3088,7 @@ export function battle({
       (holding || me.queuedShot || me.windup) &&
       !me.stun &&
       !locked &&
-      !bot.protected &&
-      bot.hp > 0 &&
+      !denyTarget &&
       !me.striking &&
       !me.action.punch &&
       !gun.melee &&
@@ -3281,15 +3348,18 @@ export function battle({
       .addScaledVector(forward, 7)
       .addScaledVector(right, side * 0.39)
     aim.y = 1.43 * me.size + drop * 0.29 + me.p.y * 0.64 + bot.p.y * 0.26 - near * 1.05
+    let sightUnit = bot
     if (freeAim) {
       sightPoint.copy(center(me)).addScaledVector(forward, 20)
       sightPoint.y += Math.tan(pitch) * 20
       const axis = sightPoint.clone().sub(camera.position).normalize()
-      // The reticle plane can follow a retained contact beyond gun range.
-      // Projectile travel is still capped independently by shotRange.
-      const depth = clamp(center(bot).sub(camera.position).dot(axis), back * arm + 1,
-        assisting ? Infinity : back * arm + 80)
-      muzzleTarget.copy(camera.position).addScaledVector(axis, depth)
+      if (assisting) {
+        const depth = Math.max(back * arm + 1, center(bot).sub(camera.position).dot(axis))
+        muzzleTarget.copy(camera.position).addScaledVector(axis, depth)
+      } else {
+        const reach = camera.position.distanceTo(center(me)) + Math.max(20, shotRange(me, weapon)) + 6
+        sightUnit = manualDepth(axis, reach)
+      }
       camera.lookAt(sightPoint)
       camera.rotateX(-0.089)
     } else {
@@ -3314,13 +3384,13 @@ export function battle({
       const cross = muzzleTarget.clone().project(camera)
       sight.style.top = 50 - cross.y * 50 + '%'
       sight.style.left = 50 + cross.x * 50 + '%'
-      const aimError = muzzleTarget.distanceTo(center(bot))
+      const aimError = muzzleTarget.distanceTo(center(sightUnit || bot))
       const radius = bot.model.body?.radius ?? bot.size * 1.13
-      const aligned = assisting && aimError <= radius && inFiringLine()
+      const aligned = !!sightUnit && (!assisting || aimError <= radius) && inFiringLine(sightUnit)
       sight.classList.toggle('guided', aligned)
       telemetry.aligned = String(aligned)
       sight.querySelector('span').textContent = shifted ? '修正' : ''
-      sight.setAttribute('aria-label', shifted ? '修正' : aligned ? '锁定' : assisting ? '跟踪' : assistOn() ? '索敌' : '手动')
+      sight.setAttribute('aria-label', shifted ? '修正' : aligned ? (assisting ? '锁定' : '手动瞄准可命中') : assisting ? '跟踪' : assistOn() ? '索敌' : '手动')
       assistant.classList.toggle('active', assisting)
       $('#field').dataset.aim = assisting ? 'assist' : 'manual'
       $('#field').dataset.aimError = aimError.toFixed(3)
