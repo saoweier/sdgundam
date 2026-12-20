@@ -7,7 +7,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
 async function run() {
   const code = es.buildSync({
     stdin: {
-      contents: "export {openOnline} from './web-parts.js'; export {stages,extraStages,loadStage} from './terrain.js'; export {arena} from './world.js'; export {arenaMotion,edgeSpawn} from './cover.js'; export {chaseCamera} from './follow.js'; export {Vector3} from 'three'",
+      contents: "export {openOnline} from './web-parts.js'; export {stages,extraStages,loadStage} from './terrain.js'; export {arenaMotion,stageSurfaces,edgeSpawn} from './cover.js'; export {chaseCamera} from './follow.js'; export {Vector3} from 'three'",
       resolveDir: process.cwd(),
     },
     globalName: 'maps', bundle: true, write: false,
@@ -22,16 +22,16 @@ async function run() {
     await page.goto('https://map.test/')
     await page.addScriptTag({content:code})
     const results = await page.evaluate(async () => {
-      const {openOnline, stages, extraStages, loadStage, arena, arenaMotion, edgeSpawn, chaseCamera, Vector3} = maps
+      const {openOnline, stages, extraStages, loadStage, arenaMotion, stageSurfaces, edgeSpawn, chaseCamera, Vector3} = maps
       const pack = await openOnline()
       const rows = []
-      for (const map of [0,1,...stages,...extraStages]) {
+      for (const map of [...stages,...extraStages]) {
         if (map.id) await pack.preload('map_' + map.id)
-        const world = map.id ? await loadStage(pack,map) : arena(map)
+        const world = await loadStage(pack,map)
         const bounds = (world.bounds || [22.93,22.93]).map(n => n * 2.5)
-        const ground = (x,z) => (world.groundAt?.(x/2.5,z/2.5) ?? 0) * 2.5
+        const {floor:ground, ceiling} = stageSurfaces(world,2.5)
         const blocks = world.blocks.map(({x,z,w,d,h}) => ({x:x*2.5,z:z*2.5,w:w*2.5,d:d*2.5,h:h*2.5}))
-        const motion = arenaMotion(blocks,bounds,ground)
+        const motion = arenaMotion(blocks,bounds,ground,ceiling)
         const {x,z} = edgeSpawn(bounds, ground, motion.clear)
         const row = {id:map.id || String(map), depth:bounds[1], x,z, gap:2*Math.hypot(x,z), camera:1, walk:8}
         for (const sign of [1,-1]) {
@@ -53,7 +53,7 @@ async function run() {
       return rows
     })
     console.table(results.map(r => Object.fromEntries(Object.entries(r).map(([k,v])=>[k,typeof v==='number'?+v.toFixed(2):v]))))
-    assert.equal(results.length,19)
+    assert.equal(results.length,require('./pvp-stages.json').length)
     for (const r of results) {
       assert.ok(r.z >= 0.75*r.depth && r.camera>0.9 && r.walk>7.8,JSON.stringify(r))
     }

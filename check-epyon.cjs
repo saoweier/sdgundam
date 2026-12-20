@@ -18,7 +18,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           build.onLoad({ filter: /battle\.js$/ }, (x) => ({
             contents: read(x.path).replace(
               '  return state\n}',
-              '  window.testBattle={me,blocks,formButton,rivals,keys,actions,clean,reset,equip,follow,refresh,step:update};state.update=()=>{};return state\n}',
+              '  window.testBattle={me,blocks,formButton,aimAt:(v)=>{assisting=false;muzzleTarget.copy(v)},startSwing,meleeContact,rivals,keys,actions,clean,reset,equip,follow,refresh,step:update};state.update=()=>{};return state\n}',
             ),
           }))
         },
@@ -97,6 +97,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
               )
               ok(!bot.down === totals.length < 8, 'early knockdown ' + totals)
               ok(!bot.statuses.size, 'ordinary blade status')
+              ok(bot.down || bot.stun >= 0.49, 'hitstun was too short '+bot.stun)
             }
           }
           keys.clear()
@@ -152,6 +153,21 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
       actions.add('fire')
       tick()
       ok(me.swing.combo===1 && !me.swing.closing && me.swing.key==='atk01_stay02','delayed second tap')
+      for (const [x,y] of [[3,3],[-3,-2],[0,2.8]]) {
+        start(2,7)
+        const point = bot.p.clone()
+        point.x += x
+        point.y += y + me.size*1.56
+        testBattle.aimAt(point)
+        const s = testBattle.startSwing(me,bot,2,0)
+        const target = {model:bot.model, size:bot.size, p:bot.p.clone()}
+        target.p.x += x
+        target.p.y += y
+        ok(testBattle.meleeContact(me,target,s.volumes[0],s.heading), 'aimed whip miss '+[x,y,s.heading,s.pitch])
+        ok(!testBattle.meleeContact(me,bot,s.volumes[0],s.heading), 'off-reticle whip hit')
+        tick()
+        ok(Math.abs(me.model.root.rotation.x+s.pitch)<.0001, 'mesh and hit pitch differ')
+      }
       // No forced stun. Check the base, middle and tip against a real hurtbox,
       // misses past the tip and on both sides, and cover in the middle.
       for (const [distance,offset,cover,expect] of [

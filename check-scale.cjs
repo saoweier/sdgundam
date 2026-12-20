@@ -29,8 +29,8 @@ const assert = require('node:assert/strict')
       await click('#panel button:last-child')
     }
     await tick(2)
-    assert.equal(await tab.locator('#stageSelect option').count(), 19)
-    for (let i = 0; i < 19; i++) {
+    assert.equal(await tab.locator('#stageSelect option').count(), require('./pvp-stages.json').length)
+    for (let i = 0; i < require('./pvp-stages.json').length; i++) {
       await click('#go')
       await tab.selectOption('#stageSelect', String(i))
       await tab.waitForFunction(() => !document.querySelector('#go').disabled, null, { polling: 60 })

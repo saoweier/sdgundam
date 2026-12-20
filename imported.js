@@ -313,7 +313,7 @@ export function imported(asset) {
     named.get('r03_bs2')?.scale.setScalar(0.000001)
     rig.updateMatrixWorld(true)
     for (const { group, bone, sparks } of blades) {
-      group.visible = striking && bone.matrixWorld.getMaxScaleOnAxis() > 0.001
+      group.visible = striking && asset.card?.id !== 17069 && !(asset.card?.id === 17068 && !key.startsWith('atk01')) && bone.matrixWorld.getMaxScaleOnAxis() > 0.001
       if (!group.visible) continue
       point(bone, group.position)
       const dir = point(bone.parent, new T.Vector3()).sub(group.position)
@@ -569,7 +569,7 @@ export function imported(asset) {
     }
     if (boosting) dash = Math.min(dash, 0.229)
     const suffix = boosting ? 'dash_' + direction : !ground ? 'jump' : move ? 'run_' + dir : 'stay'
-    if (swap < 0.24) {
+    if (swap < 0.24 && !a.pose?.blade) {
       key = 'swap01'
       phase = swap / 0.24
     } else if (a.pose?.key) {
@@ -610,6 +610,10 @@ export function imported(asset) {
   return {
     root,
     trace,
+    effectAnchor(name) {
+      const b = name !== 'null' && named.get(name)
+      return b && root.localToWorld(point(b, new T.Vector3()))
+    },
     sightOrigins: (slot) => sights?.[slot]?.map(p => root.localToWorld(p.clone())),
     emitters,
     combatScale,

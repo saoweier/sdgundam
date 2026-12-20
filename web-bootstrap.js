@@ -21,7 +21,7 @@ async function startOnline() {
     )
     await $('#pack').onchange({ target: { files: [online], value: '' } })
     if (!room) throw Error('机库载入失败')
-    const initial = [room.team[room.selected], 'map_0005']
+    const initial = [room.team[room.selected], 'map_' + stages[0].id]
     total = online.sizeOf(initial)
     await Promise.all(initial.map(online.preload))
     label.textContent = '正在装配机体与场地'
@@ -85,7 +85,7 @@ function openHall() {
             { model: await load(enemy), unit },
             { model: await load(enemy), unit },
           ]
-        if (!solo && unit.card.other) {
+        if ((!solo || awakening(unit.card)) && unit.card.other) {
           const c = current.catalog.byId.get(unit.card.nextId)
           if (c) {
             const altModel = await load(c.code, c)
@@ -97,7 +97,7 @@ function openHall() {
           }
         }
         let nextForm = null
-        const base = current.catalog.get(own)
+        const base = (self || mechs[index]).asset.card
         if (base?.other) {
           const c = current.catalog.byId.get(base.nextId)
           if (c)

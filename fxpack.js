@@ -313,12 +313,13 @@ export async function loadFX(pack, events, texture, model, card) {
     if (meleeSlots.has(slot)) return meleeSlots.get(slot)
     const gun = card?.gear[slot]
     const hit = def(gun?.hit).length ? def(gun.hit) : def(fxid(33))
-    const tint = hit.find(({color: c}) => Math.max(c.r,c.g,c.b) - Math.min(c.r,c.g,c.b) > 0.28)
+    const trail = def(gun?.trace)
+    const tint = [...trail, ...hit].find(({color: c}) => Math.max(c.r,c.g,c.b) - Math.min(c.r,c.g,c.b) > 0.28)
     const fx = {
-      ...profile('atk01_stay01', 0),
+      ...profile(gun?.action || 'atk01_stay01', 0, false, '', gun),
       kind: 'melee',
       hit,
-      color: tint?.color.clone() || new T.Color(0xff428f),
+      color: tint?.color.clone() || new T.Color(/爪|拳|格斗|脚/.test(gun?.name) ? 0xff9d29 : 0xff428f),
       impact: sounds.get(soundid(20)),
       flash: txid(803),
     }

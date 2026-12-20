@@ -18,7 +18,7 @@ window.prepare=async()=>{
  window.unit=async id=>{
   const card=pack.catalog.byId.get(id)
   await pack.preload(card.code)
-  const a=await loadUnit(pack,card.code,()=>{},base.has(id)?undefined:card)
+  const a=await loadUnit(pack,card.code,()=>{},card)
   let model
   try{
     model=imported(a)
@@ -66,7 +66,7 @@ window.prepare=async()=>{
     try{
       const cur=await p.evaluate(id=>unit(id),id)
       const {photo,...row}=cur
-      if(photo)fs.writeFileSync(path.join(dest,row.code+'.webp'),Buffer.from(photo.split(',')[1],'base64'))
+      if(photo && !process.env.ORBIT_VERIFY_ONLY)fs.writeFileSync(path.join(dest,row.code+'.webp'),Buffer.from(photo.split(',')[1],'base64'))
       rows.push([id,row.code,row.clips,!!photo])
     }catch(e){console.error(id,e.message.slice(0,120));errors.push(id)}
     if(rows.length%40===0)console.log(rows.length)
@@ -74,5 +74,6 @@ window.prepare=async()=>{
   if(!shard)console.log(await p.evaluate(()=>maps()))
   fs.writeFileSync('test-visual/all-web-'+shard+'.json',JSON.stringify(rows))
   console.log(rows.length,errors.length,errors.slice(0,5))
+  if(errors.length)process.exitCode=1
  }finally{await b.close()}
 })().catch(e=>{console.error(e.message.slice(0,400));process.exitCode=1})

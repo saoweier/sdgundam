@@ -51,16 +51,25 @@ export function meleeMotions(asset, sample) {
       const head = hammer && hammerHead.test(name)
       const beam = bladeTip.test(name)
       const hull = name === nose
-      const emitter = g.id === 28402 && /^fire0[12]$/.test(name)
+      const emitter = (g.id === 28402 && /^fire0[12]$/.test(name)) || (g.id === 42756 && name === 'fire')
+      // Both Dragon rigs also have a sheathed beamsword. Restrict the
+      // contact candidates to the deployed head blades, claws or feet.
+      const dragon = (g.id === 42757 && /^01_head_[ab]\d+$/.test(name)) ||
+        (g.id === 42759 && /^dra_[lr]$/.test(name))
+      if ((g.id === 42757 || g.id === 42759) && !dragon) continue
+      if (g.id === 42758 && !hand.test(name)) continue
+      // Include the boot meshes and toes, not just their ankle pivots.
+      const boot = g.id === 42760 && /^(?:[lr]13|bip01 [lr] toe0)$/.test(name)
+      if (g.id === 42760 && !boot && !/^bip[lr]13$/.test(name)) continue
       // 23272.ani deploys both shoulder shields as the two jaws of
       // the GN Claw. The stored hand swords travel under the fuselage.
       const jaw = (g.id === 45425 || g.id === 45235) && /^[lr]_sld0[12]$/.test(name)
-      const attachment = jaw || (/钻/.test(g.name) && /zuantou/.test(name)) ||
+      const attachment = boot || dragon || jaw || (/钻/.test(g.name) && /zuantou/.test(name)) ||
         (/风车/.test(g.name) && /^wind mil/.test(name)) ||
         (/破壁器/.test(g.name) && /^r_arm_/.test(name)) ||
         (/俯冲/.test(g.name) && /_wing|^hammer$/.test(name)) ||
         (/格斗|爪/.test(g.name) && /qianzi|maganoikutati/.test(name))
-      if (g.id === 28402 && !emitter) continue
+      if ((g.id === 28402 || g.id === 42756) && !emitter) continue
       if (nose && !hull) continue
       const links = []
       if (whip && whipEnd.test(name)) {
@@ -85,7 +94,7 @@ export function meleeMotions(asset, sample) {
       // The MOD contains a centerline for glow blades, not an edge mesh.
       // Use the weapon's transverse field for the collision thickness.
       const beamWidth = Math.min(0.62, Math.max(0.24, (g.axisX || 50) * 0.006))
-      const width = emitter ? g.extentA * 0.01 : hull ? Math.min(1.4,thickness) : links.length ? 0.16 : head ? 0.52 : beam ? beamWidth :
+      const width = emitter ? Math.max(0.24, g.extentA * 0.01) : hull ? Math.min(1.4,thickness) : links.length ? 0.16 : head ? 0.52 : beam ? beamWidth :
         Math.max(limb ? 0.3 : 0.16, Math.min(0.65, thickness))
       candidates.push({ i, name, offset, base, beam, head, limb, links, width, hull, emitter, solid, dummy:box.isEmpty() && !limb && !beam, points: [], paths: [] })
       for (let j = i; nodes[j] && !chain.has(j); j = nodes[j].parent) chain.add(j)
@@ -208,7 +217,15 @@ export function meleeMotions(asset, sample) {
 
 // Bounding dimensions only reject distant targets. The narrow test uses
 // the segments of the weapon itself at 3 samples per source animation frame.
-export function contactPose(shape, stroke) {
+// The MOD sample and the rendered rig use +Z forward. Rotate a copy of the
+// sampled segments so the next attack can reuse the original, level stroke.
+export function contactPose(shape, stroke, pitch = 0) {
+  if (pitch && stroke?.pieces.length && !shape.orbit) {
+    const sin = Math.sin(pitch), cos = Math.cos(pitch)
+    const tilt = ({ x, y, z }) => ({ x, y: y*cos + z*sin, z: z*cos - y*sin })
+    const pieces = stroke.pieces.map(([a,b,w]) => [tilt(a),tilt(b),w])
+    return contactPose(shape, {kind:stroke.kind, width:stroke.width, pieces})
+  }
   if (!stroke?.pieces.length) return { ...shape }
   if (stroke.volume?.scale === shape.scale) return stroke.volume
 
@@ -238,6 +255,7 @@ export function contactPose(shape, stroke) {
 
 // A local ribbon through sampled positions, never a canned alternating arc.
 export function motionTrail(root, glow) {
+  const white = new T.Color(0xffffff)
   const count = 24
   const geo = new T.BufferGeometry()
   const pos = new T.Float32BufferAttribute(new Float32Array(count * 9), 3)
@@ -262,6 +280,7 @@ export function motionTrail(root, glow) {
   const mesh = new T.Mesh(geo, material)
   mesh.frustumCulled = false
   const spark = glow()
+  spark.name = 'contactGlow'
   spark.material = spark.material.clone()
   root.add(mesh, spark)
   mesh.visible = spark.visible = false
@@ -274,9 +293,11 @@ export function motionTrail(root, glow) {
       const stroke = track.strokes.reduce((a, b) => (Math.abs(a.frame - f) < Math.abs(b.frame - f) ? a : b))
       if (!stroke.head && Math.abs(f - stroke.frame) > 13) return
       const list = stroke.points
+      const hand = stroke.kind === '肢体'
+      const pulse = Math.max(0, 1 - Math.abs(f - stroke.frame) / 10)
       material.color.set(stroke.head ? 0xffad44 : color || 0xff4291)
       material.opacity = stroke.head ? 0.94 : 0.8
-      const width = stroke.head ? 0.23 : 0.16
+      const width = stroke.head ? 0.23 : hand ? 0.26 : 0.18
       let stop = false
       for (let i = 0; i < count; i++) {
         const j = Math.max(0, f - i * (stroke.head ? 0.42 : 0.35))
@@ -292,12 +313,12 @@ export function motionTrail(root, glow) {
           const a = scale * (1 + (b * r) / Math.max(0.5, Math.hypot(p.x, p.z)))
           pos.setXYZ(k + b + 1, p.x * a, (p.y + b * r * 0.63) * scale, p.z * a)
         }
-        if (!i && stroke.head) {
+        if (!i && (stroke.head || pulse)) {
           spark.visible = true
-          spark.material.color.set(0xffbd5b)
-          spark.material.opacity = 0.62
+          spark.material.color.copy(material.color).lerp(white, 0.4)
+          spark.material.opacity = stroke.head ? 0.8 : 0.45 + pulse * 0.52
           spark.position.copy(p).multiplyScalar(scale)
-          spark.scale.setScalar(scale * 0.66)
+          spark.scale.setScalar(scale * ((hand ? 0.68 : 0.42) + pulse * 0.45))
         }
       }
       mesh.visible = true

@@ -51,40 +51,6 @@ export const units = [
     light: 0xc1ff36,
   },
 ]
-export const maps = [
-  {
-    name: '云港七号',
-    en: 'SKY DOCK',
-    blocks: [
-      [-9, -4, 6, 6, 4],
-      [9, 4, 6, 6, 4],
-      [-11, 11, 7, 4, 2.6],
-      [11, -11, 7, 4, 2.6],
-      [-19, -13, 4, 6, 7],
-      [19, 13, 4, 6, 7],
-    ],
-    sky: 0x7cc8f7,
-    fog: 0xd5efff,
-    accent: 0x1464ac,
-    base: 0x879eb3,
-  },
-  {
-    name: '落日环站',
-    en: 'SUNSET RING',
-    blocks: [
-      [-7, 0, 5, 11, 3],
-      [7, 0, 5, 11, 3],
-      [-16, 0, 4, 5, 6],
-      [16, 0, 4, 5, 6],
-      [-8, -15, 5, 5, 3.8],
-      [8, 15, 5, 5, 3.8],
-    ],
-    sky: 0xff9764,
-    fog: 0xffdfb0,
-    accent: 0xc45c28,
-    base: 0x91858d,
-  },
-]
 export function time(n) {
   return Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0')
 }

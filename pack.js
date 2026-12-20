@@ -1,3 +1,4 @@
+import { startingCard } from './catalog.js'
 import { readEvents, loadFX } from './fxpack.js'
 import * as T from 'three'
 const limit = 32 * 1024 * 1024
@@ -370,7 +371,12 @@ export function idleBones(nodes, tracks) {
 }
 
 export async function loadUnit(pack, id, progress, override, idleOnly = false) {
-  const { geometry, materials, nodes, refs, events } = model(await pack.read('mdrs\\' + id + '.mod'))
+  // Keep the collection key for ownership, paint and XP. Use the physical
+  // starting form for both the skeleton and its weapons, never just one.
+  const card = override || startingCard(pack.catalog, id)
+  const physical = card?.code || id
+  if (physical !== id) await pack.preload?.(physical)
+  const { geometry, materials, nodes, refs, events } = model(await pack.read('mdrs\\' + physical + '.mod'))
   const clips = new Map(),
     maps = new Map(),
     surfaces = []
@@ -432,7 +438,6 @@ export async function loadUnit(pack, id, progress, override, idleOnly = false) {
       }
     }
     check(clips.has('run_forward') && clips.has('atk02_stay'), '当前机体没有匹配的移动或射击动作')
-    const card = override || pack.catalog?.get(id)
     fx = await loadFX(pack, events, texture, model, card)
     return { nodes, geometry, surfaces, clips, id, dispose, refs, fx, card }
   } catch (e) {

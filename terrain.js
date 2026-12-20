@@ -2,47 +2,16 @@ import { bakeSurfaces } from './surfaces.js'
 import * as T from 'three'
 import { model, texture } from './pack.js'
 import { lit } from './world.js'
-// The arena sizes and limits are tuned to the scale of the current fighters.
-export const stages = [
-  { name: '环形要塞', id: '0005', scale: 0.0075, bounds: [26, 26], sky: 0x839abb, floor: 1, solid: ['1202'] },
-  {
-    name: '裂谷高地',
-    id: '0043',
-    scale: 0.015,
-    bounds: [23, 24],
-    sky: 0xbddbea,
-    floor: -62,
-    terrain: true,
-    solid: ['0851', '0852', '0853', '0857', '0858'],
-  },
-  { name: '轨道隧道', id: '0122', scale: 0.007, bounds: [14, 32], sky: 0x385279, floor: 0, solid: [] },
-]
-export const extraStages = [
-  ['0000', '极地哨所', 300, 0xc8dfef],
-  ['0006', '赤砂废城', -320, 0xe2b897],
-  ['0014', '月面船坞', -560, 0x566a92],
-  ['0027', '埋沙遗迹', -215, 0xffdaa4],
-  ['0032', '冰封盆地', 180, 0xb7d9fa],
-  ['0057', '山间基地', 0, 0x8cabb8, 0.004],
-  ['0072', '滨海街区', 0, 0x92c1dd],
-  ['0075', '海军港区', -396, 0x83aec6],
-  ['0098', '月面轨道', 273, 0x524875],
-  ['0127', '中央大道', 0, 0x94c8e8],
-  ['0132', '松林防线', 0, 0xa3c6c3],
-  ['0136', '前线仓库', 0, 0x91b7dd],
-  ['0280', '暮色空港', 0, 0xdb9b88],
-  ['0374', '风蚀荒漠', 300, 0xf7ce9b],
-].map(([id, name, floor, sky, scale = 0.006]) => ({
-  id,
-  name,
-  scale,
-  floor,
-  sky,
-  bounds: [26, 26],
-  terrain: true,
-  bake: true,
-  solid: [],
+import pool from './pvp-stages.json'
+export function stageBounds(id) {
+  // Keep both spawn points on the modeled playing surface.
+  const half = ({'0031':30,'0348':30,'0116':23,'0321':34,'0406':23,'0107':23})[id] || 42
+  return [half,half]
+}
+export const stages = pool.map(c => ({
+  ...c, id:c.trn, bounds:stageBounds(c.trn), scale:0.01, terrain:true, bake:true, solid:[],
 }))
+export const extraStages = []
 function readName(b, i) {
   let s = ''
   for (let j = i; j < i + 64 && b[j]; j += 2) s += String.fromCharCode(b[j])
@@ -75,45 +44,48 @@ async function landscape(scene, b, c, tex) {
   const heights = new Float32Array(count)
   const geo = new T.PlaneGeometry(1, 1, 256, 256)
   const v = geo.attributes.position
+  // Each TRN splat layer contains a texture, its UV basis and 257² weights.
+  // The bytes beyond the declared layer count are unrelated scene records.
+  const layerCount = d.getUint32(1056822, true)
+  if (layerCount < 1 || layerCount > 8) throw Error('地表层数不支持')
   const layers = []
-  for (let layer = 0; layer < 2; layer++) {
+  for (let layer = 0; layer < layerCount; layer++) {
     const p = 1056826 + layer * 66197
-    const uv = new T.BufferAttribute(new Float32Array(count * 2), 2)
     const path = readName(b, p)
     const map = await tex(path)
-    if (!map) throw Error('缺少地表贴图')
-    layers.push({ p, uv, map })
+    if (!map) throw Error('缺少地表贴图 ' + path)
+    const data = new T.BufferAttribute(new Float32Array(count * 3), 3)
+    geo.setAttribute('splat' + layer, data)
+    layers.push({ p, data, map, path })
   }
-  const mix = new Float32Array(count)
   for (let i = 0; i < count; i++) {
     const x = x0 + (i % n) * step,
       z = z0 + Math.floor(i / n) * step
     heights[i] = (f(30 + 4 * i) - c.floor) * s
     v.setXYZ(i, x * s, heights[i], -z * s)
-    for (const { uv, p } of layers) uv.setXY(i, x * f(p + 64) + z * f(p + 68), x * f(p + 80) + z * f(p + 84))
-    mix[i] = b[layers[1].p + 148 + i] / 255
+    for (const { data, p } of layers) data.setXYZ(i, x*f(p+64)+z*f(p+68), x*f(p+80)+z*f(p+84),
+      layerCount === 1 ? 1 : b[p+148+i]/255)
   }
-  geo.setAttribute('uv', layers[0].uv)
-  geo.setAttribute('uvRock', layers[1].uv)
-  geo.setAttribute('weight', new T.BufferAttribute(mix, 1))
   geo.computeVertexNormals()
   const mat = new T.MeshLambertMaterial({ map: layers[0].map, side: T.DoubleSide })
+  mat.customProgramCacheKey = () => 'terrain-' + layerCount
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.rock = { value: layers[1].map }
-    shader.vertexShader =
-      'attribute vec2 uvRock; attribute float weight; varying vec3 splat;\n' +
-      shader.vertexShader.replace(
-        '#include <uv_vertex>',
-        '#include <uv_vertex>\n splat = vec3(uvRock,weight);',
-      )
-    shader.fragmentShader =
-      'uniform sampler2D rock; varying vec3 splat;\n' +
-      shader.fragmentShader.replace(
-        '#include <map_fragment>',
-        'diffuseColor *= mix(texture2D(map, vMapUv), texture2D(rock, splat.xy), splat.z);',
-      )
+    const lines = fn => layers.map((l,i)=>fn(i)).join('\n') + '\n'
+    const vars = lines(i => 'varying vec3 tile'+i+';')
+    shader.vertexShader = vars + lines(i => 'attribute vec3 splat'+i+';') +
+      shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n' + lines(i => 'tile'+i+'=splat'+i+';'))
+    layers.forEach(({map},i)=>{ if(i) shader.uniforms['rock'+i] = {value:map} })
+    const samplers = lines(i => i ? 'uniform sampler2D rock'+i+';' : '')
+    const mix = lines(i => 'floorColor += texture2D('+(i ? 'rock'+i : 'map')+',tile'+i+'.xy)*tile'+i+'.z;')
+    shader.fragmentShader = vars + samplers + shader.fragmentShader.replace('#include <map_fragment>',
+      'vec4 floorColor = vec4(0.0);\n'+mix+'\ndiffuseColor *= floorColor;')
   }
-  scene.add(new T.Mesh(geo, mat))
+  const surface = new T.Mesh(geo, mat)
+  // The arena's black collision sheet lies just above the modeled floor.
+  // Keep the heights for movement but let the textured floor win the depth test.
+  if (layers.length === 1 && /2259\.txr$|3126\.txr$/.test(layers[0].path)) surface.position.y = -0.045
+  surface.userData.tiles = layers.map(l=>l.map)
+  scene.add(surface)
   const ground = (x, z) => {
     const u = T.MathUtils.clamp((x / s - x0) / step, 0, 255.999),
       v = T.MathUtils.clamp((-z / s - z0) / step, 0, 255.999)
@@ -137,7 +109,7 @@ export async function loadStage(pack, c) {
   const b = await pack.read('trns\\' + c.id + '.trn'),
     d = new DataView(b.buffer)
   // Same centimetre-to-scene conversion for TRN geometry, props and firing ranges.
-  // Retain a playable subset of each map, bounded by its actual grid.
+  // Bound play by the origin and tile span from this TRN.
   const span = d.getFloat32(18, true) * 256
   const bounds = c.bounds.map((r, i) => {
     const start = d.getFloat32(1056814 + i * 4, true)
@@ -270,7 +242,7 @@ export async function loadStage(pack, c) {
     trnScale: s,
     peak,
     ceilingAt,
-    corridor: c.id === '0122',
+    stageId: c.id,
     groundAt: groundAt || undefined,
     props: objects.length,
   }

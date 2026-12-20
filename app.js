@@ -12,16 +12,16 @@ import { family, footprint, meleeShape, weaponDistance } from './collision.js'
 import { weaponIcon, drawWeapon } from './weapon-icons.js'
 import { applyReference, grade } from './reference.js'
 import { collection } from './collection.js'
-import { readCatalog, tune, weaponSpec, skillRequirement } from './catalog.js'
+import { awakening, readCatalog, tune, weaponSpec, skillRequirement } from './catalog.js'
 import { presets, starters, compatible } from './roster.js'
-import { stages, extraStages, loadStage } from './terrain.js'
+import { stages, loadStage } from './terrain.js'
 import { openPack, loadUnit } from './pack.js'
 import { imported } from './imported.js'
 import * as T from 'three'
 import { robot } from './mech.js'
 import { poses, periods } from './motion.js'
-import { dock, arena } from './world.js'
-import { units, maps, time } from './data.js'
+import { dock } from './world.js'
+import { units, time } from './data.js'
 import { battle } from './battle.js'
 const $ = (s) => document.querySelector(s)
 const icon = {
@@ -253,7 +253,7 @@ let page = 'hangar',
 const camera = new T.PerspectiveCamera(26, 1, 0.1, 300),
   hangar = dock(),
   mechs = units.map((_, i) => robot(i)),
-  worlds = maps.map((_, i) => arena(i))
+  maps = [], worlds = []
 const canvas = renderer?.domElement
 const deck = $('#studio'),
   scrub = $('.scrub input')
@@ -606,7 +606,8 @@ $('#details').onclick = () => {
       ' m（跟踪不限距离）',
   )
   if (u.kit && u.kit !== '0000') add('整备方案', kitLabel(u.kit))
-  if (c.other)
+  if (awakening(c)) add('技能变身', c.passives.find(s => s.id === awakening(c)).name + ' · 发动时自动切换')
+  else if (c.other)
     add('形态切换　·　R', c.other.toUpperCase() + '　' + (c.reversible ? '双向变形' : '本次出击仅可切换一次'))
   for (const [index, p] of c.passives.entries()) add(p.name + '　·　' + skillRequirement(p, index, 101, 0, false, progress?.level), p.desc, null, p)
   add(
@@ -704,6 +705,8 @@ $('#details').onclick = () => {
 }
 const previews = []
 function mapUI() {
+  $('#map').hidden = !maps.length
+  if (!maps.length) return
   if (previews.length) $('#map img').src = previews[mapIndex]
   $('#map b').textContent = maps[mapIndex].name
   $('#map small').textContent = maps[mapIndex].id
@@ -713,6 +716,7 @@ function mapUI() {
 const stageSelect = $('#stageSelect')
 function releaseWorld(world) {
   world?.scene.traverse((obj) => {
+    obj.userData.tiles?.slice(1).forEach(t => t.dispose())
     obj.geometry?.dispose()
     for (const mat of [obj.material].flat()) {
       mat?.map?.dispose()
@@ -722,7 +726,7 @@ function releaseWorld(world) {
 }
 let lastExtra = -1
 async function switchStage(index) {
-  if (stageSelect.disabled) return
+  if (stageSelect.disabled || !maps[index]) return
   if (!worlds[index]) {
     stageSelect.disabled =
       $('#map').disabled =
@@ -802,17 +806,6 @@ function preview(only) {
     if (only === undefined) $('#choices').append(b)
     else $('#choices').children[i].replaceWith(b)
   })
-  if (renderer && only === undefined)
-    for (let { scene } of worlds) {
-      renderer.setSize(612, 232, false)
-      temp.aspect = 612 / 232
-      temp.fov = 40
-      temp.position.set(22, 11, 22)
-      temp.lookAt(-8, 4, -5)
-      temp.updateProjectionMatrix()
-      renderer.render(scene, temp)
-      previews.push(canvas.toDataURL())
-    }
 }
 const defaults = units.map((u) => ({ ...u })),
   originals = mechs.slice()
@@ -955,12 +948,12 @@ let pack,
 async function expandStages() {
   if (!pack || stagePack === pack) return
   const entries = []
-  for (const c of pack.online ? stages.slice(0, 1) : stages) {
+  for (const c of stages.slice(0, 1)) {
     try {
       feedback.textContent = '加载地图 · ' + c.name
       const world = await loadStage(pack, c)
       const cam = new T.PerspectiveCamera(50, 612 / 232, 0.1, 300)
-      cam.position.set(...(c.id === '0122' ? [8, 13, 28] : [14, 15, 23]))
+      cam.position.set(14, 15, 23)
       cam.lookAt(0, 2, 0)
       renderer.setSize(612, 232, false)
       renderer.render(world.scene, cam)
@@ -969,25 +962,25 @@ async function expandStages() {
       console.warn(c.id, e.message)
     }
   }
-  if (!entries.length) return
-  const old = worlds.splice(2)
+  if (!entries.length) throw Error('无法装载对战地图')
+  const old = worlds.splice(0)
   for (const world of old) releaseWorld(world)
   lastExtra = -1
-  previews.length = maps.length = 2
+  previews.length = maps.length = 0
   for (const [world, c, img] of entries) {
     maps.push(c)
     worlds.push(world)
     previews.push(img)
   }
-  for (const c of pack.online ? [...stages.slice(1), ...extraStages] : extraStages) {
+  for (const c of stages.slice(1)) {
     maps.push(c)
     worlds.push(null)
     previews.push('')
   }
   stageSelect.hidden = false
   stageSelect.replaceChildren(...maps.map((m, i) => new Option((m.id || 'OR') + ' · ' + m.name, i)))
-  mapIndex = 2
-  stageSelect.value = '2'
+  mapIndex = 0
+  stageSelect.value = '0'
   stagePack = pack
   mapUI()
   resize()
@@ -1378,6 +1371,7 @@ function leave(next = 'hangar') {
   if (next === 'hangar' && room) select(selected)
 }
 function start(arena = null, nextForm = null) {
+  if (!worlds[mapIndex]) return sayMapError()
   if (match) match.dispose()
   allowPortrait = false
   show('game')
@@ -1440,6 +1434,7 @@ function start(arena = null, nextForm = null) {
   preferLandscape()
 }
 function openStages() {
+  if (!maps.length) return $('#import').click()
   stageSelect.hidden = false
   stageSelect.replaceChildren(...maps.map((m, i) => new Option(m.name, i)))
   stageSelect.value = String(mapIndex)
@@ -1458,6 +1453,8 @@ $('#go').onclick = openStages
 let last = performance.now(),
   still = matchMedia('(prefers-reduced-motion:reduce)').matches
 function frame(t) {
+  // An isolated rendering error must not strand all mobile controls.
+  requestAnimationFrame(frame)
   let dt = Math.max(0, Math.min(0.08, (t - last) / 1000))
   last = t
   if (page === 'hangar') {
@@ -1490,6 +1487,5 @@ function frame(t) {
     match.update(dt)
     renderer.render(worlds[mapIndex].scene, camera)
   }
-  requestAnimationFrame(frame)
 }
 if (renderer) requestAnimationFrame(frame)

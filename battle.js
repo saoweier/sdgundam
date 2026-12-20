@@ -26,7 +26,7 @@ import {
 import { ammoBand, damageScale, intersect } from './ordnance.js'
 import { weaponIcon, drawWeapon } from './weapon-icons.js'
 import { particles, skillTint } from './particles.js'
-import { gainSP, modifiers, skillRequirement, weaponSpec, createRack, tickRack, ready, spend, spendShot, shotPower } from './catalog.js'
+import { awakening, gainSP, modifiers, skillRequirement, weaponSpec, createRack, tickRack, ready, spend, spendShot, shotPower } from './catalog.js'
 import { shotCamera } from './special.js'
 import { remotePod, slashArc, bolt, flash as muzzleFlash, impact, fxTrack } from './effects.js'
 import * as T from 'three'
@@ -346,7 +346,8 @@ export function battle({
     morph = null,
     formCD = 0,
     disposed = false
-  formButton.hidden = !me.u.card?.other
+  const automatic = awakening(original.unit.card)
+  formButton.hidden = !!automatic || !me.u.card?.other
   formButton.disabled = true
   formButton.classList.remove('alt', 'timed')
   if (me.u.card?.other) {
@@ -498,7 +499,7 @@ export function battle({
     showWeapon(weapon)
     describeUltimate()
     formButton.classList.toggle('alt', alt)
-    formButton.hidden = alt && !original.unit.card.reversible
+    formButton.hidden = !!automatic || (alt && !original.unit.card.reversible)
   }
   function changeForm() {
     if (
@@ -529,8 +530,32 @@ export function battle({
     burst(me)
     if (!sample(me.model.asset.fx.sound(key), 0.17)) beep(270, 0.27, 840)
   }
+  function transformPulse(source, targets) {
+    const radius = 6
+    const obj = fx(scene, ring, 0xffc239, center(source))
+    obj.rotation.x = Math.PI / 2
+    obj.scale.setScalar(0.1)
+    fxs.push({ obj, life: 0.44, wave: radius / (12 * 0.44) })
+    for (const target of targets) {
+      if (!target.hp || target.protected || (target === me && casting) ||
+          center(target).distanceTo(center(source)) > radius) continue
+      target.stun = Math.max(target.stun, 0.75)
+      interrupt(target)
+    }
+  }
   function updateForm(dt) {
+    if (!net && !remoteAlt && opponent?.alt && bot.hp && !bot.protected &&
+        bot.litSkills.some(s => s.id === awakening(remoteBase.unit.card))) mirrorForm(true)
     if (!other) return
+    if (automatic) {
+      if (!alt && me.hp && !me.protected && !casting && me.litSkills.some(s => s.id === automatic)) {
+        interrupt(me)
+        swapForm(true)
+        if (automatic === 70077) transformPulse(me, rivals)
+        say(me.litSkills.find(s => s.id === automatic)?.name || me.u.card.title, 0.85)
+      }
+      return
+    }
     formCD = Math.max(0, formCD - dt)
     const parked = alt ? original : other
     if (parked.rack) {
@@ -551,8 +576,8 @@ export function battle({
     syncFormButton()
   }
   function syncFormButton() {
-    if (!other) return
-    formButton.hidden = alt && !original.unit.card.reversible
+    if (!other || automatic) return
+    formButton.hidden = !!automatic || (alt && !original.unit.card.reversible)
     formButton.classList.remove('down')
     formButton.querySelector('span').textContent = morph
       ? '变形中'
@@ -1001,7 +1026,7 @@ export function battle({
   $('#field').dataset.match = net ? 'peer' : arena ? 'cpu' : 'quick'
   const transmit = (type, data = {}) => net?.send({ type, round, ...data })
   function mirrorForm(next) {
-    if (!net || remoteAlt === next || !opponent?.alt) return
+    if ((!net && !awakening(remoteBase.unit.card)) || remoteAlt === next || !opponent?.alt) return
     const rig = next ? opponent.alt : remoteBase
     bot.fade.restore()
     const old = bot.model.root
@@ -1023,6 +1048,7 @@ export function battle({
     scene.add(bot.model.root)
     contact = (me.size + bot.size) * 0.5
     remoteAlt = next
+    if (next && awakening(remoteBase.unit.card) === 70077) transformPulse(bot, [me])
   }
   const safeVec = (v) =>
     Array.isArray(v) && v.length === 3 && v.every((n) => Number.isFinite(n) && Math.abs(n) < 5000)
@@ -1104,7 +1130,7 @@ export function battle({
       const i = drones.findIndex((p) => p.a === me && p.serial === d.serial)
       if (i >= 0) removeDrone(i, true)
     } else if (d.type === 'swing' && [0, 1, 2].includes(d.slot) && bot.rack[d.slot].melee) {
-      startSwing(bot, me, d.slot, Number.isInteger(d.combo) && d.combo >= 0 && d.combo < 9 ? d.combo : 0)
+      startSwing(bot, me, d.slot, Number.isInteger(d.combo) && d.combo >= 0 && d.combo < 9 ? d.combo : 0, d)
     } else if (d.type === 'cutSwing' && bot.striking) {
       bot.striking = 0
       bot.action.swap = true
@@ -1333,11 +1359,7 @@ export function battle({
     fPressed = null
     manualFire = mouseAssist = assisting = false
     actions.clear()
-    stick = null
-    outer = false
-    pad.classList.remove('sprint')
-    sx = sy = 0
-    pad.firstChild.style.transform = ''
+    releaseStick()
     buttons.forEach((k) => $('#' + k).classList.remove('down'))
   }
   clean()
@@ -1485,7 +1507,7 @@ export function battle({
     const trigger = e.target.closest('#fire')
     if (touchLock && autoAim) {
       if (trigger && e.button === 0) {
-        if (!me.rack[weapon].melee && !me.rack[weapon].utility && trim?.id == null) {
+        if ((!me.rack[weapon].melee || directed(me.u.card?.gear[weapon])) && !me.rack[weapon].utility && trim?.id == null) {
           trim = {
             id: e.pointerId,
             startX: e.clientX,
@@ -1587,27 +1609,45 @@ export function battle({
     sy = -y / d
     pad.firstChild.style.transform = 'translate(' + sx * radius + 'px,' + -sy * radius + 'px)'
   }
+  function releaseStick(e) {
+    if (e && e.pointerId !== stick) return
+    stick = null
+    outer = false
+    pad.classList.remove('sprint')
+    sx = sy = 0
+    pad.firstChild.style.transform = ''
+  }
   on(pad, 'pointerdown', (e) => {
-    if (stick !== null) return
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    // A missing cancel/lost-capture must never reserve the pad indefinitely.
+    // Only another contact starting on the pad can take it over.
+    releaseStick()
     stick = e.pointerId
-    pad.setPointerCapture(stick)
+    try { pad.setPointerCapture(stick) } catch { /* window listeners still receive the pointer */ }
     move(e)
   })
-  on(pad, 'pointermove', move)
-  on(pad, 'lostpointercapture', (e) => {
-    if (stick === e.pointerId) {
-      stick = null
-      outer = false
-      pad.classList.remove('sprint')
-      sx = sy = 0
-      pad.firstChild.style.transform = ''
-    }
-  })
+  on(window, 'pointermove', move)
+  for (const event of ['pointerup','pointercancel','lostpointercapture']) {
+    window.addEventListener(event, releaseStick, { capture:true, signal:events.signal })
+  }
+  on(window, 'pagehide', clean)
+  for (const event of ['touchend','touchcancel']) {
+    on(window, event, e => {
+      if (e.touches.length) return
+      releaseStick()
+      // Keep queued taps, discard stale touch holds (a stuck fire button
+      // continuously enters melee and makes movement appear unresponsive).
+      held.clear()
+      tilt.clear()
+      lookPointers.clear()
+      buttons.forEach(k => $('#' + k).classList.remove('down'))
+    })
+  }
   for (let key of buttons) {
     let el = $('#' + key)
     on(el, 'pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return
-      el.setPointerCapture(e.pointerId)
+      try { el.setPointerCapture(e.pointerId) } catch { /* handled by the window release below */ }
       if (key === 'assist') {
         if (!movie && !state.paused && !state.waiting) {
           if (touchLock) lockPress = { id: e.pointerId, start: performance.now() }
@@ -1626,6 +1666,7 @@ export function battle({
       }
     })
     const release = (e) => {
+      if (held.get(e.pointerId) !== key) return
       if (key === 'assist' && lockPress?.id === e.pointerId) {
         if (e.type === 'pointerup') {
           checkHold()
@@ -1637,7 +1678,7 @@ export function battle({
       tilt.delete(e.pointerId)
       if (![...held.values()].includes(key)) el.classList.remove('down')
     }
-    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) on(el, event, release)
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) on(window, event, release)
     on(el, 'click', (e) => {
       if (!e.detail && !movie && !state.paused) {
         if (key === 'assist') toggleAssist()
@@ -1779,7 +1820,7 @@ export function battle({
     s.start = t
     a.action.punch = true
     if (a === me) {
-      transmit('swing', { slot: a.strikeSlot, combo: s.combo })
+      transmit('swing', { slot: a.strikeSlot, combo: s.combo, heading: s.heading, pitch: s.pitch })
       if (!sample(a.model.asset?.fx.sound(s.key || 'atk01_stay01'), 0.15)) beep(660, 0.14, 117)
     }
   }
@@ -1804,23 +1845,39 @@ export function battle({
     const yaw = me.model.root.rotation.y
     return delta.x * Math.sin(yaw) + delta.z * Math.cos(yaw) >= 0.92
   }
+  function directed(g, stroke) {
+    return stroke?.kind === '鞭节' || stroke?.kind === '喷口估算' || /鞭|龙爪|伸缩|火焰喷射/.test(g?.name)
+  }
+  function meleeAim(a, target, g, stroke, remote) {
+    const manual = a === me && kinds && !assisting
+    const delta = manual ? forward : target.p.clone().sub(a.p)
+    if (!directed(g, stroke)) return { heading: Math.atan2(delta.x, delta.z), pitch: 0 }
+    if (remote && Number.isFinite(remote.heading) && Number.isFinite(remote.pitch))
+      return { heading: remote.heading, pitch: clamp(remote.pitch, -1, 1) }
+    const corrected = a === me && (trim?.x || trim?.y)
+    const point = manual || corrected ? muzzleTarget.clone() : center(target)
+    const ray = point.sub(center(a))
+    const span = Math.hypot(ray.x, ray.z)
+    return { heading: Math.atan2(ray.x, ray.z), pitch: clamp(Math.atan2(ray.y, span), -1, 1) }
+  }
   function nextVolume(a, slot) {
     const w = a.rack[slot], plan = w.sequence[nextCut(a, slot)]
     const g = a.u.card?.gear[slot]
-    return contactPose(meleeShape(g, a.size), a.model.trace?.(g, plan)?.strokes[0])
+    const stroke = a.model.trace?.(g, plan)?.strokes[0]
+    const aim = meleeAim(a, a === me ? bot : me, g, stroke)
+    return { ...contactPose(meleeShape(g, a.size), stroke, aim.pitch), heading: aim.heading }
   }
-  function startSwing(a, target, slot, remoteIndex) {
+  function startSwing(a, target, slot, remoteIndex, remote) {
     const g = a.u.card?.gear[slot]
     const shape = meleeShape(g, a.size)
     const w = a.rack[slot]
     shape.combo = (remoteIndex ?? nextCut(a, slot)) % w.sequence.length
     Object.assign(shape, swingTime(w, shape.combo, a.mods.rate))
     shape.track = a.model.trace?.(g, shape)
-    shape.volumes = shape.hits.map((_,i) => contactPose(shape, shape.track?.strokes[i]))
+    Object.assign(shape, meleeAim(a, target, g, shape.track?.strokes[0], remote))
+    shape.volumes = shape.hits.map((_,i) => contactPose(shape, shape.track?.strokes[i], shape.pitch))
     shape.reach = shape.volumes[0].reach
     const delta = target.p.clone().sub(a.p)
-    shape.heading =
-      a === me && kinds && !assisting ? Math.atan2(forward.x, forward.z) : Math.atan2(delta.x, delta.z)
     // Only an infinite-ammo opener has a free approach. A follow-up
     // (including wraparound while held) continues the existing chain.
     const previous = a.swing
@@ -2264,7 +2321,8 @@ export function battle({
         : target.protected || a.down
           ? a.model.root.rotation.y
           : Math.atan2(d.x, d.z)
-    a.model.root.rotation.y = a === bot && remotePose && !a.striking ? remotePose.angle : heading
+    const tilt = a.striking && !a.swing?.closing ? a.swing?.pitch || 0 : 0
+    a.model.root.rotation.set(-tilt, a === bot && remotePose && !a.striking ? remotePose.angle : heading, 0, 'YXZ')
     a.model.advance(t, dt, {
       ...input,
       down: a.down,
@@ -2276,6 +2334,28 @@ export function battle({
       z: input.z * Math.cos(heading) + input.x * Math.sin(heading),
       pitch: clamp(Math.atan2(d.y, horizontal), -0.68, 0.68),
     })
+    if (input.pose?.blade && a.model.asset) {
+      const swing = a.swing
+      const { fx } = a.model.asset
+      const frame = a.model.root.userData.frame
+      const previous = swing.fxFrame ?? -1
+      // Consume all crossed MOD light markers, even on a slow frame. Some
+      // clips repeat the same bone/path several times at a single cue.
+      const seen = new Set()
+      for (const event of fx.events.get(swing.key)?.lights || []) {
+        if (event.frame <= previous || event.frame > frame || !fx.def(event.path).length) continue
+        const key = event.bone + '/' + event.path
+        if (seen.has(key) || seen.size >= 4) continue
+        seen.add(key)
+        const marker = fx.profile(swing.key, event.frame, false, event.bone, a.u.card.gear[a.strikeSlot])
+        const muzzle = fx.def(event.path)
+        const anchor = a.model.effectAnchor(event.bone) || center(a)
+        const color = muzzle[0].color || marker.color
+        localFx.push(muzzleFlash(scene, { ...marker, muzzle, color, size: a.size * 1.2 }, anchor))
+        swing.lastLight = event.path
+      }
+      swing.fxFrame = frame
+    }
     a.action = { x: 0, z: 0 }
   }
   function barrelBase(a, tip, facing) {
@@ -2330,7 +2410,7 @@ export function battle({
       const swing = me.striking && me.strikeSlot === weapon ? me.swing : null
       const shape = swing?.volumes[swing.nextPart] || nextVolume(me, weapon)
       const delta = bot.p.clone().sub(me.p).setY(0)
-      const heading = swing?.heading ?? Math.atan2(delta.x, delta.z)
+      const heading = swing?.heading ?? shape.heading
       if (meleeContact(me, bot, shape, heading)) return true
       // A facing lunge can close the horizontal gap, never a height gap.
       if (spec.cap || me.rooted || (swing && !swing.closing)) return false
@@ -3220,6 +3300,7 @@ export function battle({
     // Move the real aim point on the plane through the target. The same
     // point drives the sight, projectile direction and peer shot packet.
     const shifted = !!(trim && (trim.x || trim.y))
+    if (assisting && directed(me.u.card?.gear[weapon])) muzzleTarget.copy(center(bot))
     if (shifted) {
       const depth = -muzzleTarget.clone().applyMatrix4(camera.matrixWorldInverse).z
       const height = (2 * depth) / camera.projectionMatrix.elements[5]
@@ -3347,7 +3428,7 @@ export function battle({
     field.dataset.cast = movie ? 'movie' : casting?.mode || castResult
     field.dataset.pulses = String(pulseHits)
     field.dataset.map = String(mapIndex)
-    field.dataset.form = me.model.asset?.id || ''
+    field.dataset.form = me.u.card?.code || me.model.asset?.id || ''
     field.dataset.changing = morph?.key || (morph ? 'switch' : '')
     field.dataset.exhaust = String(me.model.root.userData.exhaust || 0)
     field.dataset.motion = me.model.root.userData.motion || ''

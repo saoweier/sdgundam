@@ -29,7 +29,7 @@ import {tune,readCatalog} from './catalog.js'
 import {family,multiHits,downThreshold} from './collision.js'
 import {compatible} from './roster.js'
 import {battle} from './battle.js'
-import {arena} from './world.js'
+import {stages,loadStage} from './terrain.js'
 import * as T from 'three'
 window.prepare=async(files,combos)=>{
 const pack=await openPack(files)
@@ -47,7 +47,7 @@ pack.read=async key=>{
 }
 const defaults=units.map(x=>({...x}))
 const camera=new T.PerspectiveCamera(53,2,.05,116)
-const world=arena(0)
+const world=await loadStage(pack,stages[0])
 const renderer=new T.WebGLRenderer()
 renderer.setSize(256,128)
 const noop=()=>{}

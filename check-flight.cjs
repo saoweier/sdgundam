@@ -46,7 +46,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
     await p.waitForSelector('#boot', { state: 'detached' })
     await p.tap('#go')
     await p.tap('#cpuRoom')
-    for (const index of [10, 5, 14, 16]) {
+    for (const index of [10, 3, 8, 9]) {
       await p.selectOption('[name=map]', String(index))
       await p.selectOption('#selfPick', 'fszy1')
       await p.selectOption('#rivalPick', 'fengling1')
@@ -69,6 +69,8 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           for (let z = -bounds[1] + 6; z < bounds[1] - 6; z += 1) {
             const roof = groundAt(x, z)
             if (roof < 16 || (best && roof <= best.roof) || !motion.clear(x, z, roof, r)) continue
+            // Require a landing pad, not a single peak that drops away under braking.
+            if ([-0.5,0.25,0.5,0.75,1].some(dx => Math.abs(groundAt(x+dx,z)-roof) >= 0.8)) continue
             const y = groundAt(x - 6, z)
             if (y > roof - 12 || !motion.clear(x - 6, z, y, r)) continue
             let clear = true

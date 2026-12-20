@@ -103,7 +103,7 @@ export function meleeContact(a, b, shape, heading, impact) {
 export function hitStop(target, points, melee) {
   const bulk = bounded(target.size / 0.52, 0.76, 1.4)
   const frames = melee
-    ? bounded(26 + points / 40 - (bulk - 1) * 9, 23, 38)
+    ? bounded(36 + points / 40 - (bulk - 1) * 9, 34, 48)
     : bounded(3.5 + points / 85, 4, 12)
   return ((target.mods.cleanse ? 0.5 : 1) * frames) / 60
 }

@@ -26,7 +26,7 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),ass
  const roster=await p.locator('.pick span').allTextContents()
  console.log(roster,await p.locator('#stageSelect option').count())
  assert.equal(await p.getAttribute('#hangar','data-unit'),'FSZY1');assert.ok(await p.isHidden('#roster'));assert.equal(await p.locator('#gearList button').count(),4)
- assert.equal(await p.locator('#stageSelect option').count(),19)
+ assert.equal(await p.locator('#stageSelect option').count(),require('./pvp-stages.json').length)
  assert.equal(await p.locator('#codes option').count(),473)
  console.log('initial',parts.size);assert.ok(parts.size<40)
  assert.equal(counts.get(interrupted),3)
@@ -49,7 +49,7 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),ass
  await p.screenshot({path:'test-visual/skill-details.png'})
  await p.tap('#panel button:last-child')
  await p.tap('#go')
- await p.tap('#cpuRoom');assert.equal(await p.locator('[name=map] option').count(),20)
+ await p.tap('#cpuRoom');assert.equal(await p.locator('[name=map] option').count(),1+require('./pvp-stages.json').length)
  await p.tap('#roomAction')
  await p.waitForFunction(()=>document.querySelector('#roomAction').innerText==='开始对战')
  await p.tap('#roomAction')
@@ -75,7 +75,7 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),ass
  assert.deepEqual(await p.locator('#weapons canvas, #ult canvas').evaluateAll(nodes=>nodes.map(c=>c.dataset.texture)),['2028','2092'])
  await p.screenshot({path:'test-visual/host-battle.png'})
  await p.tap('#pause');await p.tap('#panel button:last-child');await p.tap('#exitHall');await p.tap('#exitHall')
- for(const i of Array.from({length:19},(_,n)=>String((n+1)%19))){
+ for(const i of Array.from({length:require('./pvp-stages.json').length},(_,n)=>String((n+1)%require('./pvp-stages.json').length))){
    await p.locator('#stageSelect').evaluate((e,i)=>{e.value=i;e.dispatchEvent(new Event('change'))},i)
    await p.waitForFunction(()=>!document.querySelector('#stageSelect').disabled)
    assert.equal(await p.inputValue('#stageSelect'),i)

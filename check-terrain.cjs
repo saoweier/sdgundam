@@ -8,7 +8,7 @@ async function run() {
   const code = es.buildSync({
     stdin: {
       contents:
-        "export {openOnline} from './web-parts.js'; export {stages,extraStages,loadStage} from './terrain.js'; export {arena} from './world.js'; export {arenaMotion,stageSurfaces} from './cover.js'; export {Vector3} from 'three'",
+        "export {openOnline} from './web-parts.js'; export {stages,extraStages,loadStage} from './terrain.js'; export {arenaMotion,stageSurfaces} from './cover.js'; export {Vector3} from 'three'",
       resolveDir: process.cwd(),
     },
     globalName: 'maps',
@@ -27,12 +27,12 @@ async function run() {
     await page.goto('https://map.test/')
     await page.addScriptTag({ content: code })
     const results = await page.evaluate(async () => {
-      const { openOnline, stages, extraStages, loadStage, arena, arenaMotion, stageSurfaces, Vector3 } = maps
+      const { openOnline, stages, extraStages, loadStage, arenaMotion, stageSurfaces, Vector3 } = maps
       const pack = await openOnline()
       const rows = []
-      for (const map of [0, 1, ...stages, ...extraStages]) {
+      for (const map of [...stages, ...extraStages]) {
         if (map.id) await pack.preload('map_' + map.id)
-        const world = map.id ? await loadStage(pack, map) : arena(map)
+        const world = await loadStage(pack, map)
         const bounds = (world.bounds || [22.93, 22.93]).map((n) => n * 2.5)
         const { floor: ground, ceiling, sky } = stageSurfaces(world, 2.5)
         const blocks = world.blocks.map(({ x, z, w, d, h }) => ({
@@ -115,7 +115,7 @@ async function run() {
         ),
       ),
     )
-    assert.equal(results.length, 19)
+    assert.equal(results.length, require('./pvp-stages.json').length)
     for (const r of results) {
       assert.ok(r.ceiling >= r.max + 10, r.id + ' height')
       assert.ok(r.test > 900 && r.stuck === 0, r.id + ' walkable lanes')

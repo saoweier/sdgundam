@@ -111,7 +111,7 @@ export async function readSkills(pack, mask) {
   mask ??= padding(await pack.read('gdrs\\0237.gdt'))
   return records(await pack.read('gdrs\\0253.gdt'), 882, mask, passive)
 }
-export async function readCatalog(pack) {
+export async function readCatalog(pack, inspect) {
   const raw = await pack.read('gdrs\\0237.gdt'),
     mask = padding(raw)
   const guns = await readWeapons(pack, mask)
@@ -123,6 +123,7 @@ export async function readCatalog(pack) {
       .match(/^mdrs\\([\w.-]+)\.mod$/)?.[1]
     const hp = id(r, 321)
     if (!models.has(code) || hp < 3000 || hp > 100000) return
+    inspect?.(id(r, 0), [575,579,585,589,593,597].map(p => id(r,p)))
     return {
       code,
       title: text(r, 5),
@@ -157,6 +158,20 @@ export async function readCatalog(pack) {
   byModel.byId = units
   if (!byModel.size) throw Error('未找到匹配的数据')
   return byModel
+}
+// Explicit normal -> awakened pairs present in the web roster. Both records
+// point to one another, just like a manual transform, even for passive changes.
+const awakenings = new Map([
+  [17068, 70077], [17063, 70077], [18025, 70201], [24992, 70482],
+])
+export function awakening(card) {
+  const skill = awakenings.get(card?.id)
+  return card?.other && skill && card.passives.some(s => s.id === skill) ? skill : null
+}
+export function startingCard(catalog, id) {
+  const picked = catalog?.get(id)
+  const prior = catalog?.byId?.get(picked?.nextId)
+  return prior?.nextId === picked?.id && awakening(prior) ? prior : picked
 }
 export function tune(card, defaults) {
   const [blade, main, aux, special] = card.gear
@@ -253,7 +268,7 @@ export function modifiers(card, hp, sp = 0, lastLife = false, level = maxLevel) 
     }
     if (s.fuel) m.fuel += clip(s.fuel / 100, -0.35, 1)
     else if (/推进槽|气槽容量|推进燃料增加|气槽提升|附加燃料/.test(d + s.name)) m.fuel += 0.2
-    if (/回气|气槽恢|气槽回|推进恢复|推进力恢复/.test(d)) m.charge += clip(s.recovery || 0.35, 0.25, 1)
+    if (/回气|气槽恢|气槽回|推进恢复|推进力恢复|推进器恢复/.test(d)) m.charge += clip(s.recovery || 0.35, 0.25, 1)
     if (/不消耗|无限推进|无限气槽|燃料消耗为[0零]/.test(d)) {
       m.free = true
       m.freeLift = !/平推/.test(d)
@@ -397,4 +412,22 @@ export async function readEffects(pack) {
     charge: float(r, 123),
   }))
   return { guns, effects }
+}
+
+// 0254 combines mission and versus records. Restrict to the mode-enabled
+// block and a reviewed allow-list, never choose by TRN filename alone.
+export async function readVersus(pack, recordsToUse) {
+  const mask = padding(await pack.read('gdrs\\0237.gdt'))
+  const stages = records(await pack.read('gdrs\\0254.gdt'), 844, mask, r => {
+    const key = id(r,0)
+    const path = text(r,209).toLowerCase()
+    if (key < 100145 || key > 100202 || !r[509] || !r[520] || !r[521] ||
+        !/^trns\\\d{4}\.trn$/.test(path)) return
+    return {record:key, name:text(r,9), trn:path.slice(5,9), modes:[...r.slice(509,522)].join('')}
+  })
+  return recordsToUse.map(id=>{
+    const stage = stages.get(id)
+    if (!stage) throw Error('缺少有效对战场地 '+id)
+    return stage
+  })
 }
