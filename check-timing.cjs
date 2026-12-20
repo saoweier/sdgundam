@@ -82,7 +82,8 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
       }
       for (const [n, p] of w.sequence.entries()) {
         const label = [code, slot + 1, n + 1]
-        assert.ok(p.first > 0 && p.first < p.duration && p.cancel > 0 && p.interval > 0, label.toString())
+        const immediate = w.melee && w.cap > 0 && !(w.continuousSpin && n > 0)
+        assert.ok((immediate ? p.first === 0 : p.first > 0) && p.first < p.duration && p.cancel > 0 && p.interval > 0, label.toString())
         if (w.melee) {
           swings++
           contacts += p.hits.length
@@ -91,7 +92,7 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
           const fast = swingTime(w, n, 1.25)
           assert.ok(fast.duration < p.duration && fast.cancel < p.cancel)
           assert.ok(
-            p.hits.every((v, j) => v > 0 && v <= p.duration && (!j || v > p.hits[j - 1])),
+            p.hits.every((v, j) => (j === 0 && immediate ? v === 0 : v > 0) && v <= p.duration && (!j || v > p.hits[j - 1])),
             label.toString(),
           )
         } else if (p.shots) {

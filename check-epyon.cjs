@@ -65,7 +65,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
 
       const bot = rivals[0]
       ok(document.querySelector('#field').dataset.weapon === '1', 'wrong starter')
-      const start = (slot, d, stun = 30) => {
+      const start = (slot, d, stun = 0) => {
         clean()
         reset()
         equip(slot)
@@ -80,7 +80,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
       const log = []
       for (const fps of [15, 30, 60, 120]) {
         for (const hold of [false, true]) {
-          start(0, 1.65, hold ? 0.4 : 30)
+          start(0, 1.65)
           const totals = []
           if (hold) keys.add('KeyJ')
           for (let frame = 0; frame < fps * 6 && !bot.down; frame++) {
@@ -115,7 +115,9 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           'empty rush ' + [fps, distance, me.en],
         )
         tick(1, fps)
-        ok(!me.striking && !me.swing.nextPart && !bot.stagger, 'timeout')
+        ok(me.striking && !me.swing.closing && !me.swing.nextPart && !bot.stagger, 'timeout must start a swing')
+        tick(Math.ceil(.19*fps),fps)
+        ok(me.swing.nextPart === 1 && !bot.stagger, 'empty swing should consume the first cue')
         start(0, 1.6)
         actions.add('fire')
         tick(1, fps)
@@ -141,17 +143,84 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           ok(bot.en > 0, 'did not recover')
         } else ok(!bot.rack[1].ammo, 'ammo not emptied')
       }
-      start(0, 1.62)
+      // Live defender, no pre-applied hit stun. Strike while the AI has
+      // already started to raise its rifle, then give it a clear firing lane.
+      start(2,10)
+      bot.cd=0
+      tick()
+      ok(bot.windup && bot.windup.slot===1,'rifle did not start')
+      bot.p.copy(me.p)
+      bot.p.z-=1.58
+      follow(.1)
       actions.add('fire')
-      tick(18)
-      ok(bot.stagger === 125, 'first')
-      equip(1)
-      tick(12)
+      tick()
+      ok(!bot.windup && bot.mods.jammed && !bot.rack[1].ammo, 'failed to cancel pending fire')
+      const last=bot.lastShot
+      bot.p.z=me.p.z-10
+      for(let f=1;f<180;f++){
+        tick()
+        ok(bot.lastShot===last && !bot.windup && bot.mods.jammed && bot.rack[1].ammo===0,'shot during jam '+f)
+      }
+      tick(2)
+      ok(!bot.mods.jammed && !bot.rack[1].ammo,'jam/reload boundary')
+      for(let f=0;f<300 && bot.lastShot===last;f++)tick()
+      ok(bot.lastShot>last,'rifle never recovered')
+      for(const fps of [15,30,60,120]){
+        for(const hold of [false,true]){
+          start(0,1.65)
+          actions.add('fire')
+          let first=-1,stationary=null,victim=null
+          const totals=[]
+          for(let f=0; f<fps*3 && totals.length<5; f++){
+            if(first>=0 && f===first+Math.ceil(fps*0.09)){
+              equip(1)
+              actions.add('fire')
+              if(hold)keys.add('KeyJ')
+            } else if(!hold && first>=0 && f>first+Math.ceil(fps*0.09) && f%Math.ceil(.13*fps)===0)actions.add('fire')
+            const hp=bot.hp
+            // A fresh stick input during a strike cannot move it.
+            // Between strikes the player is free to reposition.
+            if(me.striking > 1/fps+1e-7 && !me.swing.closing) {
+              keys.add('KeyD')
+              keys.add('ShiftLeft')
+            }
+            tick(1,fps)
+            keys.delete('KeyD')
+            keys.delete('ShiftLeft')
+            if(me.striking && !me.swing.closing) {
+              stationary??=me.p.clone()
+              ok(me.p.distanceTo(stationary)<.005,'moving attack '+f)
+            }
+            if(bot.hp!==hp){
+              if(first<0){
+                first=f
+                victim=bot.p.clone()
+                ok(f/fps >= 0.15+me.swing.hits[0]-1e-5,'no opening windup')
+              }
+              totals.push(bot.lastImpact.total)
+              if(totals.length>1)ok(me.swing.nextPart===1 && bot.en===0,'no direct paid hit')
+            }
+            if(first>=0){
+              ok(bot.p.distanceTo(victim)<.005 && !bot.striking && !bot.windup && bot.stun>0,'counter gap '+[fps,hold,f,totals])
+              ok(me.hp===me.u.hp,'counter hit')
+            }
+          }
+          keys.clear()
+          ok(totals.join()==='125,155,185,215,245' && me.rack[1].ammo===0,'1+2 '+[fps,hold,totals])
+          log.push({fps,hold,mixed:totals})
+        }
+      }
+      // A defender that already began its free melee rush is interrupted
+      // before the first cue by a finite-ammo melee weapon.
+      start(1,1.6)
+      bot.cd=0
+      tick(3)
+      ok(bot.striking && bot.swing.closing, 'defender needs opener')
       actions.add('fire')
-      tick(20)
-      ok(bot.stagger === 155 && !bot.en, 'mixed combo ' + bot.stagger)
-      tick(85)
-      ok(!bot.stagger, 'stale meter')
+      tick()
+      ok(bot.stun && !bot.striking && !bot.swing && me.hp===me.u.hp && bot.stagger===30, 'counter windup not interrupted')
+      tick(86)
+      ok(!bot.stagger,'stale meter')
       return log
     })
     console.log(JSON.stringify(data))

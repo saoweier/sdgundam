@@ -125,7 +125,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
         equip(2)
         bot.p.copy(me.p)
         bot.p.z -= me.rack[2].melee ? 1.45 : key === 'guided' ? 16 : 9
-        bot.stun = bot.lockTime = key === 'stun' ? 0 : 60
+        bot.stun = bot.lockTime = ['stun','empty'].includes(key) ? 0 : 60
         me.sp = 0
         refresh(me, true)
         if (key === 'pods') {
@@ -269,8 +269,13 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           if (key === 'mark') ok(bot.marked, 'mark')
           if (key === 'empty') {
             ok(bot.rack[1].cap && bot.rack.every((w) => !w.cap || (!w.ammo && w.timer > 0)), 'wipe')
+            const last = bot.lastShot
+            tick(120)
+            ok(bot.mods.jammed && bot.lastShot === last && !bot.rack[1].ammo,'shooting or refilling during fault')
+            tick(61)
+            ok(!bot.mods.jammed && bot.lastShot === last,'fault release')
             tick(Math.ceil(bot.rack[1].refill * 60) + 5)
-            ok(bot.rack[1].ammo > 0, 'reload')
+            ok(bot.rack[1].ammo > 0 || bot.lastShot > last, 'reload')
           }
           if (key === 'drain') ok(!bot.en && bot.depleted, 'boost')
           if (key === 'stun') ok(bot.stun > 0.4 && !bot.down, 'stun')

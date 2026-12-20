@@ -53,7 +53,7 @@ export function timing(g, i, asset) {
   const blade = g ? g.type === 1 && !podSpec(g) : i === 0
   const factor = bound(Number.isFinite(g?.factor) && g.factor > 0 ? g.factor : 1.5, 0.7, 4)
   const explicit = seconds(g?.intervalFrames)
-  return sequences(g, i, asset, blade).map((key) => {
+  return sequences(g, i, asset, blade).map((key, index) => {
     const event = asset?.fx?.events?.get(key)
     const end = asset?.clips?.get(key)?.end || (blade ? 18 : 30)
     const cues = !blade ? dischargeFrames(event, end) : [...new Set(event?.fire || [])].filter((n) => n >= 0 && n <= end).sort((a, b) => a - b)
@@ -68,15 +68,23 @@ export function timing(g, i, asset) {
       const hits = Array.from({ length: parts }, (_, n) =>
         duration * (cues.length ? bound(cues[n] / end, 0.025, 0.96) : ratio + (0.88 - ratio) * n / parts),
       )
-      const first = hits[0]
-      const cancel = Math.min(duration, Math.max(first + 0.026, close * duration))
+      // Ammo melee enters at its first contact pose. Preserve every
+      // later marker and the full clip coordinates for bone sampling.
+      // The hammer spin's subsequent clips run without another input.
+      const instant = g?.rounds > 0 && !(g.id === 42126 && index > 0)
+      const skip = instant ? hits[0] : 0
+      const span = Math.max(0.15, duration - skip)
+      const first = hits[0] - skip
+      const cancel = Math.min(span, Math.max(first + 0.026, close * duration - skip))
       return {
         key,
         first,
-        duration,
+        entry: skip / duration,
+        contactPhases: hits.map(h => h / duration),
+        duration: span,
         cancel,
-        hits,
-        interval: Math.max(explicit, duration),
+        hits: hits.map(h => h - skip),
+        interval: Math.max(explicit, span),
         lock: explicit,
         marker,
       }
@@ -122,7 +130,8 @@ export function swingTime(w, index, rate) {
 
 // Start raising a single-shot weapon during the tail of its cooldown.
 // The actual discharge still has to wait for cd == 0, including after a swap.
-export function canAim(w, rate, windup = null) {
+export function canAim(w, rate, windup = null, jammed = false) {
+  if (jammed) return false
   if (windup?.next) return true
   const p = w.sequence[0]
   return (!w.cap || w.ammo > 0) && w.cd <= (p.single || p.shots ? p.first / rate : 0) + 1e-7
@@ -131,6 +140,10 @@ export function canAim(w, rate, windup = null) {
 // Shared by the player and practice opponent. The shot is committed at its cue.
 // Releasing a tap keeps that shot, while a swap or stun explicitly discards it.
 export function aimShot(a, slot, now) {
+  if (a.mods.jammed) {
+    a.windup = null
+    return false
+  }
   const w = a.rack[slot],
     p = w.sequence[0]
   if (a.windup === null) {

@@ -89,7 +89,7 @@ export function meleeMotions(asset, sample) {
         c.points.push(m.getMaxScaleOnAxis() > 0.01 && point.lengthSq() < 100 ? point : null)
       }
     }
-    const hits = plan.hits.map((h) => (h / plan.duration) * steps)
+    const hits = (plan.contactPhases || plan.hits.map(h => h / plan.duration)).map(phase => phase * steps)
     const strokes = hits.map((frame, n) => {
       const begin = Math.max(0, Math.floor(Math.max(frame - 9, n ? (hits[n - 1] + frame) / 2 : 0)))
       const end = Math.min(

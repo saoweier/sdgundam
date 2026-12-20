@@ -354,7 +354,7 @@ export function tickRack(a, dt) {
   a.rack.forEach((w, i) => {
     w.late = w.cd > 0 ? Math.max(0, dt - w.cd) : 0
     w.cd = w.cd - dt < 1e-7 ? 0 : w.cd - dt
-    if (w.timer <= 0) return
+    if (w.timer <= 0 || (a.mods.jammed && !w.melee && !w.utility)) return
     w.timer = Math.max(0, w.timer - dt * a.mods.reload[i])
     if (w.timer <= 0) {
       w.ammo = w.full ? w.cap : Math.min(w.cap, w.ammo + 1)

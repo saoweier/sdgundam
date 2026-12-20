@@ -68,7 +68,9 @@ export function effectFor(g) {
   }
   // Instant effects, scripted movement and shields have no usable duration
   // or reduction coefficient in these fields. Keep their adaptations explicit.
-  if (key === 'empty' || key === 'repair') e.time = 0
+  // 59005 has a one-frame drain event. The lockout is an arena rule.
+  if (key === 'empty') e.time = 3
+  if (key === 'repair') e.time = 0
   if (key === 'blink') e.time = 0.15
   if (key === 'stun') e.stun = e.time
   if (key === 'disable') e.stun = 0.62
@@ -96,7 +98,7 @@ export function effectDetail(g) {
   const e = effectFor(g)
   const extra = {
     cloak: '解除普通锁定，雷达或标记可看穿',
-    empty: '清空有限弹仓，立即重新装填',
+    empty: '清空有限弹仓，封锁射击并暂停枪械装填，解除后重新装填',
     drain: '推进槽清空，期间无法推进或回气',
     reload: '装填速度减半',
     root: '不能移动或推进，仍可射击',
@@ -141,6 +143,7 @@ export function searchable(c) {
 export function applyModifiers(a, m) {
   const active = a.statuses
   m.response = 1
+  m.jammed = active.has('empty')
   a.stealth = active.has('cloak')
   a.marked = active.has('mark')
   a.rooted = active.has('root')
@@ -168,7 +171,7 @@ export function statusLine(a) {
     a.statuses.values(),
     (e) =>
       e.label +
-      ({ cloak: '·隐身', drain: '·清气', empty: '·清弹', stun: '·硬直', slow: '·减速', root: '·定身' }[
+      ({ cloak: '·隐身', drain: '·清气', empty: '·禁射', stun: '·硬直', slow: '·减速', root: '·定身' }[
         e.key
       ] || '') +
       (e.time ? ' ' + (Math.ceil(e.left * 10) / 10).toFixed(1) + 's' : ''),

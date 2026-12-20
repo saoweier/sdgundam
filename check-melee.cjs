@@ -167,14 +167,15 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
         [6, 0],
         [0, 6],
       ])
-      tick(16)
+      tick(1)
       const late = rivals[1],
         initial = late.hp
       late.p.copy(me.p)
       late.homeX = late.p.x += 2
-      tick(7)
+      const untilNext = Math.ceil(me.swing.hits[1]*60)
+      tick(untilNext-1)
       ok(late.hp === initial, 'banked miss')
-      tick(9)
+      tick(1)
       ok(late.hp < initial && late.stagger === 10, 'late entrant')
       testBattle.stagger(me, 200, true)
       const saved = late.hp
@@ -189,7 +190,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
       const first = [],
         contacts = []
       keys.add('KeyJ')
-      for (let i = 0; i < 70; i++) {
+      for (let i = 0; i < 73; i++) {
         const h = rivals.map((r) => r.hp)
         tick()
         if (h.join() !== rivals.map((r) => r.hp).join())
