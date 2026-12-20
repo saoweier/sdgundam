@@ -598,7 +598,7 @@ $('#details').onclick = () => {
     '机动与索敌 · 试玩换算',
     '步行 ' + u.speed.toFixed(2) + ' m/s　推进 ' + (u.speed * u.thrust).toFixed(2) + ' m/s' +
       '　推进槽 ' +
-      u.boost +
+      u.boost + '　每秒消耗 ' + (c.burn || 24) + '　持续推进 ' + (u.boost / (c.burn || 24)).toFixed(2) + ' 秒' +
       '　响应 ' +
       u.response.toFixed(2) +
       '　资料索敌值 ' +
@@ -637,7 +637,8 @@ $('#details').onclick = () => {
     const detail =
       cls === 'melee'
         ? (shape.orbit ? '　周身环扫 ' : '　触及 ') + minReach + (minReach===maxReach?'':'–'+maxReach) + ' m　' +
-          (!w.cap ? '起手滑行 0.15–1 秒，免耗气，结束出刀　' : '原地即时出招　') +
+          (!w.cap ? '免耗气推进 0.15–1 秒，停步出刀　' : '原地即时出招　') +
+          (!w.cap && w.sequence.length > 1 ? '收刀后 1.05 秒内可续段　' : '') +
           (w.continuousSpin ? '点按一次耗 1 发，连续硬直　' :
           (w.sequence.length > 1 ? (w.cap ? '每套耗 1 发，' : '') + '连按 ' + w.sequence.length + ' 段　' : '')) +
           w.sequence.map(p => p.hits.length).join(' + ') + ' 次判定'
@@ -654,9 +655,7 @@ $('#details').onclick = () => {
           g.factor.toFixed(2) +
           (i === 3 ? '' : detail) +
           (i < 3 && !w.utility ? '　每击倒地值 ' + w.stagger + ' / 1000' : '') +
-          '　距离 ' +
-          (i === 3 ? ultimateSpec(g).range : weaponDistance(g)) +
-          ' m' +
+          (i < 3 && cls === 'melee' ? '' : '　距离 ' + (i === 3 ? ultimateSpec(g).range : weaponDistance(g)) + ' m') +
           (w.pod
             ? '　追击间隔 ' + w.pod.cadence + ' 秒　最多同时 ' + w.pod.limit + ' 枚'
             : i !== 3 && !w.utility && w.path.speed

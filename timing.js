@@ -72,15 +72,21 @@ export function timing(g, i, asset) {
       // later marker and the full clip coordinates for bone sampling.
       // The hammer spin's subsequent clips run without another input.
       const instant = g?.rounds > 0 && !(g.id === 42126 && index > 0)
+      // Epyon's last cue is one frame before full extension. The paid
+      // strike starts in the contact pose, so show that extension on hit.
+      const extended = instant && /鞭/.test(g.name) && parts === 1 && cue >= end - 1
       const skip = instant ? hits[0] : 0
-      const span = Math.max(0.15, duration - skip)
+      // Short default clips used to loop immediately (e.g. 8 frames).
+      // Stretch only the recovery, never the hit cues or swap cancel.
+      const recovery = !g?.rounds ? Math.min(duration + 0.1, 18 / (30 * factor)) : 0
+      const span = Math.max(0.15, duration - skip, recovery)
       const first = hits[0] - skip
       const cancel = Math.min(span, Math.max(first + 0.026, close * duration - skip))
       return {
         key,
         first,
-        entry: skip / duration,
-        contactPhases: hits.map(h => h / duration),
+        entry: extended ? 1 : skip / duration,
+        contactPhases: hits.map(h => extended ? 1 : h / duration),
         duration: span,
         cancel,
         hits: hits.map(h => h - skip),
@@ -115,6 +121,16 @@ export function timing(g, i, asset) {
     const cancel = Math.min(interval, Math.max(0.025, duration * (close - ratio)))
     return { key, first, duration, cancel, interval, lock: interval, marker }
   })
+}
+
+// Play back through the last hit at the source rate, then ease through
+// the remaining poses over the full recovery window.
+export function swingPhase(s, remaining) {
+  const elapsed = s.duration - remaining
+  const stop = s.hits.at(-1)
+  const at = s.contactPhases.at(-1)
+  if (elapsed < stop) return s.entry + (at - s.entry) * elapsed / stop
+  return at + (1 - at) * (elapsed - stop) / Math.max(1e-7, s.duration - stop)
 }
 
 export function swingTime(w, index, rate) {

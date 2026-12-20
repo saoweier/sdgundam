@@ -216,7 +216,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
             if (slot === 0 && code === 'fszy1') {
               place(0)
               keys.add('KeyJ')
-              tick(25)
+              tick(34)
               ok(me.swing.combo === 1, 'second swing')
               keys.clear()
               tick(36)

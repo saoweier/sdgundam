@@ -1,4 +1,4 @@
-import { meleeMotions, motionTrail } from './melee-motion.js'
+import { bladeTip, bladeLength, meleeMotions, motionTrail } from './melee-motion.js'
 import { bodyFor } from './body.js'
 import { timing, dischargeFrames } from './timing.js'
 import { weaponSockets } from './sockets.js'
@@ -137,7 +137,7 @@ export function imported(asset) {
   )
   const stowed = ['03sr_bs', '03sl_bs', 'br'].map((n) => named.get(n)).filter(Boolean)
   const blades = [...named]
-    .filter(([name]) => /^beam[ _-]?(sword|saber)[ _-]?\d*$/i.test(name))
+    .filter(([name]) => bladeTip.test(name))
     .map(([,bone]) => bone)
     .map((bone) => {
       const group = new T.Group()
@@ -319,7 +319,7 @@ export function imported(asset) {
       const dir = point(bone.parent, new T.Vector3()).sub(group.position)
       group.visible = dir.lengthSq() > 0.0001
       dir.normalize()
-      sparks.forEach((s, i) => s.position.copy(dir).multiplyScalar(-0.12 * i))
+      sparks.forEach((s, i) => s.position.copy(dir).multiplyScalar(-bladeLength * i / (sparks.length - 1)))
     }
     for (const [bone, obj] of jets) {
       obj.visible = thrust > 0

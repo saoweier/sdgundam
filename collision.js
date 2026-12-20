@@ -71,7 +71,7 @@ export function meleeShape(g, size) {
     charge: bounded((g?.range || 650) / 100, 3, 12),
   }
 }
-export function meleeContact(a, b, shape, heading) {
+export function meleeContact(a, b, shape, heading, impact) {
   const dx = b.p.x - a.p.x,
     dz = b.p.z - a.p.z
   const d = Math.hypot(dx, dz)
@@ -79,15 +79,20 @@ export function meleeContact(a, b, shape, heading) {
   const radius = b.model?.body?.radius ?? b.size * 1.13
   if (d > shape.reach + radius || y + shape.lift < b.p.y || y - shape.lift > b.p.y + 3.4 * b.size)
     return false
-  if (shape.path) {
+  if (shape.pieces) {
     const sin = Math.sin(heading), cos = Math.cos(heading)
     const local = { size: b.size, model: b.model,
       p: { x: dx*cos-dz*sin, y: b.p.y-a.p.y, z: dx*sin+dz*cos } }
-    const hammer = { width: 0.52, height: 0.52 }
-    const grip = { x:0, y:1.56*a.size, z:0 }
-    return shape.path.some((p,i,list) => p.z > 0 &&
-      (Number.isFinite(sweep(grip,p,local,hammer)) ||
-        (i>0 && Number.isFinite(sweep(list[i-1],p,local,hammer)))))
+    for (const [p,q,width] of shape.pieces) {
+      const u = sweep(p, q, local, { width, height:width })
+      if (!Number.isFinite(u)) continue
+      if (impact) {
+        const x = p.x + (q.x-p.x)*u, z = p.z + (q.z-p.z)*u
+        impact.set(a.p.x + x*cos + z*sin, a.p.y + p.y + (q.y-p.y)*u, a.p.z - x*sin + z*cos)
+      }
+      return true
+    }
+    return false
   }
   if (d < 0.001) return true
   heading += shape.bias || 0

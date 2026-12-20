@@ -1,11 +1,17 @@
 import * as T from 'three'
+import { bodyFor } from './body.js'
+
+// Both the renderer and the trace use this same blade in studio units.
+export const bladeLength = 17 * 0.12
+const whipEnd = /^(sld_hr2|sw_head[12])$/
+const whipLink = /^(sld_hr1_\d+|road\d+|sw_move_core[12])$/
 
 // Bones are in MOD units. Work on a separate pose so seeking the contact
 // frames never changes the rendered pose, blending, jets or muzzle sockets.
 const hammerHead = /^(hammer|hammer-02|hhammer_a(063|126)|gnhm(b|c|c01|_l))$/
-const bladeTip = /^beam[ _-]?(sword|saber)[ _-]?\d*$/i
+export const bladeTip = /^beam[ _-]?(sword|saber|blade)[ _-]?\d*$/i
 const hand = /^(bip[lr]03|[lr]03([-_]hand|_?[abc])?|bip01 [lr] hand|[lr]0c_[123]a)$/
-const edge = /sword|saber|blade|katana|knife|axe|claw|scythe|^bs_[a-z]_\d+|(^|_)bs[rl]?\d*$/i
+const edge = /bayonet|sword|saber|blade|katana|knife|axe|claw|scythe|^bs_[a-z]_\d+|(^|_)bs[rl]?\d*$/i
 const unit = new T.Vector3(0.1, 0.1, -0.1)
 export function meleeMotions(asset, sample) {
   const { nodes, clips, geometry } = asset
@@ -26,9 +32,14 @@ export function meleeMotions(asset, sample) {
     const key = g.id + '/' + plan.key
     if (cache.has(key)) return cache.get(key)
     const hammer = /流星锤|神锤|破碎球/.test(g.name)
-    const kick = /踢|蹴/.test(g.name)
+    const whip = /鞭/.test(g.name)
+    const beamLength = bladeLength * bodyFor(asset.card).top / 3.77
+    const kick = /踢|蹴|腿|脚/.test(g.name)
     const fist = /拳|格斗|掌|冲撞/.test(g.name)
     const noHands = !nodes.some((n) => hand.test(n.name))
+    // Body strikes use the deployed nose or shield. On Delta the hand
+    // bones scale to zero throughout this clip as the aircraft unfolds.
+    const nose = {42137:'01',46537:'del1',46696:'sld001'}[g.id]
     const candidates = []
     const chain = new Set()
     for (const [i, { name }] of nodes.entries()) {
@@ -39,15 +50,41 @@ export function meleeMotions(asset, sample) {
       if (hidden) continue
       const head = hammer && hammerHead.test(name)
       const beam = bladeTip.test(name)
+      const hull = name === nose
+      const emitter = g.id === 28402 && /^fire0[12]$/.test(name)
+      const attachment = (/钻/.test(g.name) && /zuantou/.test(name)) ||
+        (/风车/.test(g.name) && /^wind mil/.test(name)) ||
+        (/破壁器/.test(g.name) && /^r_arm_/.test(name)) ||
+        (/俯冲/.test(g.name) && /_wing|^hammer$/.test(name)) ||
+        (/格斗|爪/.test(g.name) && /qianzi|maganoikutati/.test(name))
+      if (g.id === 28402 && !emitter) continue
+      if (nose && !hull) continue
+      const links = []
+      if (whip && whipEnd.test(name)) {
+        // Trace through the articulated links, not a line from torso to tip.
+        for (let j = nodes[i].parent; nodes[j] && whipLink.test(nodes[j].name); j = nodes[j].parent)
+          if (!offsets()[j].isEmpty()) links.unshift(j)
+      }
       const limb = hand.test(name) || (noHands && /^[lr]02$/.test(name)) || (kick && /^bip[lr]13$/.test(name))
-      if (!head && !limb && !beam && !edge.test(name)) continue
+      if (!hull && !attachment && !emitter && !links.length && !head && !limb && !beam && !edge.test(name)) continue
       const box = offsets()[i]
       const offset = box.getCenter(new T.Vector3())
-      if (!head && !beam && !limb && !box.isEmpty()) {
-        for (const k of ['x', 'y', 'z'])
-          offset[k] = Math.abs(box.max[k]) > Math.abs(box.min[k]) ? box.max[k] : box.min[k]
+      const base = offset.clone()
+      const dims = box.getSize(new T.Vector3())
+      const axis = ['x','y','z'][dims.toArray().indexOf(Math.max(...dims.toArray()))]
+      const solid = !head && !beam && !limb && !links.length && !box.isEmpty()
+      if (solid) {
+        const outer = Math.abs(box.max[axis]) > Math.abs(box.min[axis])
+        offset[axis] = outer ? box.max[axis] : box.min[axis]
+        base[axis] = outer ? box.min[axis] : box.max[axis]
       }
-      candidates.push({ i, name, offset, beam, head, limb, points: [] })
+      const thickness = dims.toArray().sort((a,b)=>a-b)[1] * 0.1
+      // The MOD contains a centerline for glow blades, not an edge mesh.
+      // Use the weapon's transverse field for the collision thickness.
+      const beamWidth = Math.min(0.62, Math.max(0.24, (g.axisX || 50) * 0.006))
+      const width = emitter ? g.extentA * 0.01 : hull ? Math.min(1.4,thickness) : links.length ? 0.16 : head ? 0.52 : beam ? beamWidth :
+        Math.max(limb ? 0.3 : 0.16, Math.min(0.65, thickness))
+      candidates.push({ i, name, offset, base, beam, head, limb, links, width, hull, emitter, solid, dummy:box.isEmpty() && !limb && !beam, points: [], paths: [] })
       for (let j = i; nodes[j] && !chain.has(j); j = nodes[j].parent) chain.add(j)
     }
     const tracks = new Map(clip.tracks.map((tr) => [tr.id, tr.channels]))
@@ -81,35 +118,82 @@ export function meleeMotions(asset, sample) {
       for (const c of candidates) {
         const m = matrices[c.i]
         const point = c.offset.clone().applyMatrix4(m).multiply(unit)
-        if (c.beam && nodes[c.i].parent >= 0) {
-          // Same direction and length as the emissive blade in imported.js.
+        const path = []
+        if (c.emitter) {
+          // Flamethrower is type 1, but its reach is the jet from the two
+          // fire sockets. The table length and spread are approximations.
+          path.push(point.clone())
+          point.z += g.range / 100
+        } else if (c.links.length) {
+          for (const id of c.links) {
+            const link = offsets()[id].getCenter(new T.Vector3()).applyMatrix4(matrices[id]).multiply(unit)
+            path.push(link)
+          }
+        } else if (c.beam && nodes[c.i].parent >= 0) {
           const parent = new T.Vector3().setFromMatrixPosition(matrices[nodes[c.i].parent]).multiply(unit)
-          point.addScaledVector(point.clone().sub(parent).normalize(), 0.204)
+          path.push(point.clone())
+          point.addScaledVector(point.clone().sub(parent).normalize(), beamLength)
+        } else if (!c.head && !c.limb) {
+          path.push(c.base.clone().applyMatrix4(m).multiply(unit))
         }
-        c.points.push(m.getMaxScaleOnAxis() > 0.01 && point.lengthSq() < 100 ? point : null)
+        const visible = m.getMaxScaleOnAxis() > 0.01 && point.lengthSq() < (c.links.length ? 900 : 100)
+        c.points.push(visible ? point : null)
+        if (c.links.length && path.length) {
+          const tip = point.clone().sub(path.at(-1)).normalize()
+          path.push(point, point.clone().addScaledVector(tip, offsets()[c.i].getSize(p).length() * 0.05))
+        } else path.push(point)
+        c.paths.push(visible ? path : null)
       }
     }
     const hits = (plan.contactPhases || plan.hits.map(h => h / plan.duration)).map(phase => phase * steps)
     const strokes = hits.map((frame, n) => {
-      const begin = Math.max(0, Math.floor(Math.max(frame - 9, n ? (hits[n - 1] + frame) / 2 : 0)))
+      const begin = Math.max(0, Math.floor(Math.max(frame - (hammer ? 9 : 15), n ? (hits[n - 1] + frame) / 2 : 0)))
       const end = Math.min(
         steps,
-        Math.ceil(Math.min(frame + 6, n + 1 < hits.length ? (hits[n + 1] + frame) / 2 : steps)),
+        Math.ceil(Math.min(frame + (hammer || whip ? 6 : 12), n + 1 < hits.length ? (hits[n + 1] + frame) / 2 : steps)),
       )
-      let best = null,
-        score = -Infinity
+      let best = null, score = -Infinity
       for (const c of candidates) {
-        const pts = c.points.slice(begin, end + 1).filter(Boolean)
+        const start = c.links.length ? Math.max(begin, Math.floor(frame) - 1) : begin
+        const pts = c.points.slice(start, end + 1).filter(Boolean)
         if (pts.length < 2) continue
-        const forward = Math.max(...pts.map((v) => v.z))
+        const forward = Math.max(...pts.map((v) =>
+          v.z - Math.max(0, v.y - 2, -v.y) * 1.3 - Math.abs(v.x) * 0.25))
         const travel = Math.max(...pts.map((v) => v.distanceTo(pts[0])))
-        const value =
-          forward + Math.min(1.7, travel) * 0.66 + (c.head ? 10 : c.beam && !fist ? 0.46 : c.limb ? 0 : 0.18)
+        const value = forward + Math.min(1.7, travel) * 0.66 +
+          (c.dummy ? -0.35 : 0) + (kick && /beamblade|13$/.test(c.name) ? 0.7 : 0) +
+          (c.links.length ? 20 : c.head ? 10 : c.beam && !fist ? 0.46 : c.limb ? 0 : 0.18)
         if (value > score) {
-          best = { bone: c.name, head: c.head, points: c.points, frame, pts }
+          best = { bone: c.name, head: c.head, points: c.points, frame, pts, start, candidate: c }
           score = value
         }
       }
+      if (!best) return null
+      const c = best.candidate
+      const pieces = []
+      // Include the active off-hand blade on dual wield rigs.
+      for (const part of candidates) {
+        if (part !== c) {
+          if (c.links.length || c.hull || (c.head && !part.head)) continue
+          if (!part.beam && !part.limb && !part.solid && !part.emitter) continue
+          if (!part.paths.slice(begin, end+1).some(path=>path?.some(p=>p.z>0.45 && p.y>=0 && p.y<2.3))) continue
+        }
+        let prev
+        for (let f = best.start; f <= end; f++) {
+          const path = part.paths[f]
+          if (!path) { prev = null; continue }
+          for (let j = 0; j < path.length; j++) {
+            if (j) pieces.push([path[j-1], path[j], part.width])
+            if (prev && prev[j].distanceTo(path[j]) < 1.65) pieces.push([prev[j], path[j], part.width])
+            else if (!j && path.length === 1) pieces.push([path[j], path[j], part.width])
+          }
+          prev = path
+        }
+      }
+      delete best.candidate
+      best.pieces = pieces
+      best.width = c.width
+      best.kind = c.emitter ? '喷口估算' : c.hull ? '机首' : c.links.length ? '鞭节' : c.head ? '锤头' : c.beam ? '光刃' : c.limb ? '肢体' : '兵器'
       return best
     })
     const result = strokes.every(Boolean) ? { strokes, steps, hammer: strokes.some((h) => h.head) } : null
@@ -119,42 +203,34 @@ export function meleeMotions(asset, sample) {
   return trace
 }
 
-// Use the sector actually traversed around this cue. Retain a forward core
-// for body contact and for rigs with hilt markers but no modeled blade.
+// Bounding dimensions only reject distant targets. The narrow test uses
+// the segments of the weapon itself at 3 samples per source animation frame.
 export function contactPose(shape, stroke) {
-  if (!stroke) return { ...shape }
-  const pts = stroke.pts
-  const max = Math.max(...pts.map((v) => Math.hypot(v.x, v.z)))
-  const scale = shape.scale
-  if (shape.orbit) {
-    const reach = Math.max(shape.reach, max + 0.2)
-    return { ...shape, reach, height: pts.reduce((sum, v) => sum + v.y, 0) / pts.length, lift: 0.48 * scale }
+  if (!stroke?.pieces.length) return { ...shape }
+  if (stroke.volume?.scale === shape.scale) return stroke.volume
+
+  let reach = 0, low = Infinity, high = -Infinity, min = Math.PI, max = -Math.PI
+  for (const [from,to,width] of stroke.pieces) for (const v of [from,to]) {
+    const radius = width / 2
+    reach = Math.max(reach, Math.hypot(v.x, v.z) + radius)
+    low = Math.min(low, v.y - radius)
+    high = Math.max(high, v.y + radius)
+    const a = Math.atan2(v.x,v.z)
+    min = Math.min(min, a)
+    max = Math.max(max, a)
   }
-  const front = pts.filter((v) => v.z > 0.25 * scale)
-  if (!front.length) return { ...shape }
-  const angles = front.map((v) => Math.atan2(v.x, v.z))
-  const core = shape.angle * 0.56
-  const pad = stroke.head ? 0.24 : 0.34
-  const left = Math.max(-1.65, Math.min(-core, Math.min(...angles) - pad))
-  const right = Math.min(1.65, Math.max(core, Math.max(...angles) + pad))
-  const depth = Math.max(...front.map((v) => v.z))
-  const reach = stroke.head
-    ? Math.max(1.3 * scale, depth + 0.24)
-    : Math.max(shape.reach * 0.85, Math.min(shape.reach * 1.3, depth + shape.reach * 0.44))
-  const low = Math.min(...front.map((v) => v.y)),
-    high = Math.max(...front.map((v) => v.y))
-  // On the compact Breaker Ball swings use the actual arc, not the
-  // bounding sector (a diagonal uppercut would otherwise hit out to the side).
-  const path = stroke.bone === 'hammer' ? pts : null
-  return {
-    ...shape,
-    path,
-    reach,
-    angle: (right - left) / 2,
-    bias: (right + left) / 2,
-    height: (low + high) / 2,
-    lift: (high - low) / 2 + Math.max(0.32, shape.lift * 0.65),
+  const volume = {
+    ...shape, reach, angle: (max-min)/2, bias: (max+min)/2,
+    height: (low+high)/2, lift: (high-low)/2,
+    kind: stroke.kind, pieces: stroke.pieces, width: stroke.width,
   }
+  // A full rotation sweeps the chain as well as the hammer head.
+  if (shape.orbit && stroke.head) {
+    volume.angle = Math.PI
+    volume.pieces = null
+  }
+  stroke.volume = volume
+  return volume
 }
 
 // A local ribbon through sampled positions, never a canned alternating arc.

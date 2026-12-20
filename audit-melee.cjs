@@ -16,7 +16,7 @@ new Function(
         "export { bodyFor } from './body.js'",
         "export { meleeMotions, contactPose } from './melee-motion.js'",
         "export { sample } from './imported.js'",
-        "export { meleeShape } from './collision.js'",
+        "export { meleeShape, meleeContact } from './collision.js'",
       ].join('\n'),
     },
     format: 'cjs',
@@ -44,6 +44,7 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
   for (const c of base) if (c.other) all.add(client.catalog.byId.get(c.nextId))
   assert.equal(base.length, 473)
   assert.equal(all.size, web.catalog.byId.size)
+  applyReference(client.catalog)
   applyReference(web.catalog)
   const rows = [
     [
@@ -61,6 +62,22 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
       '触及半径(m)',
       '水平角度',
       '判定依据',
+      '正前方命中测试上限(m，标准靶)',
+      '客户端与网页触及半径最大差(m)',
+      '异常效果ID',
+      '效果名称',
+      '效果出处',
+      '正前未触及时另测',
+      '威力原值',
+      '射程原值',
+      '攻速系数',
+      '弹量',
+      '倒地值',
+      '动作间隔秒(试玩)',
+      '推进原值',
+      '推进槽',
+      '每秒消耗',
+      '满槽推进秒数(试玩)',
     ],
   ]
   let missing = 0,
@@ -87,8 +104,10 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
     }
     const trace = lib.exports.meleeMotions(asset, lib.exports.sample)
     const raw = new Map(),
-      localTrace = lib.exports.meleeMotions({ ...src, clips: raw }, lib.exports.sample)
+      localTrace = lib.exports.meleeMotions({ ...src, card: c, clips: raw }, lib.exports.sample)
     const size = lib.exports.bodyFor(row).height / 3.77
+    const attacker = {size,p:{x:0,y:0,z:0}}
+    const target = {size:0.5,p:{x:0,y:0,z:0},model:{body:{radius:0.6}}}
     for (const [i, w] of createRack(row, asset).entries()) {
       const g = row.gear[i]
       if (!g || !w.melee) continue
@@ -108,6 +127,8 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
         const strokes = motion?.strokes || []
         if (!motion) fallback++
         const volumes = p.hits.map((_, j) => lib.exports.contactPose(shape, strokes[j]))
+        let delta = 0
+        const fronts = [], flags = new Set()
         for (const [j, volume] of volumes.entries()) {
           assert.ok(
             Number.isFinite(volume.reach) &&
@@ -117,7 +138,34 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
             c.code,
           )
           const local = lib.exports.contactPose(shape, original?.strokes[j])
-          maxError = Math.max(maxError, Math.abs(local.reach - volume.reach))
+          delta = Math.max(delta, Math.abs(local.reach - volume.reach))
+          maxError = Math.max(maxError, delta)
+          let d = Math.ceil((volume.reach+0.6)*10)
+          for (; d >= 10; d--) {
+            target.p.z = d/10
+            if (lib.exports.meleeContact(attacker,target,volume,0)) break
+          }
+          fronts.push(d>=10 ? (d/10).toFixed(1) : '未触及')
+          if (d<10) {
+            let found = false
+            for (const h of [0,1,-1,2,-2]) {
+              for (let angle=-90;angle<=90 && !found;angle+=10) {
+                for (let r=1;r<=volume.reach+0.6;r+=0.1) {
+                  const theta=angle*Math.PI/180
+                  const probe={...target,p:{x:r*Math.sin(theta),y:h,z:r*Math.cos(theta)}}
+                  if (lib.exports.meleeContact(attacker,probe,volume,0)) {
+                    flags.add(h?'高度差可命中':'侧面可命中')
+                    found = true
+                    break
+                  }
+                }
+              }
+              if (found) break
+            }
+            if (!found) flags.add('前半区未命中')
+          }
+          if (/鞭/.test(g.name)) assert.equal(volume.kind, '鞭节', c.code)
+          if (g.id===42152) assert.ok(d>=100 && d<=130, [c.code,d])
         }
         if (c.code === '2015')
           console.log(
@@ -144,13 +192,11 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
           strokes.map((s) => s.bone).join('/'),
           volumes.map((v) => v.reach.toFixed(2)).join('/'),
           volumes.map((v) => Math.round((v.angle * 360) / Math.PI)).join('/'),
-          !motion
-            ? '表内范围'
-            : shape.orbit
-              ? '环扫'
-              : volumes.some((v) => !v.orbit && v.bias == null)
-                ? '含表内范围'
-                : '轨迹和表值',
+          [...new Set(volumes.map(v => v.pieces ? v.kind + '轨迹' : v.kind ? '锤链环扫' : '表内范围'))].join('/'),
+          fronts.join('/'),delta.toFixed(4),w.effect?.id??'',w.effect?.label??'',w.effect?.source??'',
+          [...flags].join('/'),g.power,g.range,g.factor,g.rounds,w.stagger,p.interval.toFixed(3),
+          row.mobility,row.capacity,row.burn,
+          (row.capacity/row.burn).toFixed(2),
         ])
       }
     }

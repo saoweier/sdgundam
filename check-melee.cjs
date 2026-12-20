@@ -190,7 +190,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
       const first = [],
         contacts = []
       keys.add('KeyJ')
-      for (let i = 0; i < 73; i++) {
+      for (let i = 0; i < 99; i++) {
         const h = rivals.map((r) => r.hp)
         tick()
         if (h.join() !== rivals.map((r) => r.hp).join())

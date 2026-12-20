@@ -18,7 +18,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           build.onLoad({ filter: /battle\.js$/ }, (x) => ({
             contents: read(x.path).replace(
               '  return state\n}',
-              '  window.testBattle={me,formButton,rivals,keys,actions,clean,reset,equip,follow,refresh,step:update};state.update=()=>{};return state\n}',
+              '  window.testBattle={me,blocks,formButton,rivals,keys,actions,clean,reset,equip,follow,refresh,step:update};state.update=()=>{};return state\n}',
             ),
           }))
         },
@@ -124,6 +124,62 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
         bot.p.x += 5
         tick(fps + 2, fps)
         ok(!bot.stagger && bot.hp === bot.u.hp, 'dodge')
+      }
+      // A whiff keeps the next clip, but never holds the target in stun.
+      // Time the second input from the end of the first, also at low FPS.
+      for (const fps of [15,30,60,120]) {
+        for (const expired of [false,true]) {
+          start(0, 34)
+          actions.add('fire')
+          tick(1, fps)
+          let elapsed = 0
+          while (me.striking && elapsed++ < fps * 2) tick(1,fps)
+          ok(!me.striking && !bot.stun, 'recovery')
+          tick(fps - 1 + (expired ? Math.ceil(fps * 0.2) : 0), fps)
+          actions.add('fire')
+          tick(1,fps)
+          ok(me.striking && me.swing.combo === (expired ? 0 : 1) &&
+            !!me.swing.closing === expired, 'one-second chain ' + [fps,expired,me.swing.combo,me.swing.closing])
+        }
+      }
+      // Stagger on a fixed sparring target is isolated here solely to
+      // time delayed attack input. The mixed-chain checks below use live AI.
+      start(0,1.65,3)
+      actions.add('fire')
+      for (let f=0; f<60 && !bot.lastImpact; f++) tick()
+      ok(bot.lastImpact?.total===125, 'first tap')
+      tick(59)
+      actions.add('fire')
+      tick()
+      ok(me.swing.combo===1 && !me.swing.closing && me.swing.key==='atk01_stay02','delayed second tap')
+      // No forced stun. Check the base, middle and tip against a real hurtbox,
+      // misses past the tip and on both sides, and cover in the middle.
+      for (const [distance,offset,cover,expect] of [
+        [1.55,0,false,true],[5,0,false,true],[9.9,0,false,true],
+        [13,0,false,false],[6,2,false,false],[6,-2,false,false],[7,0,true,false],
+      ]) {
+        start(2,distance)
+        if (cover) testBattle.blocks.push({x:0,z:5,w:3,d:0.2,h:4})
+        actions.add('fire')
+        tick()
+        if (cover) testBattle.blocks.pop()
+        const s = me.swing
+        ok(me.model.root.userData.frame === 19, 'whip must be extended on the first hit')
+        ok(s.track.strokes[0].bone === 'sld_hr2' && s.volumes[0].reach>10,'whip head')
+        if (!offset) ok(bot.mods.jammed === expect && (bot.hp<bot.u.hp)===expect, 'whip '+[distance,cover,bot.hp])
+        else {
+          // The lock would turn with the defender. Move across the existing
+          // heading after the first hit, before the next contact.
+          bot.p.x += offset
+          const hp = bot.hp
+          actions.add('fire')
+          tick(15)
+          ok(me.swing.combo===1 && bot.hp<hp,'follow-up should face the target')
+          bot.p.x -= offset * 2
+          const after = bot.hp
+          tick(10)
+          ok(bot.hp===after,'off-axis whip')
+        }
       }
       for (const [slot, id, status] of [
         [1, 42151, 'drain'],

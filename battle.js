@@ -5,7 +5,7 @@ import { podStep } from './pod-rules.js'
 import { arenaMotion, edgeSpawn, stageSurfaces } from './cover.js'
 import { drawSkill, skillInfo } from './skill-ui.js'
 import { effectFor, applyModifiers, drainRack, canTrack, statusLine, steer } from './weapon-effects.js'
-import { swingTime, aimShot, canAim, nextShotDue } from './timing.js'
+import { swingPhase, swingTime, aimShot, canAim, nextShotDue } from './timing.js'
 import { fitSkill } from './workshop.js'
 import { persistentTargeting, fireTrim } from './aim.js'
 import { rules } from './room-rules.js'
@@ -1785,11 +1785,16 @@ export function battle({
   }
   // The cartridge buys a finite sequence, never another opener. Keep the
   // reload ticking in the background, even while the next cut is available.
-  function nextCut(a, slot) {
+  // Remember the combo separately from the short input buffer. Waiting
+  // for the next tap neither freezes the attacker nor extends enemy stun.
+  function inChain(a, slot) {
     const last = a.swing
-    if (!last || last.cut || last.closed || a.strikeSlot !== slot || t > last.start + last.duration + 0.36)
-      return 0
-    return (last.combo + 1) % a.rack[slot].sequence.length
+    if (!last || last.cut || last.closed || a.strikeSlot !== slot) return false
+    const grace = a.rack[slot].cap ? 0.36 : 1.05
+    return t <= last.start + last.duration + grace + 1e-7
+  }
+  function nextCut(a, slot) {
+    return inChain(a, slot) ? (a.swing.combo + 1) % a.rack[slot].sequence.length : 0
   }
   function facingForRush(delta) {
     // With a lock, the pilot can already face the target while the
@@ -1798,6 +1803,11 @@ export function battle({
     if (kinds && !assisting) return delta.dot(forward) >= 0.985
     const yaw = me.model.root.rotation.y
     return delta.x * Math.sin(yaw) + delta.z * Math.cos(yaw) >= 0.92
+  }
+  function nextVolume(a, slot) {
+    const w = a.rack[slot], plan = w.sequence[nextCut(a, slot)]
+    const g = a.u.card?.gear[slot]
+    return contactPose(meleeShape(g, a.size), a.model.trace?.(g, plan)?.strokes[0])
   }
   function startSwing(a, target, slot, remoteIndex) {
     const g = a.u.card?.gear[slot]
@@ -1814,8 +1824,8 @@ export function battle({
     // Only an infinite-ammo opener has a free approach. A follow-up
     // (including wraparound while held) continues the existing chain.
     const previous = a.swing
-    const continuing = previous && previous.connected && previous.pursuitTarget === target && a.strikeSlot === slot &&
-      !previous.cut && !previous.closed && t <= previous.start + previous.duration + 0.36
+    const continuing = inChain(a, slot) && previous.pursuitTarget === target &&
+      (shape.combo > 0 || previous.connected)
     const facing = a !== me || facingForRush(delta)
     if (remoteIndex == null && !w.cap && !continuing && facing && !a.rooted &&
         target.hp && !target.protected) {
@@ -1850,12 +1860,14 @@ export function battle({
     while (shape.nextPart < shape.parts && shape.hits[shape.nextPart] <= t - shape.start + 1e-7) {
       const volume = shape.volumes[shape.nextPart++]
       for (const target of a === me ? rivals : [me]) {
-        if (target.protected || !target.hp || !meleeContact(a, target, volume, shape.heading)) continue
-        if (!blocked(center(a), center(target))) landCut(a, target, shape)
+        if (target.protected || !target.hp) continue
+        const hit = center(target)
+        if (!meleeContact(a, target, volume, shape.heading, hit)) continue
+        if (!blocked(center(a), center(target))) landCut(a, target, shape, hit)
       }
     }
   }
-  function landCut(a, target, shape) {
+  function landCut(a, target, shape, point) {
     const power = a.strikePower || a.u.melee
     const dealt = damage(a, target, power, 'melee')
     if (!weaponHit(a, target, dealt, shape.weapon, !shape.applied.has(target))) return
@@ -1866,7 +1878,6 @@ export function battle({
       const hammer = shape.track?.hammer
       const finish = shape.nextPart === shape.parts && (!hammer || shape.combo+1 === a.rack[a.strikeSlot].sequence.length)
       const profile = hammer ? { ...blade, blunt:true, color:0xffab32 } : blade
-      const point = center(target).lerp(center(a), hammer ? 0.13 : 0.28)
       localFx.push(impact(scene, profile, point, (finish ? 0.94 : 0.56) * contact, true))
       sample(blade.impact, 0.16)
     }
@@ -2237,7 +2248,7 @@ export function battle({
       input.kick = family(g) === 'cannon' ? 0.082 : g?.power < 400 ? 0.018 : 0.046
     }
     if (a.striking && a.swing && !a.swing.closing) {
-      input.pose = { key: a.swing.key, phase: 1 - (1 - a.swing.entry) * a.striking / a.swing.duration, blade: true, track: a.swing.track, slot: a.strikeSlot }
+      input.pose = { key: a.swing.key, phase: swingPhase(a.swing, a.striking), blade: true, track: a.swing.track, slot: a.strikeSlot }
     } else if (a.recoil && !input.pose) {
       const r = a.recoil,
         elapsed = (t - r.start) * r.rate + r.first
@@ -2317,9 +2328,7 @@ export function battle({
     if (spec.melee) {
       if (blocked(from, to)) return false
       const swing = me.striking && me.strikeSlot === weapon ? me.swing : null
-      const plan = spec.sequence[nextCut(me, weapon)]
-      const shape = swing?.volumes[swing.nextPart] ||
-        contactPose(meleeShape(gun, me.size), me.model.trace?.(gun, plan)?.strokes[0])
+      const shape = swing?.volumes[swing.nextPart] || nextVolume(me, weapon)
       const delta = bot.p.clone().sub(me.p).setY(0)
       const heading = swing?.heading ?? Math.atan2(delta.x, delta.z)
       if (meleeContact(me, bot, shape, heading)) return true
@@ -2760,10 +2769,11 @@ export function battle({
       me.rack[requested].melee &&
       !(me.striking && me.strikeSlot === requested && me.rack[requested].continuousSpin)
     ) {
-      const remaining = me.striking && requested === me.strikeSlot ? me.striking : 0
+      const remaining = me.striking && requested === me.strikeSlot
+        ? me.striking + (me.swing.closing ? 1 - me.swing.approach : 0) : 0
       const queued = me.queuedMelee?.slot === requested ? me.queuedMelee.count : 0
       const available = nextCut(me, requested)
-      const limit = available ? me.rack[requested].sequence.length - available : 1
+      const limit = me.rack[requested].cap && available ? me.rack[requested].sequence.length - available : 1
       me.queuedMelee = { slot: requested, count: Math.min(queued + 1, limit), expires: t + remaining + 0.36 }
     }
     if (me.queuedMelee?.expires < t && !me.striking) me.queuedMelee = null
@@ -2856,7 +2866,8 @@ export function battle({
         if (!g || w.utility || (bot.mods.jammed && !w.melee) || !(w.effect || w.path.guided || w.pod) || !canDeploy(bot, w, me) || !ready(w))
           return false
         if (w.effect?.self && bot.statuses.has(w.effect.key)) return false
-        if (w.melee) return dist < meleeShape(g, bot.size).reach
+        if (w.melee)
+          return !wall && meleeContact(bot, me, nextVolume(bot, i), Math.atan2(p.x-q.x, p.z-q.z))
         return i !== 1 && dist <= shotRange(bot, i)
       })
     const useSpecial = Number.isInteger(specialSlot)
@@ -2880,7 +2891,9 @@ export function battle({
       bot.cd <= 0 &&
       !bot.striking &&
       !bot.windup &&
-      dist < 4.8 * contact
+      (bot.rack[cpuBlade].cap
+        ? meleeContact(bot, me, nextVolume(bot, cpuBlade), Math.atan2(p.x-q.x, p.z-q.z))
+        : dist < 4.8 * contact)
     ) {
       const swing = startSwing(bot, me, cpuBlade)
       bot.strikePower = cpuPower(cpuBlade)
