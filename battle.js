@@ -26,7 +26,7 @@ import {
 import { ammoBand, damageScale, intersect } from './ordnance.js'
 import { weaponIcon, drawWeapon } from './weapon-icons.js'
 import { particles, skillTint } from './particles.js'
-import { gainSP, modifiers, skillRequirement, createRack, tickRack, ready, spend, spendShot, shotPower } from './catalog.js'
+import { gainSP, modifiers, skillRequirement, weaponSpec, createRack, tickRack, ready, spend, spendShot, shotPower } from './catalog.js'
 import { shotCamera } from './special.js'
 import { remotePod, slashArc, bolt, flash as muzzleFlash, impact, fxTrack } from './effects.js'
 import * as T from 'three'
@@ -436,6 +436,14 @@ export function battle({
     weapon = i
     showWeapon(i)
   }
+  function initialSlot() {
+    // Some dual-blade kits reuse the same clip for the ordinary blade
+    // and the single-charge special. Open on the unlimited blade.
+    const g = me.u.card?.gear
+    if (kinds[0] && g?.[0] && family(g[0]) === 'melee' && !g[0].rounds &&
+        g[1] && family(g[1]) === 'melee') return 0
+    return kinds[1] ? 1 : kinds.findIndex(Boolean)
+  }
   if (kinds) {
     slots.forEach((b, i) => {
       paintSlot(b, i)
@@ -446,7 +454,7 @@ export function battle({
         if (!state.paused && !state.waiting && e.pointerType !== 'touch') equip(i)
       })
     })
-    equip(kinds[1] ? 1 : kinds.findIndex(Boolean))
+    equip(initialSlot())
   } else delete $('#field').dataset.weapon
   function swapForm(next) {
     trim = null
@@ -485,7 +493,7 @@ export function battle({
     kinds = model.weapons
     finisher = model.finisher
     labels = labelsFor()
-    weapon = dest.slot ?? (kinds[1] ? 1 : kinds.findIndex(Boolean))
+    weapon = dest.slot ?? initialSlot()
     slots.forEach(paintSlot)
     showWeapon(weapon)
     describeUltimate()
@@ -818,8 +826,7 @@ export function battle({
       target,
       damage: d.power,
       attacker: a,
-      stagger: spec.stagger,
-      effect: spec.effect,
+      weapon: spec,
       slot,
       speed,
       length: spec.pod.blade ? 1.2 : 4.8,
@@ -1107,18 +1114,27 @@ export function battle({
     } else if (d.type === 'cutEnd' && watching) {
       endMovie()
     } else if (d.type === 'hit' && Number.isFinite(d.n) && d.n > 0 && !movie) {
-      hurt(me, clamp(Math.round(d.n), 1, 15000), !!d.sp, true)
-    } else if (d.type === 'stop' && Number.isFinite(d.points)) {
-      stagger(me, clamp(d.points, 0, 1000), !!d.blade)
+      const damage = clamp(Math.round(d.n), 1, 15000)
+      if (d.origin) {
+        const {form,slot,id} = d.origin
+        const card = [remoteBase.unit.card, opponent?.alt?.unit.card].find(c => c && c.id === form)
+        if (!card || ![0,1,2].includes(slot) || (card.gear[slot]?.id ?? 0) !== id) return
+        const w = weaponSpec(card.gear[slot],slot)
+        weaponHit(bot, me, damage, {...w, origin:d.origin}, d.trigger === true, true)
+      } else hurt(me, damage, !!d.sp, true)
+    } else if (d.type === 'stop' && d.ultimate === true) {
+      stagger(me, downThreshold)
     } else if (d.type === 'pulse' && !casting && !movie) {
       me.stun = me.lockTime = 0.205
       me.speed.set(0, 0, 0)
       beam(center(bot), center(me), 0x60eaff, 0.28)
     } else if (d.type === 'proc' && Number.isInteger(d.weapon) && !movie) {
       const gun = [remoteBase.unit.card, opponent?.alt?.unit.card]
-        .flatMap((c) => c?.gear.slice(0, 3) || [])
+        .filter(c => c && c.id === d.form)
+        .flatMap((c) => c.gear.slice(0, 3))
         .find((g) => g?.id === d.weapon)
-      if (gun) proc(bot, me, effectFor(gun), true)
+      const e = effectFor(gun)
+      if (e?.self) proc(bot, me, e, true)
     }
   }
   function moveRival(dt) {
@@ -1222,6 +1238,7 @@ export function battle({
         specialWait: 2.6,
         controlWait: 0,
         strikePower: 0,
+        missedRush: false,
         hp: previous || Math.round(a.u.hp * (lives?.[losses] ?? 1)),
         striking: 0,
         queuedShot: null,
@@ -1233,6 +1250,7 @@ export function battle({
         gettingUp: false,
         protected: 0,
         stagger: 0,
+        lastImpact: null,
         statuses: new Map(),
         surge: 0,
         windup: null,
@@ -1783,26 +1801,24 @@ export function battle({
     const delta = target.p.clone().sub(a.p)
     shape.heading =
       a === me && kinds && !assisting ? Math.atan2(forward.x, forward.z) : Math.atan2(delta.x, delta.z)
-    // Only the controlling pilot starts a lunge. Remote movement arrives with its pose.
-    const gap = delta.setY(0).length()
-    const facing = a !== me || delta.normalize().dot(forward) >= (assisting || !kinds ? 0.92 : 0.985)
-    if (
-      remoteIndex == null &&
-      facing &&
-      !a.rooted &&
-      target.hp &&
-      !target.protected &&
-      gap > shape.reach &&
-      gap <= shape.reach + shape.charge &&
-      !blocked(center(a), center(target))
-    ) {
-      shape.lunge = shape.charge
+    // Only an infinite-ammo opener has a free approach. A follow-up
+    // (including wraparound while held) continues the existing chain.
+    const previous = a.swing
+    const continuing = previous && previous.connected && previous.pursuitTarget === target && a.strikeSlot === slot &&
+      !previous.cut && !previous.closed && t <= previous.start + previous.duration + 0.36
+    const facing = a !== me || delta.setY(0).normalize().dot(forward) >= (assisting || !kinds ? 0.92 : 0.985)
+    if (remoteIndex == null && !w.cap && !continuing && facing && !a.rooted &&
+        target.hp && !target.protected && !blocked(center(a), center(target))) {
+      shape.lunge = 1
+      shape.closing = true
+      shape.approach = 0
       a.dash = 0
       a.dir.set(Math.sin(shape.heading), 0, Math.cos(shape.heading))
       if (a === me && !a.powered) sample(a.model.asset?.fx.sound('boost_forward_01'), 0.12)
     }
+    shape.pursuitTarget = target
+    shape.weapon = w
     if (!shape.combo || !w.cap) onUse(a, w)
-    shape.effect = w.effect
     shape.applied = new Set()
     shape.start = t
     shape.parts = shape.hits.length
@@ -1813,10 +1829,7 @@ export function battle({
     a.heldFire = false
 
     a.strikeSlot = slot
-    if (shape.lunge) {
-      shape.closing = true
-      shape.deadline = t + shape.charge / Math.max(boostSpeed(a), 1) + 0.1
-    } else playSwing(a)
+    if (!shape.closing) playSwing(a)
     return shape
   }
   function strike(a) {
@@ -1835,7 +1848,8 @@ export function battle({
   function landCut(a, target, shape) {
     const power = a.strikePower || a.u.melee
     const dealt = damage(a, target, power, 'melee')
-    hurt(target, dealt)
+    if (!weaponHit(a, target, dealt, shape.weapon, !shape.applied.has(target))) return
+    shape.applied.add(target)
     a.dash = 0
     const blade = a.model.asset?.fx.meleeFor(a.strikeSlot)
     if (blade) {
@@ -1846,15 +1860,7 @@ export function battle({
       localFx.push(impact(scene, profile, point, (finish ? 0.94 : 0.56) * contact, true))
       sample(blade.impact, 0.16)
     }
-    if (dealt) {
-      if (shape.effect && !shape.effect.self && !shape.applied.has(target)) {
-        proc(a, target, shape.effect)
-        shape.applied.add(target)
-      }
-      // Combo boundaries change the animation only. Every actual contact
-      // contributes exactly the same 0238 value, including the last cue.
-      stagger(target, a.rack[a.strikeSlot].stagger, true)
-    }
+    shape.connected = true
     if (a === me) {
       const hud = $('#field').dataset
       hud.meleeSlot = String(a.strikeSlot + 1)
@@ -1888,7 +1894,7 @@ export function battle({
     // A continuous burst must leave a window for a counterattack.
     if (e.key === 'stun' && a.controlWait > 0) return
     if (e.key === 'stun') a.controlWait = e.time + 0.25
-    if (from === me) transmit('proc', { weapon: e.weapon })
+    if (from === me && e.self) transmit('proc', { weapon: e.weapon, form: from.u.card?.id })
     if (e.key === 'empty') {
       if (a.swing) a.swing.closed = true
       drainRack(a.rack)
@@ -1959,10 +1965,33 @@ export function battle({
     a.powered = a.lift = a.heldFire = false
     a.action = { x: 0, z: 0, hit: true }
   }
-  function stagger(a, points, melee = false) {
+  // A weapon hit carries a single immutable slot identity across a swap,
+  // transformation or network hop. Derive both meters from that same slot.
+  function weaponHit(from, target, damage, w, trigger, received = false) {
+    const before = target.hp
+    hurt(target, damage, true, received, w?.origin, trigger)
+    if (target.hp >= before) return false
+    if (!w || !target.hp) return true
+    if (trigger && w.effect && !w.effect.self) proc(from, target, w.effect, received)
+    stagger(target, w.stagger, w.melee, w.origin)
+    return true
+  }
+  function stagger(a, points, melee = false, origin) {
     if (!a.hp || a.protected || (a === me && casting)) return
-    if (a === bot) transmit('stop', { points, blade: melee })
-    if (applyStagger(a, points)) {
+    if (a === bot && !origin && points === downThreshold) transmit('stop', { ultimate: true })
+    const knocked = applyStagger(a, points)
+    if (origin && points) {
+      a.lastImpact = { ...origin, points, total: knocked ? downThreshold : a.stagger }
+      if (melee && a !== me) {
+        const n = numbers.at(-1)
+        if (n?.unit === a && n.time === t) {
+          const tag = document.createElement('small')
+          tag.textContent = a.lastImpact.total + ' / ' + downThreshold
+          n.el.append(tag)
+        }
+      }
+    }
+    if (knocked) {
       a.gettingUp = true
       a.knockedAt = t
       a.down = 1.6
@@ -1982,13 +2011,13 @@ export function battle({
       attacker.heldFire = false
     }
   }
-  function hurt(a, n, grantAttacker = true, received = false) {
+  function hurt(a, n, grantAttacker = true, received = false, origin, trigger) {
     if ((!received && a.protected) || a.hp <= 0 || n <= 0) return
     let actual = Math.min(a.hp, n)
     a.action.hit = true
     a.hp -= actual
     damagePop(a, actual)
-    if (a === bot) transmit('hit', { n: actual, sp: grantAttacker })
+    if (a === bot) transmit('hit', { n: actual, sp: grantAttacker, origin, trigger })
     record[a !== me ? 'damage' : 'taken'] += actual
 
     const attacker = a !== me ? me : bot
@@ -2035,24 +2064,32 @@ export function battle({
   function boostSpeed(a) {
     return a.u.speed * a.mods.speed * a.mods.boost * (a.u.thrust || 2.36)
   }
-  function lungeActive(a) {
-    const swing = a.swing
-    if (!a.striking || !swing?.lunge) return false
-    const target = a === me ? bot : me
-    const delta = target.p.clone().sub(a.p).setY(0)
-    if (
-      swing.cut || swing.nextPart || a.rooted || a.stun || !target.hp || target.protected ||
-      t >= swing.deadline ||
-      delta.length() <= swing.reach || delta.normalize().dot(a.dir) < 0.75 ||
-      blocked(center(a), center(target))
-    ) {
-      swing.lunge = 0
+  function lungeActive(a, dt) {
+    const s = a.swing
+    if (!a.striking || !s?.closing || s.cut) return false
+    const target = s.pursuitTarget
+    const visible = target.hp && !target.protected && !blocked(center(a), center(target))
+    // Use the actual opening strike volume, including vertical clearance,
+    // target size and the weapon path. Never hit during the approach.
+    const close = visible && meleeContact(a, target, s.volumes[0], s.heading)
+    if (close && s.approach >= 0.1 - 1e-7) {
+      a.speed.set(0, 0, 0)
+      s.lunge = 0
+      playSwing(a)
       return false
     }
-    if (a !== me || !kinds || assisting) {
-      a.dir.copy(delta)
-      swing.heading = Math.atan2(delta.x, delta.z)
+    if (!visible || a.rooted || a.stun || s.approach >= 1 - 1e-7) {
+      a.speed.set(0, 0, 0)
+      s.cut = true
+      s.lunge = 0
+      a.striking = 0
+      a.queuedMelee = null
+      a.missedRush = true
+      return false
     }
+    // The heading stays fixed so that sidestepping an opener is possible.
+    s.lunge = Math.min(dt, 1 - s.approach)
+    s.approach += s.lunge
     return true
   }
   function bodyOverlap(a,b) {
@@ -2080,12 +2117,9 @@ export function battle({
     const active = a.en > 0 && !a.depleted
     // A swing pays no horizontal boost cost, even with an empty reservoir.
     // Flight still draws from the reservoir and manual cancels still use dash().
-    const lunge = lungeActive(a)
-    if (a.striking && a.swing?.closing) {
-      const target = a === me ? bot : me
-      const distance = Math.hypot(a.p.x - target.p.x, a.p.z - target.p.z)
-      if (!lunge || distance <= a.swing.reach + boostSpeed(a) * a.swing.hits[0]) playSwing(a)
-    }
+    const lunge = lungeActive(a, dt)
+    // Braking ends automatic pursuit. The pilot may still walk during the wind-up.
+    if (!lunge && a.striking && a.swing?.approach && !a.swing.nextPart) boost = false
     const sprint = lunge || a.dash > 0 || (boost && active)
     if (sprint && !a.powered) a.action.dashStart = true
     a.powered = sprint
@@ -2110,14 +2144,10 @@ export function battle({
       }
     }
     const move = sprint ? a.dir : v
-    const speed = sprint ? boostSpeed(a) * (a.dash > 0 ? 1.25 : 1) : a.u.speed * a.mods.speed
+    const speed = sprint ? boostSpeed(a) : a.u.speed * a.mods.speed
     const desired = move.clone().multiplyScalar(speed)
-    a.speed.lerp(desired, 1 - Math.exp(-dt * (sprint ? 32 : 24) * (a.u.response || 1) * a.mods.response))
-    if (lunge) {
-      const travel = Math.min(a.swing.lunge, a.speed.length() * dt)
-      if (dt > 0) a.speed.setLength(travel / dt)
-      a.swing.lunge -= travel
-    }
+    a.speed.lerp(desired, 1 - Math.exp(-dt * (sprint ? 26 : 15) * (a.u.response || 1) * a.mods.response))
+    if (lunge && dt > 0) a.speed.multiplyScalar(a.swing.lunge / dt)
     const pull = a.statuses.get('pull')?.source,
       blink = a.statuses.get('blink')
     if (cast) a.speed.copy(cast.direction).multiplyScalar(cast.stride(dt) / Math.max(dt, 0.00001))
@@ -2128,15 +2158,15 @@ export function battle({
     } else if (a.rooted) a.speed.set(0, 0, 0)
     else if (blink && !a.stun) a.speed.copy(blink.axis).multiplyScalar(42)
     if (a.speed.lengthSq() < 0.001) a.speed.set(0, 0, 0)
-    if (a === me)
-      for (const enemy of rivals) {
-        if (!enemy.hp || !bodyOverlap(me,enemy)) continue
-        const delta = enemy.p.clone().sub(me.p)
+    if (a === me || lunge)
+      for (const enemy of a === me ? rivals : [me]) {
+        if (!enemy.hp || !bodyOverlap(a,enemy)) continue
+        const delta = enemy.p.clone().sub(a.p)
         delta.y = 0
         const range = delta.length()
         delta.normalize()
         const toward = a.speed.dot(delta)
-        const allowed = Math.max(0, range - 1.35 * (me.size + enemy.size)) / Math.max(dt, 0.001)
+        const allowed = Math.max(0, range - 1.35 * (a.size + enemy.size)) / Math.max(dt, 0.001)
         if (toward > allowed) a.speed.addScaledVector(delta, allowed - toward)
       }
     const floor = motion.move(a, dt)
@@ -2288,10 +2318,12 @@ export function battle({
       const heading = swing?.heading ?? Math.atan2(delta.x, delta.z)
       if (meleeContact(me, bot, shape, heading)) return true
       // A facing lunge can close the horizontal gap, never a height gap.
-      const gap = delta.length()
-      if (me.rooted || gap <= shape.reach || gap > shape.reach + shape.charge ||
-          delta.normalize().dot(forward) < 0.92) return false
-      const p = me.p.clone().addScaledVector(delta, gap - shape.reach)
+      if (spec.cap || me.rooted || (swing && !swing.closing)) return false
+      const axis = V(Math.sin(heading), 0, Math.cos(heading))
+      const time = 1 - (swing?.approach || 0)
+      const span = Math.min(boostSpeed(me) * time, delta.dot(axis) - 1.35 * (me.size + bot.size))
+      if (span <= 0 || (!swing && delta.normalize().dot(forward) < 0.92)) return false
+      const p = me.p.clone().addScaledVector(axis, span)
       return meleeContact({p, size: me.size}, bot, shape, heading)
     }
     const range = shotRange(me, weapon)
@@ -2437,8 +2469,7 @@ export function battle({
           target,
           damage: damage / offsets.length,
           attacker: a,
-          stagger: spec.stagger,
-          effect: spec.effect,
+          weapon: spec,
           seeker: spec.path.seeker,
           slot,
           speed,
@@ -2502,15 +2533,11 @@ export function battle({
         s.volley.contacts++
         if (!s.enemy) $('#field').dataset.contacts = String(s.volley.contacts)
         const before = unit.hp
-        hurt(unit, dealt)
+        weaponHit(s.attacker, unit, dealt, s.volley.affected.has(unit) ? null : s.weapon, true)
         const actual = before - unit.hp
         total += actual
         scale = Math.max(scale, factor)
-        if (actual > 0 && unit.hp > 0 && !s.volley.affected.has(unit)) {
-          s.volley.affected.add(unit)
-          if (s.effect && !s.effect.self) proc(s.attacker, unit, s.effect)
-          stagger(unit, s.stagger)
-        }
+        if (actual > 0) s.volley.affected.add(unit)
         if (actual && s.big) shake = Math.max(shake, 0.17 * factor)
       }
     const intensity = radius
@@ -2713,6 +2740,7 @@ export function battle({
     }
     if (bot.protected) for (const key of ['strike', 'fire', 'aux', 'ult']) actions.delete(key)
     const trigger = !bot.protected && fireInput
+    if (!fireInput || actions.has('fire')) me.missedRush = false
     const bladeSlot = me.rack[weapon].melee
     const quickBlade = actions.has('aux') && me.rack[2].melee
     if (quickBlade) actions.delete('aux')
@@ -2736,7 +2764,7 @@ export function battle({
     if (me.queuedMelee?.expires < t && !me.striking) me.queuedMelee = null
     const slot = me.queuedMelee?.slot ?? weapon
     if (
-      (me.queuedMelee || (trigger && bladeSlot)) &&
+      (me.queuedMelee || (trigger && bladeSlot && !me.missedRush)) &&
       !locked &&
       !bot.protected &&
       me.cd <= 0 &&
@@ -3318,7 +3346,8 @@ export function battle({
       theirs = statusLine(bot)
     if (mine !== field.dataset.status) {
       field.dataset.status = mine
-      $('#myStatus').textContent = mine ? '我方  ' + mine : ''
+      const cause = me.statuses.get('reverse') || me.statuses.get('drain')
+      $('#myStatus').textContent = mine ? (cause?.weaponName ? cause.weaponName + ' → ' : '我方  ') + mine : ''
     }
     if (theirs !== field.dataset.enemyStatus) {
       field.dataset.enemyStatus = theirs
@@ -3343,6 +3372,9 @@ export function battle({
     field.dataset.protection = me.protected.toFixed(3)
     field.dataset.enemyProtection = bot.protected.toFixed(3)
     field.dataset.stagger = bot.stagger
+    field.dataset.knockTotal = bot.down ? downThreshold : bot.stagger
+    field.dataset.hitWeapon = bot.lastImpact?.id ?? 0
+    field.dataset.enemyBoost = bot.en.toFixed(1)
     field.dataset.ammo = me.rack.map((w) => w.ammo).join(',')
     const channeling = casting?.mode === 'area'
     $('#lockout').classList.toggle('channeling', channeling)

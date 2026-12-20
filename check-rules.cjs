@@ -49,8 +49,8 @@ const card = {
 }
 for (const burn of [12,18,30]) {
   const u = tune({...card, burn}, {})
-  assert.ok(Math.abs(u.speed - 5.6) < 1e-6)
-  assert.ok(Math.abs(u.speed * u.thrust - 12.92) < 1e-6)
+  assert.ok(Math.abs(u.speed - 3.92) < 1e-6)
+  assert.ok(Math.abs(u.speed * u.thrust - 9.5) < 1e-6)
   assert.equal(u.reach, 42)
   assert.equal(u.lockRange, 57)
   assert.equal(u.boost, 100)

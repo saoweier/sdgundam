@@ -150,8 +150,8 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
               count++
             }
             ok(
-              Math.abs(count - Math.ceil(s.hits[0] * 60 - 1e-6)) <= 1,
-              'first hit ' + count + ' expected ' + s.hits[0] * 60,
+              Math.abs(count - Math.ceil((s.hits[0] + (s.approach || 0)) * 60 - 1e-6)) <= 1,
+              'first hit ' + count + ' expected ' + (s.hits[0]+(s.approach||0)) * 60,
             )
             const staggered = bot.stagger
             const after = bot.hp
@@ -160,9 +160,9 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
               tick()
               count++
             }
-            ok(count === Math.ceil(s.cancel * 60 - 1e-6), 'release ' + count + ' expected ' + s.cancel * 60)
+            ok(count === Math.ceil((s.cancel + (s.approach || 0)) * 60 - 1e-6), 'release ' + count + ' expected ' + (s.cancel + (s.approach || 0)) * 60)
             ok(after === bot.hp, 'extra contact after switching')
-            times[slot + 1] = [Math.ceil(s.hits[0] * 60 - 1e-6), count]
+            times[slot + 1] = [Math.ceil((s.hits[0] + (s.approach || 0)) * 60 - 1e-6), count]
             if (slot === 0 && code === 'mina1') {
               equip(2)
               actions.add('fire')
@@ -214,14 +214,14 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
             if (slot === 0 && code === 'fszy1') {
               place(0)
               keys.add('KeyJ')
-              tick(16)
+              tick(22)
               ok(me.swing.combo === 1, 'second swing')
               keys.clear()
               tick(36)
               ok(me.striking === 0, 'uncancelled recovery')
               place(0)
               actions.add('fire')
-              tick(11)
+              tick(17)
               const dashes = record.dashes
               actions.add('boost')
               keys.add('KeyD')
@@ -229,14 +229,14 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
               ok(!me.striking && record.dashes === dashes + 1 && me.dash > 0, 'buffered side dash')
               place(0)
               actions.add('fire')
-              tick(11)
+              tick(17)
               equip(1)
               actions.add('fire')
               tick(20)
               ok(me.rack[1].ammo === 9, 'cancel to gun')
               place(0)
               actions.add('fire')
-              tick(11)
+              tick(17)
               equip(1)
               equip(0)
               actions.add('fire')

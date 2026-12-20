@@ -63,7 +63,11 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
       xunlei2: 'cloak',
       2208: 'empty',
       ij21: 'slow',
-      2227: 'root',
+      2227: 'slow',
+      12372: 'root',
+      5992: 'slow',
+      3382: 'disable',
+      6769: 'stun',
       10307: 'guided',
       4079: 'fang',
       del1: 'pods',
@@ -84,7 +88,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
       '00rdjr': 'blink',
       1622: 'repair',
       6860: 'jump',
-      5549: 'mark',
+      5549: 'slow',
       fszy1: 'cpu',
     }
     for (const [code, key] of Object.entries(cases)) {
@@ -223,7 +227,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
           proc(bot, bot, effectFor({ id: 46800 }))
           tick()
           ok(!s.guided, 'lost lock')
-          proc(me, bot, effectFor({ id: 28343 }))
+          proc(me, bot, effectFor({ id: 46707 }))
           tick()
           ok(!s.guided && canTrack(me, bot), 'mark counter')
           return 'turn + break + mark'

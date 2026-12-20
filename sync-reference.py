@@ -32,3 +32,23 @@ for card in manifest['rows']:
 assert len(seen)==473
 print('Playable',sum(seen.values()),'Local',len(seen)-sum(seen.values()),count,'Including forms',len(cards),'Weapons',len(weapons))
 Path('reference-data.json').write_text(json.dumps(dict(cards=cards,weapons=weapons),separators=(',',':'))+'\n')
+
+# Resolve offensive status conflicts only when both catalogs identify the
+# same form, slot, weapon id and localized weapon name. Zero is meaningful.
+local=json.loads(Path('effect-data.json').read_text(encoding='utf-8'))['local']
+patches={}
+for card in manifest['rows']:
+    u=units.get(card['id'])
+    if not u or u['model_id'].lower()!='mdrs\\'+card['code']+'.mod':continue
+    for slot,w in enumerate(card['gear'][:3],1):
+        if not w or w['id']!=u['weapon_code_'+str(slot)]:continue
+        g=guns.get(w['id'])
+        if not g:continue
+        clean=lambda s: ''.join(s.split()).removesuffix('보)')
+        if clean(g['weapon_name'])!=clean(w['name']):continue
+        before=local.get(str(w['id']),0)
+        after=g['effect']
+        if before==after or not w['power'] or after==59013:continue
+        patches.setdefault(str(card['id']),{})[str(slot)]=[w['id'],before,after]
+Path('effect-slots.json').write_text(json.dumps(patches,sort_keys=True,indent=2)+'\n',encoding='utf-8')
+print('Effect slot corrections',sum(map(len,patches.values())))

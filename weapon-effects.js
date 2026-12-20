@@ -51,7 +51,7 @@ const aliases = {
   blink: '量子突进',
 }
 export function effectFor(g) {
-  const id = data.local[g?.id] || data.reference[g?.id]
+  const id = g?.statusID ?? data.local[g?.id]
   if (!id) return null
   const row = records[id],
     key = behavior[id]
@@ -63,7 +63,8 @@ export function effectFor(g) {
     self: self.has(key),
     label: row.name.replace(/^特殊(功能|技能|效果)_/, '').replace(/-$/, ''),
     time: row.frames / 60,
-    source: data.local[g.id] ? '客户端' : '资料站',
+    source: g.statusID == null ? '客户端' : '资料站',
+    weaponName: g.name?.replace(/\s+/g, ' '),
   }
   // Instant effects, scripted movement and shields have no usable duration
   // or reduction coefficient in these fields. Keep their adaptations explicit.

@@ -161,8 +161,8 @@ export async function readCatalog(pack) {
 export function tune(card, defaults) {
   const [blade, main, aux, special] = card.gear
   // 0237 stores two independent speed stats. These scales are arena tuning.
-  const speed = clip(card.walk || 15, 8, 26) * 0.4
-  const mobility = clip(card.mobility || 74, 40, 115)
+  const speed = (card.walk || 12) * 0.28
+  const mobility = card.mobility || 74
   // Raw power is per event. Combat factors, burst sizes and timing below
   // translate the data to a short, single-opponent arcade round.
   const power = (slot, defaultValue) => (slot?.power > 1 && slot.power <= 30000 ? slot.power : defaultValue)
@@ -186,8 +186,10 @@ export function tune(card, defaults) {
     speed,
     boost: card.capacity || 100,
     mobility,
-    thrust: (mobility * 0.17) / speed,
-    response: clip((card.response || 55) / 55, 0.75, 1.3),
+    // Low-mobility artillery forms carry 1 in the thrust field. Never
+    // accelerate them to the old universal minimum of 40.
+    thrust: Math.max(1, (mobility * 0.125) / speed),
+    response: (card.response || 55) / 60,
     lockRange: rangedDistance(card.lockRange || 3800),
     first: shot(blade, 1100),
     damage: shot(main, 1100),
@@ -318,7 +320,7 @@ export function weaponSpec(g, i, asset) {
 export function createRack(card, asset) {
   return [0, 1, 2].map((i) => {
     const spec = weaponSpec(card?.gear[i], i, asset)
-    return { ...spec, ammo: spec.cap, cd: 0, timer: 0, cycle: 0 }
+    return { ...spec, origin: { form: card?.id, slot: i, id: card?.gear[i]?.id ?? 0 }, ammo: spec.cap, cd: 0, timer: 0, cycle: 0 }
   })
 }
 export function ready(w) {
