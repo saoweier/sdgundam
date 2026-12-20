@@ -165,6 +165,7 @@ global.fetch = async (name) => new Response(fs.readFileSync(path.resolve(dir, na
             if (!found) flags.add('前半区未命中')
           }
           if (/鞭/.test(g.name)) assert.equal(volume.kind, '鞭节', c.code)
+          if ([45235,45425].includes(g.id)) assert.ok(d>=10 && /_sld/.test(strokes[j].bone), [c.code,d,strokes[j].bone])
           if (g.id===42152) assert.ok(d>=100 && d<=130, [c.code,d])
         }
         if (c.code === '2015')

@@ -52,7 +52,10 @@ export function meleeMotions(asset, sample) {
       const beam = bladeTip.test(name)
       const hull = name === nose
       const emitter = g.id === 28402 && /^fire0[12]$/.test(name)
-      const attachment = (/钻/.test(g.name) && /zuantou/.test(name)) ||
+      // 23272.ani deploys both shoulder shields as the two jaws of
+      // the GN Claw. The stored hand swords travel under the fuselage.
+      const jaw = (g.id === 45425 || g.id === 45235) && /^[lr]_sld0[12]$/.test(name)
+      const attachment = jaw || (/钻/.test(g.name) && /zuantou/.test(name)) ||
         (/风车/.test(g.name) && /^wind mil/.test(name)) ||
         (/破壁器/.test(g.name) && /^r_arm_/.test(name)) ||
         (/俯冲/.test(g.name) && /_wing|^hammer$/.test(name)) ||
