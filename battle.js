@@ -146,7 +146,7 @@ export function battle({
     actions = new Set(),
     held = new Map(),
     pad = $('#pad')
-  const buttons = ['fire', 'boost', 'jump', 'strike', 'ult', 'assist']
+  const buttons = ['fire', 'evade', 'boost', 'jump', 'strike', 'ult', 'assist']
   let outer = false,
     stick = null,
     sx = 0,
@@ -202,6 +202,24 @@ export function battle({
     $('#hud').append(marker)
     return marker
   })
+  const radar = $('#radar')
+  const dots = rivals.map(() => document.createElement('i'))
+  radar.replaceChildren(...dots)
+  let dryUntil = 0
+  function plotRadar() {
+    radar.hidden = !me.model.asset && !me.mods.radar
+    radar.classList.toggle('enhanced', !!me.mods.radar)
+    rivals.forEach((unit, i) => {
+      const dot = dots[i], dx = unit.p.x - me.p.x, dz = unit.p.z - me.p.z
+      const distance = Math.hypot(dx, dz)
+      dot.hidden = !unit.hp || !canTrack(me, unit) || (!me.mods.radar && distance > 42)
+      if (dot.hidden) return
+      const scale = 43 / Math.max(distance, 42)
+      dot.style.left = 50 + (-forward.z * dx + forward.x * dz) * scale + '%'
+      dot.style.top = 50 - (forward.x * dx + forward.z * dz) * scale + '%'
+      dot.classList.toggle('tracked', unit === bot && assisting)
+    })
+  }
   const gauge = $('#boostGauge'),
     notification = $('#perkAlert'),
     speedFX = $('#speedFX')
@@ -948,26 +966,41 @@ export function battle({
   }
   const numbers = []
   let numberId = 0
-  function damagePop(unit, actual) {
+  function damagePop(unit, actual, melee) {
     const el = document.createElement('b')
     const incoming = unit === me
     el.className = 'damagePop' + (incoming ? ' incoming' : actual >= 1200 ? ' heavy' : '')
-    el.textContent = '−' + actual
+    const blade = !incoming && melee
     const previous = numbers.filter(n => n.unit === unit)
+    const last = previous.at(-1)
+    let hits = 1
+    if (blade) {
+      // One live readout per melee chain. Refresh the individual damage and
+      // stagger value on every hit without piling up fifteen labels.
+      if (last?.blade && t - last.time <= 0.56) {
+        hits = last.hits + 1
+        last.el.remove()
+        numbers.splice(numbers.indexOf(last), 1)
+        previous.pop()
+      }
+      el.classList.add('bladeHit')
+      el.dataset.combo = hits === 1 ? 'HIT' : hits + ' HIT'
+    }
+    el.textContent = '−' + actual
     if (previous.length >= 8) {
       previous[0].el.remove()
       numbers.splice(numbers.indexOf(previous[0]), 1)
     }
-    const lane = previous.length ? unit.nextDamageLane : 0
+    const lane = blade ? (unit.p.x < me.p.x && rangeMode ? 1 : 0) : previous.length ? unit.nextDamageLane : 0
     unit.nextDamageLane = (lane + 1) % 8
-    numbers.push({ el, unit, point: center(unit), time: t, lane, incoming })
+    numbers.push({ el, unit, point: center(unit), time: t, lane, incoming, blade, hits })
     $('#damageLayer').append(el)
     if (numbers.length > 48) numbers.shift().el.remove()
     telemetry.damageCount = String(++numberId)
   }
   function drawDamage() {
     for (let i = numbers.length - 1; i >= 0; i--) {
-      const { point, el, time, lane, incoming } = numbers[i]
+      const { point, el, time, lane, incoming, blade } = numbers[i]
       const age = t - time
       if (age > 0.86) {
         el.remove()
@@ -979,7 +1012,7 @@ export function battle({
       const x = innerWidth * 0.5 * (1 + screen.x)
       const y = innerHeight * 0.5 * (1 - screen.y)
       const col = side * (Math.min(100, innerWidth * 0.1) + Math.sin(age * 3) * 16)
-      const row = Math.floor(lane / 2) * 27
+      const row = blade && rangeMode && numbers[i].unit === bot ? 38 : Math.floor(lane / 2) * 27
       el.hidden = screen.z > 1 || screen.z < -1 || Math.abs(screen.x) > 1.1 || Math.abs(screen.y) > 1.1
       const left = clamp(x + col, 34, innerWidth - 34),
         top = clamp(y - (incoming ? 35 : 4) - row - age * 35, 26, innerHeight - 42)
@@ -1852,21 +1885,55 @@ export function battle({
   function meleeAim(a, target, g, stroke, remote) {
     const manual = a === me && kinds && !assisting
     const delta = manual ? forward : target.p.clone().sub(a.p)
-    if (!directed(g, stroke)) return { heading: Math.atan2(delta.x, delta.z), pitch: 0 }
     if (remote && Number.isFinite(remote.heading) && Number.isFinite(remote.pitch))
       return { heading: remote.heading, pitch: clamp(remote.pitch, -1, 1) }
+    if (!directed(g, stroke)) return { heading: Math.atan2(delta.x, delta.z), pitch: 0 }
     const corrected = a === me && (trim?.x || trim?.y)
     const point = manual || corrected ? muzzleTarget.clone() : center(target)
     const ray = point.sub(center(a))
     const span = Math.hypot(ray.x, ray.z)
     return { heading: Math.atan2(ray.x, ray.z), pitch: clamp(Math.atan2(ray.y, span), -1, 1) }
   }
+  // The table supplies weapon reach, not root motion. Estimate travel only
+  // for a charge opener. A chained clip buys a short step, not another dash.
+  function chargeBlade(g) {
+    return g?.rounds > 0 && /突进|突击|冲刺|冲撞|撞击|突刺|突袭|飞踢|舍身一击/.test(g.name)
+  }
+  function bladeTravel(a, g, combo, shape) {
+    if (a.rooted || shape.orbit || directed(g) || /放射|威压|浮游|旋转|流星锤/.test(g?.name))
+      return null
+    const rush = !combo && chargeBlade(g)
+    const distance = rush ? clamp((g.range || 300) / 100, 1.6, 8) : 0.44 * shape.scale
+    const speed = rush ? clamp(boostSpeed(a) * 1.85, 14, 26) : distance / 0.11
+    return { rush, distance, speed, remaining: distance }
+  }
+  // Only predict a hit along the actual direction of travel. In particular,
+  // advancing cannot make a high platform or an off-axis target reachable.
+  function alongBlade(a, target, shape, heading, travel) {
+    if (meleeContact(a, target, shape, heading)) return true
+    if (!travel || a.rooted) return false
+    const axis = V(Math.sin(heading), 0, Math.cos(heading))
+    const gap = target.p.clone().sub(a.p).dot(axis) - 1.35 * (a.size + target.size)
+    const span = Math.min(travel, gap)
+    const probe = { p: a.p.clone(), size: a.size }
+    for (let d = span; d > 0; d -= 0.3) {
+      probe.p.copy(a.p).addScaledVector(axis, d)
+      if (meleeContact(probe, target, shape, heading)) return true
+    }
+    return false
+  }
+  function cpuBladeReach(slot) {
+    const volume = nextVolume(bot, slot)
+    return alongBlade(bot, me, volume, volume.heading, volume.travel?.remaining)
+  }
   function nextVolume(a, slot) {
     const w = a.rack[slot], plan = w.sequence[nextCut(a, slot)]
     const g = a.u.card?.gear[slot]
     const stroke = a.model.trace?.(g, plan)?.strokes[0]
     const aim = meleeAim(a, a === me ? bot : me, g, stroke)
-    return { ...contactPose(meleeShape(g, a.size), stroke, aim.pitch), heading: aim.heading }
+    const base = meleeShape(g, a.size)
+    return { ...contactPose(base, stroke, aim.pitch), heading: aim.heading,
+      travel: bladeTravel(a, g, nextCut(a, slot), base) }
   }
   function startSwing(a, target, slot, remoteIndex, remote) {
     const g = a.u.card?.gear[slot]
@@ -1874,6 +1941,7 @@ export function battle({
     const w = a.rack[slot]
     shape.combo = (remoteIndex ?? nextCut(a, slot)) % w.sequence.length
     Object.assign(shape, swingTime(w, shape.combo, a.mods.rate))
+    shape.travel = bladeTravel(a, g, shape.combo, shape)
     shape.track = a.model.trace?.(g, shape)
     Object.assign(shape, meleeAim(a, target, g, shape.track?.strokes[0], remote))
     shape.volumes = shape.hits.map((_,i) => contactPose(shape, shape.track?.strokes[i], shape.pitch))
@@ -1913,8 +1981,9 @@ export function battle({
   function strike(a) {
     const shape = a.swing
     if (!a.striking || !shape || shape.closing || shape.cut || a.stun || !a.hp) return
-    // One MOD marker is one sweep. Consume it even on a miss, then test all
-    // live targets independently (including enemies other than the lock).
+    // Paid blades often open on frame zero. Keep that first sweep active
+    // during the step until contact or exhaustion, then resume later cues
+    // at their original spacing. No extra hit is awarded for travel.
     while (shape.nextPart < shape.parts && shape.hits[shape.nextPart] <= t - shape.start + 1e-7) {
       const volume = shape.volumes[shape.nextPart++]
       for (const target of a === me ? rivals : [me]) {
@@ -1922,6 +1991,12 @@ export function battle({
         const hit = center(target)
         if (!meleeContact(a, target, volume, shape.heading, hit)) continue
         if (!blocked(center(a), center(target))) landCut(a, target, shape, hit)
+      }
+      if (shape.nextPart === 1 && !shape.connected && shape.travel?.remaining > 0 && !a.rooted) {
+        shape.nextPart = 0
+        shape.start = t - shape.hits[0]
+        a.striking = shape.duration - shape.hits[0]
+        return
       }
     }
   }
@@ -1940,6 +2015,9 @@ export function battle({
       sample(blade.impact, 0.16)
     }
     shape.connected = true
+    if (shape.travel?.rush && shape.nextPart === shape.parts) shape.travel.remaining = 0
+    shape.contactTime = t
+    shape.contactPhase = swingPhase(shape, a.striking)
     if (a === me) {
       const hud = $('#field').dataset
       hud.meleeSlot = String(a.strikeSlot + 1)
@@ -2048,7 +2126,7 @@ export function battle({
   // transformation or network hop. Derive both meters from that same slot.
   function weaponHit(from, target, damage, w, trigger, received = false) {
     const before = target.hp
-    hurt(target, damage, true, received, w?.origin, trigger)
+    hurt(target, damage, true, received, w?.origin, trigger, w?.melee)
     if (target.hp >= before) return false
     if (!w || !target.hp) return true
     if (trigger && w.effect && !w.effect.self) proc(from, target, w.effect, received)
@@ -2090,12 +2168,12 @@ export function battle({
       attacker.heldFire = false
     }
   }
-  function hurt(a, n, grantAttacker = true, received = false, origin, trigger) {
+  function hurt(a, n, grantAttacker = true, received = false, origin, trigger, melee) {
     if ((!received && a.protected) || a.hp <= 0 || n <= 0) return
     let actual = Math.min(a.hp, n)
     a.action.hit = true
     a.hp -= actual
-    damagePop(a, actual)
+    damagePop(a, actual, melee)
     if (a === bot) transmit('hit', { n: actual, sp: grantAttacker, origin, trigger })
     record[a !== me ? 'damage' : 'taken'] += actual
 
@@ -2185,8 +2263,7 @@ export function battle({
     // A swing pays no horizontal boost cost, even with an empty reservoir.
     // Flight still draws from the reservoir and manual cancels still use dash().
     const lunge = lungeActive(a, dt)
-    // Voluntary displacement stops for the strike and for hit stun.
-    // The opening approach, knockdown fall and forced pull are independent.
+    // Lock stick input during the strike. Only the clip can drive the body.
     const planted = !cast && !lunge && (a.striking > 0 || a.stun > 0)
     if (planted) {
       a.speed.set(0, 0, 0)
@@ -2225,15 +2302,21 @@ export function battle({
     if (lunge && dt > 0) a.speed.multiplyScalar(a.swing.lunge / dt)
     const pull = a.statuses.get('pull')?.source,
       blink = a.statuses.get('blink')
+    const travel = planted && !a.stun && !a.rooted && !pull?.hp && !a.swing?.cut && a.swing?.travel
+    const stride = travel && dt > 0 ? Math.min(travel.remaining, travel.speed * dt) : 0
     if (cast) a.speed.copy(cast.direction).multiplyScalar(cast.stride(dt) / Math.max(dt, 0.00001))
     else if (pull?.hp && !a.down) {
       const delta = pull.p.clone().sub(a.p).setY(0)
       const gap = Math.max(0, delta.length() - 1.35 * (a.size + pull.size))
       a.speed.copy(delta).setLength(Math.min(50, gap / Math.max(dt, 0.001)))
+    } else if (stride) {
+      travel.remaining = Math.max(0, travel.remaining - stride)
+      const heading = a.swing.heading
+      a.speed.set(Math.sin(heading), 0, Math.cos(heading)).multiplyScalar(stride / dt)
     } else if (a.rooted || planted) a.speed.set(0, 0, 0)
     else if (blink && !a.stun) a.speed.copy(blink.axis).multiplyScalar(42)
     if (a.speed.lengthSq() < 0.001) a.speed.set(0, 0, 0)
-    if (a === me || lunge)
+    if (a === me || lunge || stride)
       for (const enemy of a === me ? rivals : [me]) {
         if (!enemy.hp || !bodyOverlap(a,enemy)) continue
         const delta = enemy.p.clone().sub(a.p)
@@ -2242,9 +2325,17 @@ export function battle({
         delta.normalize()
         const toward = a.speed.dot(delta)
         const allowed = Math.max(0, range - 1.35 * (a.size + enemy.size)) / Math.max(dt, 0.001)
-        if (toward > allowed) a.speed.addScaledVector(delta, allowed - toward)
+        if (toward > allowed) {
+          if (stride) a.speed.multiplyScalar(allowed / toward)
+          else a.speed.addScaledVector(delta, allowed - toward)
+        }
       }
     const floor = motion.move(a, dt)
+    if (stride) {
+      // Use the regular terrain substeps, never carry a dash into recovery.
+      if (a.speed.lengthSq() < 0.001) travel.remaining = 0
+      a.speed.set(0, 0, 0)
+    }
     if (cast || (planted && !a.down)) a.vy = 0
     else if (vertical < 0 && !a.ground) a.vy = -14
     else if (a.lift) a.vy = T.MathUtils.lerp(a.vy, vertical * (a.model.asset ? 12.5 : 8.8), 1 - Math.exp(-dt * 17))
@@ -2288,7 +2379,7 @@ export function battle({
     a.shade.position.set(a.p.x, floor + 0.043, a.p.z)
     a.action.x = move.x
     a.action.z = move.z
-    a.action.boosting = sprint
+    a.action.boosting = sprint || !!(stride && travel.rush)
     a.action.lift = a.lift
   }
   function animateUnit(a, target, dt) {
@@ -2306,7 +2397,12 @@ export function battle({
       input.kick = family(g) === 'cannon' ? 0.082 : g?.power < 400 ? 0.018 : 0.046
     }
     if (a.striking && a.swing && !a.swing.closing) {
-      input.pose = { key: a.swing.key, phase: swingPhase(a.swing, a.striking), blade: true, track: a.swing.track, slot: a.strikeSlot }
+      // Visual impact pause only. Keep simulation, hit cues and cancels running.
+      const age = t - a.swing.contactTime
+      const phase = swingPhase(a.swing, a.striking)
+      const hold = !quietMotion.matches && age < 0.085 ? clamp((0.085 - age) / 0.045, 0, 1) : 0
+      input.pose = { key: a.swing.key, phase: hold ? T.MathUtils.lerp(phase, a.swing.contactPhase, hold) : phase,
+        blade: true, track: a.swing.track, slot: a.strikeSlot }
     } else if (a.recoil && !input.pose) {
       const r = a.recoil,
         elapsed = (t - r.start) * r.rate + r.first
@@ -2484,15 +2580,10 @@ export function battle({
       const shape = swing?.volumes[swing.nextPart] || nextVolume(me, weapon)
       const delta = target.p.clone().sub(me.p).setY(0)
       const heading = swing?.heading ?? shape.heading
-      if (meleeContact(me, target, shape, heading)) return true
-      // A facing lunge can close the horizontal gap, never a height gap.
-      if (spec.cap || me.rooted || (swing && !swing.closing)) return false
-      const axis = V(Math.sin(heading), 0, Math.cos(heading))
-      const time = 1 - (swing?.approach || 0)
-      const span = Math.min(boostSpeed(me) * time, delta.dot(axis) - 1.35 * (me.size + target.size))
-      if (span <= 0 || (!swing && !facingForRush(delta))) return false
-      const p = me.p.clone().addScaledVector(axis, span)
-      return meleeContact({p, size: me.size}, target, shape, heading)
+      const opener = !spec.cap && (swing ? swing.closing : !nextCut(me, weapon) && facingForRush(delta))
+      const travel = (swing ? swing.travel : shape.travel)?.remaining || 0
+      const approach = opener ? boostSpeed(me) * (1 - (swing?.approach || 0)) : 0
+      return alongBlade(me, target, shape, heading, approach + travel)
     }
     const range = shotRange(me, weapon)
     // Pods may still deploy through cover. Dispatch is not a direct hit.
@@ -2883,8 +2974,8 @@ export function battle({
     }
     if (locked) actions.clear()
     if (!locked && (actions.has('jump') || (vertical > 0 && me.ground))) jump(me)
-    if (!locked && actions.has('boost')) {
-      const move = v.length() > 0.1 ? v : forward
+    if (!locked && (actions.has('boost') || actions.has('evade'))) {
+      const move = v.length() > 0.1 ? v : actions.has('evade') ? forward.clone().negate() : forward
       if (me.striking && me.swing?.nextPart && me.en >= 8 && !me.depleted) {
         me.swing.exit = move.clone()
         requestCancel(me)
@@ -2904,6 +2995,8 @@ export function battle({
     if (denyTarget) for (const key of ['strike', 'fire', 'aux', 'ult']) actions.delete(key)
     const trigger = !denyTarget && fireInput
     const bladeSlot = me.rack[weapon].melee
+    if (trigger && !me.striking && !me.windup && me.rack[weapon].cap && !me.rack[weapon].ammo &&
+        !(bladeSlot && nextCut(me, weapon)) && !me.mods.jammed) dryUntil = t + 0.42
     const quickBlade = actions.has('aux') && me.rack[2].melee
     if (quickBlade) actions.delete('aux')
     if (!me.rack[0].melee) actions.delete('strike')
@@ -3011,11 +3104,13 @@ export function battle({
       [2, 0, 1].find((i) => {
         const w = bot.rack[i],
           g = bot.u.card?.gear[i]
-        if (!g || w.utility || (bot.mods.jammed && !w.melee) || !(w.effect || w.path.guided || w.pod) || !canDeploy(bot, w, me) || !ready(w))
+        if (!g || w.utility || (bot.mods.jammed && !w.melee) ||
+            !(w.effect || w.path.guided || w.pod || (w.melee && chargeBlade(g))) ||
+            !canDeploy(bot, w, me) || !ready(w))
           return false
         if (w.effect?.self && bot.statuses.has(w.effect.key)) return false
         if (w.melee)
-          return !wall && meleeContact(bot, me, nextVolume(bot, i), Math.atan2(p.x-q.x, p.z-q.z))
+          return !wall && cpuBladeReach(i)
         return i !== 1 && dist <= shotRange(bot, i)
       })
     const useSpecial = Number.isInteger(specialSlot)
@@ -3040,7 +3135,7 @@ export function battle({
       !bot.striking &&
       !bot.windup &&
       (bot.rack[cpuBlade].cap
-        ? meleeContact(bot, me, nextVolume(bot, cpuBlade), Math.atan2(p.x-q.x, p.z-q.z))
+        ? cpuBladeReach(cpuBlade)
         : dist < 4.8 * contact)
     ) {
       const swing = startSwing(bot, me, cpuBlade)
@@ -3361,7 +3456,7 @@ export function battle({
         sightUnit = manualDepth(axis, reach)
       }
       camera.lookAt(sightPoint)
-      camera.rotateX(-0.089)
+      camera.rotateX(me.model.asset && !narrow ? -0.125 : -0.089)
     } else {
       muzzleTarget.copy(center(bot))
       camera.lookAt(aim)
@@ -3474,7 +3569,7 @@ export function battle({
     }
     charged = ultimateUnlocked && me.sp >= 100 && !casting
     readyBanner.hidden = !charged || readyTime <= 0 || me.hp <= 0
-    speedFX.hidden = !me.model.asset || (!me.powered && !me.lift)
+    speedFX.hidden = !me.model.asset || (!me.powered && !me.lift && !(me.striking && me.swing?.travel?.rush && me.swing.travel.remaining))
     ui.fuel.style.width = (me.en / me.cap) * 100 + '%'
     ui.energy.textContent = '推进　' + Math.floor(me.en) + ' / ' + me.cap
     const altitude = Math.max(0, me.p.y - groundAt(me.p.x, me.p.z, me.p.y + me.size*3.4))
@@ -3558,9 +3653,8 @@ export function battle({
     $('#lockout').textContent = channeling
       ? '范围必杀 · ' + Math.max(0, casting.duration - casting.time).toFixed(1) + ' s'
       : ''
-    $('#radar').hidden = !me.mods.radar
-    $('#radar i').style.transform =
-      'translate(' + clamp((q.x - p.x) * 0.96, -27, 27) + 'px,' + clamp((q.z - p.z) * 0.96, -27, 27) + 'px)'
+    plotRadar()
+    $('#emptyAmmo').hidden = dryUntil <= t || !me.hp || !!me.rack[weapon].ammo || !me.rack[weapon].cap
     field.dataset.sky = sky.toFixed(2)
     field.dataset.height = altitude.toFixed(2)
     field.dataset.en = me.en.toFixed(2)

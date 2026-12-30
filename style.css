@@ -4121,3 +4121,172 @@ canvas[data-texture] {
   text-shadow:0 1px 2px #001431,0 0 4px #001431;
   letter-spacing:.02em;
 }
+
+/* Landscape combat deck. Reserve the middle for aiming and the pilot.
+   Slot four is still a direct cast, independent of the selected weapon. */
+#emptyAmmo[hidden] {display:none}
+#game #hud #evade {display:none}
+#emptyAmmo {
+  position:absolute; left:50%; top:56%; transform:translateX(-50%);
+  pointer-events:none; font:italic 900 clamp(12px,2.7vh,18px) Arial;
+  color:#fff3dd; background:#9f1723dc; border-block:1px solid #ff9e83;
+  padding:2px 12px; letter-spacing:.07em
+}
+#game #flash {background:radial-gradient(ellipse,transparent 52%,#c1141350 83%,#ff2d2085)}
+#damageLayer .bladeHit {color:#ffdb5e;text-shadow:1px 2px #40170b,-1px -1px #742912,0 0 5px #ff531a}
+.bladeHit:before {content:attr(data-combo) ' ';font-size:.64em;color:#fff3ab}
+.bladeHit small {text-align:center}
+#hud #radar {
+  background:
+    radial-gradient(circle,#f5ffad 0 3%,#086263 4%,transparent 6% 47%,#85f7ff55 48%,transparent 50%),
+    conic-gradient(from -42deg,#4aebd33b 84deg,transparent 84deg),
+    radial-gradient(circle,#095960da,#032335e8);
+  border:2px solid #b6dbe3;
+  box-shadow:0 0 0 1px #041f36,inset 0 0 7px #0adff188,0 2px 6px #081d3399;
+}
+#hud #radar.enhanced {border-color:#7effeb;box-shadow:inset 0 0 14px #00ebd5,0 0 9px #20f7d4}
+#hud #radar i {
+  width:7%;height:7%;transform:translate(-50%,-50%);background:#ff5b4c;
+  box-shadow:0 0 0 1px #581b22,0 0 4px #ff756e
+}
+#hud #radar i.tracked {outline:1.5px solid #ffe584;outline-offset:1px}
+@media (orientation:landscape) {
+  #game #hud.localHUD {
+    --slot:clamp(52px,min(9.1vw,20dvh),112px);
+    --tile:clamp(42px,11.4dvh,68px);
+    --base:max(3dvh,env(safe-area-inset-bottom));
+    --key:clamp(44px,min(6.4vw,13dvh),84px);
+    --rim:max(3vw,env(safe-area-inset-right));
+    --corner:max(3vw,env(safe-area-inset-left));
+    --panel:clamp(158px,22vw,288px);
+    --scope:clamp(66px,min(12vw,24dvh),138px);
+    --ceiling:max(2.6dvh,env(safe-area-inset-top));
+    --steel:linear-gradient(#e9f1f9,#a4b5c5 48%,#697f92 51%,#d8e4f0);
+    --glass:radial-gradient(circle at 48% 44%,#103b51c7,#041623d9 70%);
+  }
+  #game #hud.localHUD #life {
+    left:var(--corner);top:var(--ceiling);width:var(--panel);
+    font-size:clamp(11px,2.75dvh,16px);line-height:1.2;
+  }
+  #game #life b {
+    display:flex;align-items:center;gap:6px;background:#071c2dd4;white-space:nowrap;
+    border-radius:4px 5px 0 0;height:clamp(16px,4.1dvh,23px);font-size:inherit;
+  }
+  #game #life b:before {
+    content:'HP';font:bold italic 11px/1.4 Arial;align-self:stretch;display:grid;align-items:center;
+    padding:0 12px 0 5px;clip-path:polygon(0 0,72% 0,100% 100%,0 100%);
+    color:#0d2330;background:var(--steel);text-shadow:none
+  }
+  #game #hud.localHUD #life div:first-of-type {
+    transform:none;height:clamp(13px,3.6dvh,20px);background:#142031;
+    border:2px solid #bbcad5;border-radius:0 2px 3px 3px;
+    box-shadow:0 1px 3px #001833;margin:0 0 3px;overflow:hidden
+  }
+  #game #life div:first-of-type span {background:linear-gradient(#ceff72,#80e63d 35%,#31a52f 90%);box-shadow:1px 0 #edffc4}
+  #game #hud #spMeter {border:1px solid #bfccd3;border-radius:3px;padding:1px 2px;gap:2px;line-height:13px;grid-template-columns:46px repeat(3,1fr)}
+  #game #spMeter strong {color:#92f5ff}
+  #game #spMeter i {transform:none}
+  #game #spMeter i:not(.levelLocked) {background:linear-gradient(90deg,#00becf var(--fill),#213449 var(--fill))}
+  #game #spMeter i.full {background:linear-gradient(#78fffe,#008ebf);color:white}
+  #game #hud.localHUD #perks {left:var(--corner);top:calc(var(--ceiling) + clamp(54px,8dvh + 25px,70px))}
+  #game #skillKeys {gap:3px;padding:2px;border-radius:4px;background:var(--steel);box-shadow:0 2px 5px #08162e70}
+  #game #skillKeys button {border-radius:3px;border-width:1px}
+  #game #life #flight:empty {display:none}
+  #game #life #flight {left:auto;right:0;top:calc(100% + 5px);height:auto;line-height:1.35;font-size:11px}
+  #game #hud.localHUD #score {
+    top:var(--ceiling);clip-path:none;border:2px solid #c1ceda;border-radius:5px;
+    background:linear-gradient(#334356,#091628 62%);box-shadow:0 2px 5px #04173288;
+    overflow:hidden;transform:translateX(-50%)
+  }
+  #game #score span {min-width:clamp(74px,9vw,115px)}
+  #game #score b {width:clamp(36px,5.2vw,70px);padding:5px 0;font-size:clamp(18px,4.8vh,30px);background:linear-gradient(#3299f2,#0750a2 70%)}
+  #game #score #red {background:linear-gradient(#ff625a,#a31925 70%)}
+  #game #clock {color:#bdfdff;line-height:1.05;font-size:clamp(15px,3.9vh,23px)}
+  #game #score small {font-size:10px}
+  #game #hud.localHUD #radar {width:var(--scope);height:var(--scope);right:var(--rim);top:var(--ceiling)}
+  #game #hud.localHUD :is(#pause,#fullView) {
+    --btn:clamp(36px,9vh,46px);border-radius:6px;top:var(--ceiling);
+    right:calc(var(--rim) + var(--scope) + 10px);background:var(--glass)
+  }
+  #game #hud.localHUD #fullView {right:calc(var(--rim) + var(--scope) + var(--btn) + 16px)}
+  #game #hud.localHUD #conditions {right:calc(var(--rim) + var(--scope) + 8px);top:calc(var(--ceiling) + 52px)}
+  #game #hud.localHUD #pad {
+    --stick:clamp(104px,min(16vw,29vh),168px);
+    width:var(--stick);height:var(--stick);
+    left:calc(var(--corner) + 4vw);bottom:calc(var(--base) + 3dvh);
+    background:#081c2e50;border:1px solid #b0f0ffaf;box-shadow:inset 0 0 22px #061f35aa,0 1px 3px #0b182d7a
+  }
+  #game #pad div {width:38%;height:38%;background:var(--glass);border:2px solid #9aeaf1;box-shadow:inset 0 0 7px #1386ac}
+  #game #pad.sprint {border-color:#66faff;box-shadow:inset 0 0 18px #1feaff,0 0 12px #1fdfff}
+  #game #hud.localHUD #weapons {
+    inset:auto auto var(--base) calc(50% - 2 * var(--slot));transform:none;
+    padding:0;gap:4px;background:none;box-shadow:none;border:none
+  }
+  #game #hud.localHUD #weapons button,#game #hud.localHUD #actions #ult {
+    width:calc(var(--slot) - 4px);height:var(--tile);min-width:0;
+    padding:2px 1px 15px; border-radius:3px 10px 3px 3px;
+    border:1px solid #bdcddc;box-shadow:0 1px 4px #000b,inset 0 1px 5px #b8d7ff44;
+  }
+  #game #hud #weapons button[aria-pressed=true] {
+    border:2px solid #a7ffff;box-shadow:0 0 8px #00caff,inset 0 0 14px #00a6ff;
+    transform:translateY(-5px);background-color:#045893
+  }
+  #game #weapons button[aria-pressed=true] b {color:#074676;background:#9ffaff}
+  #game #hud #weapons button small {bottom:2px;font-size:clamp(10px,2.85dvh,14px);line-height:1.06}
+  #game #hud #weapons button small[data-compact=true] {font-size:clamp(9px,1.35vw,12px)}
+  #game #hud #weapons button small[data-infinite=true] {font-size:17px}
+  #game #hud.localHUD #boostGauge {
+    left:50%;width:calc(3.14 * var(--slot));bottom:calc(var(--base) + var(--tile) + 11px);
+    padding:0 3px 3px;clip-path:none;line-height:1.15;transform:translateX(-50%);
+    font-size:clamp(10px,2.45vh,13px);background:#041828ad;border:none;border-radius:3px
+  }
+  #game #hud.localHUD #boostGauge {
+    display:flex;align-items:center;gap:4px;padding:2px 4px;
+    width:calc(3.55 * var(--slot));background:#041828d9
+  }
+  #game #hud.localHUD #boostGauge strong {letter-spacing:.2px}
+  #game #hud.localHUD #boostGauge strong svg {display:none}
+  #game #hud.localHUD #boostGauge b {order:2;white-space:nowrap}
+  #game #hud.localHUD #boostGauge div {flex:1;margin:0;height:clamp(7px,1.9dvh,11px);transform:none;border:1px solid #c1f7ff}
+  #game #boostGauge div:after {opacity:.42}
+  #game #hud.localHUD #actions {
+    --btn:var(--key);position:absolute;inset:0;pointer-events:none
+  }
+  #game #hud.localHUD #actions button {
+    pointer-events:auto;gap:1px;right:var(--rim);bottom:calc(var(--base) + 3px);
+    background:var(--glass);color:#cbfaff;border:1px solid #86d9e5;
+    box-shadow:0 1px 4px #041424aa,inset 0 0 6px #56ecff54;
+  }
+  #game #hud.localHUD #actions button:not(#ult) span {
+    clip-path:none;position:static;transform:none;height:auto;width:auto;overflow:visible;
+    font:600 clamp(10px,2.3dvh,13px)/1.05 system-ui;background:none;padding:0
+  }
+  #game #hud.localHUD #actions button:not(#ult) i {transform:none;height:41%;width:44%}
+  #game #hud.localHUD #actions #fire {
+    width:calc(1.34 * var(--key));height:calc(1.34 * var(--key));color:white;
+    border:2px solid #ffefde;background:radial-gradient(circle at 48% 43%,#ee5145,#b21a1ddd 61%,#600e19e0);
+    box-shadow:0 0 10px #ff2f2088,inset 0 0 0 2px #ff847057
+  }
+  #game #hud.localHUD #actions #fire i {width:74%;height:42%}
+  #game #hud.localHUD #actions #boost {right:calc(var(--rim) + 1.48 * var(--key))}
+  #game #hud.localHUD #actions #evade {display:flex;right:calc(var(--rim) + 2.62 * var(--key))}
+  #game #hud.localHUD #actions #jump {bottom:calc(var(--base) + 1.57 * var(--key));right:calc(var(--rim) + .2 * var(--key))}
+  #game #hud.localHUD #actions #transform {bottom:calc(var(--base) + 1.37 * var(--key));right:calc(var(--rim) + 1.39 * var(--key))}
+  #game #hud.localHUD #actions #assist {
+    left:calc(var(--corner) + 4.8vw);bottom:calc(var(--base) + 3dvh + clamp(104px,min(16vw,29vh),168px) + 12px);
+    right:auto
+  }
+  #game #hud.localHUD #actions :is(#assist.active,#jump.active,#boost.active,#transform.alt,button.down) {
+    background:radial-gradient(#1188a7,#05455f);border-color:#9ffaff;color:white
+  }
+  #game #hud.localHUD #actions #ult {
+    bottom:var(--base);left:calc(50% + var(--slot));right:auto;
+    background:linear-gradient(145deg,#522733ec,#250f21ee);color:white;
+    border-color:#ffb1a5
+  }
+  #game #hud.localHUD #actions #ult:before {content:'4';position:absolute;top:2px;left:4px;font:bold italic 12px Arial;color:#ffa893}
+  #game #hud.localHUD #actions #ult i {height:88%;width:68%;margin-left:13%}
+  #game #hud.localHUD #actions #ult span {position:absolute;bottom:2px;font-size:12px}
+  #game #hud.localHUD #actions #ult.ready {background:linear-gradient(#ffb83f,#98261d);border-color:#ffea79}
+  #game #hud.localHUD #actions kbd {display:none}
+}

@@ -47,7 +47,7 @@ const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),ass
  }
  await push('touchEnd')
  console.log('walking and boost thresholds OK')
- const keys=['#jump','#fire','#assist','#boost','#transform','#pause','#fullView','#ult','#weapons button:first-child','#weapons button:nth-child(2)','#weapons button:last-child','#pad','#boostGauge']
+ const keys=['#jump','#fire','#assist','#boost','#transform','#pause','#fullView','#ult','#weapons button:first-child','#weapons button:nth-child(2)','#weapons button:last-child','#pad','#boostGauge','#evade','#radar']
  for(const [width,height] of [[932,430],[844,390],[750,350],[667,375],[640,320],[568,320],[1024,768]]){
    await p.setViewportSize({width,height})
    await p.waitForTimeout(150)

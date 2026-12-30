@@ -241,7 +241,7 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
         for(const hold of [false,true]){
           start(0,1.65)
           actions.add('fire')
-          let first=-1,stationary=null,victim=null
+          let first=-1,victim=null
           const totals=[]
           for(let f=0; f<fps*3 && totals.length<5; f++){
             if(first>=0 && f===first+Math.ceil(fps*0.09)){
@@ -250,7 +250,8 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
               if(hold)keys.add('KeyJ')
             } else if(!hold && first>=0 && f>first+Math.ceil(fps*0.09) && f%Math.ceil(.13*fps)===0)actions.add('fire')
             const hp=bot.hp
-            // A fresh stick input during a strike cannot move it.
+            const beforeStep = me.p.clone()
+            // A fresh stick input cannot add lateral movement to a blade step.
             // Between strikes the player is free to reposition.
             if(me.striking > 1/fps+1e-7 && !me.swing.closing) {
               keys.add('KeyD')
@@ -260,8 +261,11 @@ const dist = path.resolve(process.env.ORBIT_WEB_DIST || '../OrbitRush-Private/di
             keys.delete('KeyD')
             keys.delete('ShiftLeft')
             if(me.striking && !me.swing.closing) {
-              stationary??=me.p.clone()
-              ok(me.p.distanceTo(stationary)<.005,'moving attack '+f)
+              const drift=me.p.clone().sub(beforeStep)
+              const yaw=me.swing.heading
+              ok(Math.abs(drift.x*Math.cos(yaw)-drift.z*Math.sin(yaw))<.005 &&
+                drift.setY(0).length()<=(me.swing.travel?.speed || 0)/fps+.005,
+                'stick displaced attack '+[f,fps,beforeStep.toArray(),me.p.toArray(),me.swing.key,yaw])
             }
             if(bot.hp!==hp){
               if(first<0){
